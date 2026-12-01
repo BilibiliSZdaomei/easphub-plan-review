@@ -1,21 +1,28 @@
 """Versioned replenishment rules shared by planning and review."""
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_CEILING, ROUND_FLOOR, localcontext
+from fractions import Fraction
 import hashlib
 import json
 from .workbook_language import REASONS as WORKBOOK_REASON_LABELS
 from .numbers import number, serial
 from .governance import apply_governance, check_governance
+from .material_words import description_matcher
 
 PRECISION_VERSION = "UK0804-decimal-10-half-up-v1"
 MODEL_V2 = "V2"
 MODEL_V3 = "V3"
 V3_REVISION = "2026-11-25"
+V3_1130_REVISION = "2026-11-30"
 V3_REQUIRED_SALES = {"current_sales": "T 当月销量", "shortage_qty": "U 缺货数量"}
 
 
 def corrected_v3(package):
-    return package.get("model") == MODEL_V3 and package.get("v3_revision") == V3_REVISION
+    return package.get("model") == MODEL_V3 and package.get("v3_revision") in (V3_REVISION, V3_1130_REVISION)
+
+
+def is_v3_1130(package):
+    return package.get("model") == MODEL_V3 and package.get("v3_revision") == V3_1130_REVISION
 
 
 def sales_input_errors(item):
@@ -66,6 +73,16 @@ KEYWORDS = {
     "manual": "工具 工装 服装 文创 套装 底护板 诊断 脚垫 后备箱垫 行李箱衬垫 装置 充电盒 充电桩 小行程件 标定 车模 工作服 头枕 腰靠 麦克 保养手册".split(),
     "no_stock": ["子午线轮胎"],
 }
+KEYWORDS_1130 = {
+    "maintenance": "滤清器 滤芯 过滤器 灰滤 放油螺塞 刮片 制动片 制动盘 火花塞 制动液 冷却液 防冻液 齿轮油 发动机油 减震油 保养件 Maintenance".split(),
+    "dangerous": "补胎液 冷却液 电池 油液 气囊 安全带 防冻液 清洗剂 制冷剂".split(),
+    "manual": (
+        "文创 工作服 服装 工装 汽修综合工具 工具箱总成 套装 VI标识 车模 帽子 露营 杯子 马克杯 充电桩 充电枪 充电盒 背包 手板件 头枕 "
+        "伞_ 铭牌_ 行李网兜 宣传看板 挎包 丝巾 钥匙包 胸针 笔记本 脚垫 后备箱垫 行李箱衬垫 轮外挡泥板 底护板 麦克 行李架 拖车钩 "
+        "车顶行李箱 行李框 遮物帘 爬梯 滑雪板架 自行车架 防滚架 卷帘盖 货箱顶盖 电动踏板 二级踏板 储物盒衬垫 腰靠 拉杆箱 围巾 太阳镜 "
+        "加湿器 抱枕 盘子 诊断 标识标贴 手提袋 钥匙扣 明信片 领带 防护类 胸牌 香膏 保养手册 标定 小行程件 装置 电动尾门系统"
+    ).split(),
+}
 PARAM_LABELS = {
     "fixed_ab": "A/B 类固定比较值", "fixed_non_ab": "其他分类固定比较值",
     "fleet_low_threshold": "低装车量阈值", "target_ratio_threshold": "目标库存倍数阈值",
@@ -80,7 +97,8 @@ PARAM_LABELS = {
     "turnover_low_months": "周转过低（月）", "turnover_high_months": "周转过高（月）",
 }
 FLAG_LABELS = {"AIR": "空运必要性待确认", "COLLISION": "特殊分类重叠", "MISSING_RATE": "缺更换率且目标为零",
-               "NO_SEA_RANGE": "仅调整海运无法达标", "ABC_MISSING": "物料分类缺失", "MANUAL": "按市场需求人工判断"}
+               "NO_SEA_RANGE": "仅调整海运无法达标", "ABC_MISSING": "物料分类缺失", "MANUAL": "按市场需求人工判断",
+               "NO_FLEET": "没有装车量，建议核实后备货"}
 
 def default_package(model=MODEL_V2):
     package = {"params": deepcopy(DEFAULTS), "keywords": deepcopy(KEYWORDS), "overrides": {}, "precision_version": PRECISION_VERSION}
@@ -97,8 +115,24 @@ def upgrade_to_v2(package):
 def upgrade_to_v3(package):
     updated = upgrade_to_v2(package)
     updated["model"] = MODEL_V3
-    updated["v3_revision"] = V3_REVISION
+    updated["v3_revision"] = V3_1130_REVISION if is_v3_1130(package) else V3_REVISION
     updated["params"] = {**TURNOVER_DEFAULTS, **updated["params"]}
+    return updated
+
+
+def upgrade_to_v3_1130(package):
+    updated = upgrade_to_v3(package)
+    if is_v3_1130(updated):
+        return updated
+    updated["v3_revision"] = V3_1130_REVISION
+    if Decimal(str(updated["params"]["dangerous_fixed"])) == DEFAULTS["dangerous_fixed"]:
+        updated["params"]["dangerous_fixed"] = 6
+    for group, standard_words in KEYWORDS_1130.items():
+        # Carry deliberate warehouse additions and exclusions into the editable revision.
+        current = updated["keywords"][group]
+        removed = set(KEYWORDS[group]).difference(current)
+        custom = [word for word in current if word not in KEYWORDS[group]]
+        updated["keywords"][group] = list(dict.fromkeys([word for word in standard_words if word not in removed] + custom))
     return updated
 
 def fingerprint(value):
@@ -151,7 +185,13 @@ def validate_package(package):
         errors.append("周转过低月数必须小于过高月数")
     for group in KEYWORDS:
         words = keywords.get(group)
-        if not isinstance(words, list) or not words or len(words) > 100:
+        if is_v3_1130(package) and group in ("maintenance", "manual"):
+            # Two source sheets may contribute 10,000 rows each, plus existing rule exceptions.
+            if not isinstance(words, list) or len(words) > 20100:
+                errors.append(f"{group}分类数据超过支持的清单容量")
+            elif any(not isinstance(w, str) or not w.strip() or len(w) > 32767 for w in words):
+                errors.append(f"{group}包含无效的分类描述")
+        elif not isinstance(words, list) or not words or len(words) > 100:
             errors.append(f"{group}需要1至100个关键词")
         elif any(not isinstance(w, str) or not w.strip() or len(w) > 80 for w in words):
             errors.append(f"{group}包含空白或过长关键词")
@@ -160,15 +200,42 @@ def validate_package(package):
             errors.append("物料类型覆盖无效")
     return errors + check_governance(package)
 
-def turnover_and_delay(fields, m, future, small, maintenance, params, v3=False):
+def turnover_sales_basis(item, fields, average):
+    """Keep 1 sale / 3 months exact when comparing cover to the policy thresholds."""
+    months = item.get("monthly_sales") or {}
+    labels = item.get("month_labels") or []
+    if average and len(labels) == 6 and isinstance(months, dict):
+        for key, window in (("avg_sales_3m", labels[-3:]), ("avg_sales_6m", labels)):
+            if fields[key] != average:
+                continue
+            try:
+                values = [number(months.get(label)) for label in window]
+            except ValueError:
+                continue
+            present = [v for v in values if v is not None]
+            if present and sum(present) / len(present) == average:
+                return sum(map(Fraction, present)), len(present)
+    return Fraction(average or 0), 1
+
+
+def turnover_and_delay(fields, m, future, small, maintenance, params, v3=False, sales_basis=None):
     stock = fields["on_hand_qty"]
-    net = fields["net_supply_before_plan"]
+    net = fields["open_order_net_qty"] if "open_order_net_qty" in fields else fields["net_supply_before_plan"]
     parc = fields["vehicle_parc"]
     if v3 and parc is None:
         parc = fields["fleet_qty"]
     six_months = fields["avg_sales_6m"]
     def months(qty):
         return qty / m if qty is not None and m and m > 0 else None
+    def relative_to_limit(qty, limit):
+        if sales_basis is not None:
+            total, count = sales_basis
+            value, bound = Fraction(qty) * count, total * Fraction(limit)
+        else:
+            with localcontext() as precision:
+                precision.prec = max(precision.prec, 36)
+                value, bound = qty, round(m * limit, 10)
+        return (value > bound) - (value < bound)
     on_hand, pipeline, after = (months(qty) for qty in (stock, net, future))
     if small:
         delay = None if net is None or six_months is None else net >= params["small_delay_qty"] and six_months == 0
@@ -177,20 +244,16 @@ def turnover_and_delay(fields, m, future, small, maintenance, params, v3=False):
     elif on_hand is None or pipeline is None:
         delay = None
     else:
-        # Compare in units so recurring monthly averages do not flip equality at a boundary.
-        with localcontext() as precision:
-            precision.prec = max(precision.prec, 36)
-            delay = (stock > round(m * params["delay_on_hand_months"], 10)
-                     and net > round(m * params["delay_net_months"], 10))
+        delay = (relative_to_limit(stock, params["delay_on_hand_months"]) > 0
+                 and relative_to_limit(net, params["delay_net_months"]) > 0)
     timing = {"on_hand_months": serial(on_hand), "pipeline_days": serial(pipeline * 30) if pipeline is not None else None,
               "future_days": serial(after * 30) if after is not None else None, "delay_replenishment": delay}
     if v3:
         warning = None
         if not small and after is not None:
-            # Compare units at workbook precision so an exact 3 or 9 months stays in range.
-            if future < round(m * params["turnover_low_months"], 10):
+            if relative_to_limit(future, params["turnover_low_months"]) < 0:
                 warning = "周转过低"
-            elif future > round(m * params["turnover_high_months"], 10):
+            elif relative_to_limit(future, params["turnover_high_months"]) > 0:
                 warning = "周转过高"
         timing["turnover_warning"] = warning
     return timing
@@ -202,6 +265,8 @@ def quantity_advice(mode, status, gap, unit, delay):
         advice = "小件免审核"
     elif mode == "MANUAL":
         advice = "用品精品，按市场需求人工判断"
+    elif status == "VERIFY":
+        advice = FLAG_LABELS["NO_FLEET"]
     elif status in ("ABOVE", "BELOW"):
         suffix = "pcs" if unit in ("PCS", "EA") else unit
         amount = serial(gap)
@@ -246,8 +311,11 @@ def match_material_type(item, package):
     hits = {}
     for group, words in package["keywords"].items():
         source = description + (str(item.get("material_abc") or "") if group == "maintenance" else "")
-        folded = source.casefold()
-        hits[group] = [word for word in words if word.casefold() in folded]
+        if is_v3_1130(package):
+            hits[group] = description_matcher(words)(source)
+        else:
+            folded = source.casefold()
+            hits[group] = [word for word in words if word.casefold() in folded]
     return hits, package.get("overrides", {}).get(str(item.get("material_code")))
 
 
@@ -255,22 +323,27 @@ def calculate(item, package=None):
     package = package or default_package()
     item, master_basis = apply_governance(item, package)
     v3 = package.get("model") == MODEL_V3
+    november_30 = is_v3_1130(package)
     v2 = package.get("model") in (MODEL_V2, MODEL_V3)
     p = {k: Decimal(str(v)) for k, v in package["params"].items()}
     errors, flags, warnings = [], [], []
     fields = {}
+    supply_field = "open_order_net_qty" if november_30 else "net_supply_before_plan"
     numeric_fields = ("fleet_qty", "avg_sales_3m", "avg_sales_6m", "replacement_rate", "replacement_target", "sales_target",
-                      "net_supply_before_plan", "sea_plan_qty", "air_plan_qty", "quantity_step")
+                      supply_field, "sea_plan_qty", "air_plan_qty", "quantity_step")
     labels = {"fleet_qty": "装车量", "avg_sales_3m": "三个月月均销量", "avg_sales_6m": "六个月月均销量",
               "replacement_rate": "稳态更换率", "replacement_target": "更换率目标", "sales_target": "销量目标",
-              "net_supply_before_plan": "审核前净额", "sea_plan_qty": "海运计划", "air_plan_qty": "空运计划", "quantity_step": "订货步长"}
+              "net_supply_before_plan": "审核前净额", "open_order_net_qty": "未清（在途+在订-缺货）",
+              "sea_plan_qty": "海运计划", "air_plan_qty": "空运计划", "quantity_step": "订货步长"}
     if v2:
         numeric_fields += ("on_hand_qty", "vehicle_parc")
         labels.update(on_hand_qty="在库数量", vehicle_parc="备件保有量")
     for key in numeric_fields:
         try:
+            if november_30 and key == supply_field and "%" in str(item.get(key, "")):
+                raise ValueError("请填写数量，不能填写百分比")
             fields[key] = number(item.get(key, 1 if key == "quantity_step" else None))
-            if fields[key] is not None and key != "net_supply_before_plan" and fields[key] < 0:
+            if fields[key] is not None and key != supply_field and fields[key] < 0:
                 errors.append({"field": key, "message": labels[key] + "不能为负数"})
         except ValueError as e:
             fields[key] = None
@@ -283,7 +356,15 @@ def calculate(item, package=None):
         errors.append({"field": "material_code", "message": "物料号不能为空"})
     if not str(item.get("material_name") or "").strip() and not str(item.get("material_type") or "").strip():
         errors.append({"field": "material_name", "message": "缺少物料名称或类型，无法识别分类"})
-    require("net_supply_before_plan", "sea_plan_qty", "air_plan_qty", "quantity_step")
+    if november_30:
+        # Excel uses zero for empty input cells in these arithmetic comparisons. W has
+        # that meaning only on the new form; a historical net value does not supply W.
+        for key in ("fleet_qty", "avg_sales_3m", "avg_sales_6m", "on_hand_qty"):
+            if item.get(key) in (None, ""):
+                fields[key] = Decimal(0)
+        if item.get("source_schema") == "V3-1130" and item.get(supply_field) in (None, ""):
+            fields[supply_field] = Decimal(0)
+    require(supply_field, "sea_plan_qty", "air_plan_qty", "quantity_step")
     if corrected_v3(package):
         errors.extend(sales_input_errors(item))
     elif v3:
@@ -308,6 +389,7 @@ def calculate(item, package=None):
     if manual and not small:
         flags.append("MANUAL")
     g, x, y, w = (fields[k] for k in ("fleet_qty", "replacement_target", "sales_target", "replacement_rate"))
+    verify_fleet = november_30 and g == 0 and not fields["vehicle_parc"] and mode == "AUTO"
     a, b = fields["avg_sales_3m"], fields["avg_sales_6m"]
     m = max(a, b) if a is not None and b is not None else None
     fixed = p["fixed_ab"] if item.get("material_abc") in ("A", "B") else p["fixed_non_ab"]
@@ -319,8 +401,8 @@ def calculate(item, package=None):
     elif no_stock:
         lower, upper, rule_id = Decimal(0), Decimal(0), "UK-R02"
         explanation = "子午线轮胎按本标准不备货。" if v2 else "子午线轮胎采用英国默认不备货规则。"
-    elif manual and (g is None or m is None or x is None or y is None):
-        explanation = "用品精品按实际市场需求由审核人判断。"
+    elif (manual or verify_fleet) and (g is None or m is None or x is None or y is None):
+        explanation = FLAG_LABELS["NO_FLEET"] if verify_fleet else "用品精品按实际市场需求由审核人判断。"
     elif maintenance:
         require("fleet_qty", "avg_sales_3m", "avg_sales_6m")
         if g is not None and m is not None:
@@ -372,14 +454,19 @@ def calculate(item, package=None):
         lower, upper = uk_round(lower), uk_round(upper)
         if lower > upper:
             errors.append({"field": "rule", "message": "库存下限高于上限，请由规则负责人检查参数"})
-    t, sea, air = (fields[k] for k in ("net_supply_before_plan", "sea_plan_qty", "air_plan_qty"))
+    t, sea, air = (fields[k] for k in (supply_field, "sea_plan_qty", "air_plan_qty"))
     additional_supply = fields["on_hand_qty"] if v3 and not corrected_v3(package) else air
     base_supply = t + additional_supply if t is not None and additional_supply is not None else None
+    if november_30 and base_supply is not None:
+        base_supply = base_supply + fields["on_hand_qty"] if fields["on_hand_qty"] is not None else None
     future = base_supply + sea if base_supply is not None and sea is not None else None
     status, gap, feasible, sea_l, sea_u, suggested, residual = "UNAVAILABLE", None, None, None, None, None, None
     if not errors:
         if mode != "AUTO":
             status = "NOT_APPLICABLE"
+        elif verify_fleet:
+            status = "VERIFY"
+            flags.append("NO_FLEET")
         elif lower is not None and upper is not None and future is not None:
             status = "BELOW" if future < lower else "ABOVE" if future > upper else "WITHIN"
             gap = lower-future if status == "BELOW" else future-upper if status == "ABOVE" else Decimal(0)
@@ -396,15 +483,16 @@ def calculate(item, package=None):
                 flags.append("NO_SEA_RANGE")
     timing = {}
     if v2:
-        timing = turnover_and_delay(fields, m, future, small, maintenance, p, v3)
+        sales_basis = turnover_sales_basis(item, fields, m) if november_30 else None
+        timing = turnover_and_delay(fields, m, future, small, maintenance, p, v3, sales_basis)
         timing["advice"] = quantity_advice(mode, status, gap, item.get("uom") or "PCS", timing["delay_replenishment"])
         if timing.get("turnover_warning"):
             timing["advice"] += "；" + timing["turnover_warning"] + "预警"
     return {
         **timing,
-        **({'v3_revision': V3_REVISION} if corrected_v3(package) else {}),
+        **({'v3_revision': package['v3_revision']} if corrected_v3(package) else {}),
         **({'master_basis': master_basis} if master_basis else {}),
-        "data_status": "ERROR" if errors else "WARNING" if warnings or "MISSING_RATE" in flags else "VALID",
+        "data_status": "ERROR" if errors else "WARNING" if warnings or "MISSING_RATE" in flags or status == "VERIFY" else "VALID",
         "review_mode": mode, "quantity_status": status, "rule_id": rule_id,
         "lower_raw": serial(raw_l), "upper_raw": serial(raw_u), "lower": serial(lower), "upper": serial(upper),
         "future_qty": serial(future), "quantity_gap": serial(gap), "sea_feasible": feasible,

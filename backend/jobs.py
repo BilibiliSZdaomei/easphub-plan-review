@@ -9,6 +9,7 @@ from .db import SessionLocal, Job, Version, Batch, Rule, Snapshot, DATA, now,Not
 from .adapters import parse_file, FIELDS
 from .rules import calculate, serial, number, V3_REQUIRED_SALES
 from .roles import has_role
+from .review_recipients import can_receive
 
 FILES=DATA/'files'
 FILES.mkdir(parents=True,exist_ok=True)
@@ -111,10 +112,19 @@ def deliver_notifications():
     try:
         with SessionLocal.begin() as db:
             event=db.get(NotificationEvent,eid);p=event.payload
-            for u in db.scalars(select(User).where(User.active.is_(True))):
+            candidates=select(User).where(User.active.is_(True))
+            audience=p.get('audience')
+            if audience is not None:
+                candidates=candidates.where(User.id.in_(audience))
+            for u in db.scalars(candidates):
                 if p['warehouse'] not in u.warehouses:continue
-                if p.get('recipient') and u.id!=p['recipient']:continue
-                if p['reviewers']:
+                if audience is not None:
+                    if not can_receive(u,p['warehouse'],audience[u.id]):continue
+                elif p.get('recipient'):
+                    if u.id!=p['recipient']:continue
+                    if p.get('reviewers') or p.get('kind')=='TRANSFERRED':
+                        if u.id==p['owner'] or not has_role(u,'REVIEWER'):continue
+                elif p['reviewers']:
                     if not has_role(u,'REVIEWER') or u.id==p['owner']:continue
                 elif u.id!=p['owner']:continue
                 nid=hashlib.sha256((eid+u.id).encode()).hexdigest()[:32]

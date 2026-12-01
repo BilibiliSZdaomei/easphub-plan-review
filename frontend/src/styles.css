@@ -537,7 +537,11 @@ td small span, .plan-table .material-col small span { color: var(--ea-muted); }
 .badge.within, .badge.approved { background: var(--ea-success-soft); color: var(--ea-success); }
 .badge.draft, .badge.manual, .badge.submitted, .badge.in_review { background: var(--ea-selection); color: var(--ea-action); }
 .badge.error { background: var(--ea-danger-soft); color: var(--ea-danger); }
-.badge.below, .badge.above, .badge.returned, .badge.exception_approved { background: var(--ea-warning-soft); color: var(--ea-warning); }
+.keyword-sources { display:flex; flex-wrap:wrap; gap:.75rem; color:var(--muted); font-size:.8rem; }
+.keyword-candidates summary { cursor:pointer; font-weight:600; }
+.candidate-list { display:flex; flex-wrap:wrap; gap:.35rem 1rem; max-height:12rem; overflow:auto; padding:.5rem 0; }
+.candidate-list .check-row { margin:0; }
+.badge.verify, .badge.below, .badge.above, .badge.returned, .badge.exception_approved { background: var(--ea-warning-soft); color: var(--ea-warning); }
 .badge.exempt, .badge.void { background: var(--ea-hover); color: var(--ea-muted); }
 .text-coral, .dismiss-notice > button { color: var(--ea-danger); }
 .count-dot { border-radius: 100px; background: var(--ea-hover); color: var(--ea-secondary)!important; }

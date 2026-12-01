@@ -9,6 +9,8 @@ from zipfile import ZipFile
 
 COPY = json.loads((Path(__file__).parent / "templates" / "workbook-en.json").read_text("utf-8"))
 HEADERS = COPY["headers"]
+HEADERS.update({'未清（在途+在订-缺货）':'Net outstanding quantity',
+                '目标库存---稳态更换率':'Replacement-based stock target','目标库存---销量':'Sales-based stock target'})
 REASONS = {en: zh for zh, en in COPY["reasons"].items()}
 
 
@@ -100,6 +102,18 @@ def english_workbook(asset, revision, months=()):
     is_v3 = bool(months)
     notes = COPY["v3_notes" if is_v3 else "quantity_notes"]
     guide = COPY["v3_guide" if is_v3 else "quantity_guide"]
+    if asset.name == 'plan-review-v3-1130.xlsx':
+        notes = list(notes)
+        notes[22:29] = [
+            'Enter net outstanding as in-transit plus on-order minus shortage. Exclude on-hand stock. Negative values are allowed.',
+            *notes[25:28], 'Enter the sea freight plan. Fill at least one of AA and AB; enter 0 for no order.',
+            'Enter air freight, or leave blank for sea-only replenishment.',
+            'Calculated. On-hand (V) plus net outstanding (W), sea (AA) and air (AB).',
+        ]
+        notes[31] = 'Calculated. Uses net outstanding for both the small-part quantity and the ordinary-part cover threshold.'
+        notes[37] = 'Calculated. Small and accessory parts take priority, then missing installed base and vehicle parc, then stock bounds.'
+        guide = {**guide,'A1':'V3-1130 plan review guide','A9':'X · Replacement rate','A10':'Y / Z · Stock targets',
+                 'B7':'Enter sea in AA and air in AB. Fill at least one; 0 means no order. Net outstanding in W excludes on-hand stock.'}
     output = BytesIO()
     with ZipFile(asset) as source, ZipFile(output, "w") as result:
         for entry in source.infolist():

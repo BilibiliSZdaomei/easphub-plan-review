@@ -688,5 +688,19 @@
   "删除物料": "Remove material",
   "上次提交有问题": "Submitted with issues",
   "大金额、大体积": "High-value and bulky",
-  "高单价、大体积": "High unit price and bulky"
+  "高单价、大体积": "High unit price and bulky",
+  "未清数量": "Net open orders",
+  "未清周转（天）": "Net open order cover (days)",
+  "净库存": "Net stock",
+  "在途＋在订－缺货": "In transit + on order − shortages",
+  "在库数量 + 未清数量 + 海运 + 空运": "On hand + net open orders + sea freight + air freight",
+  "待核实": "Needs verification",
+  "没有装车量，建议核实后备货": "Vehicle volume is missing. Verify before replenishment.",
+  "未来库存＝在库数量＋未清数量＋海运计划＋空运计划。": "Projected stock = on hand + net open orders + planned sea freight + planned air freight.",
+  "未清＝在途＋在订－缺货。在库数量单列，本次计划另计。": "Net open orders = in transit + on order − shortages. On-hand stock and this plan are recorded separately.",
+  "小件延迟补货 · 最低未清数量": "Small-part delay: minimum net open orders",
+  "延迟补货 · 未清周转月数": "Replenishment delay: net open order cover (months)",
+  "保养件清单": "Maintenance list",
+  "油液清单": "Fluids list",
+  "用品精品清单": "Accessories list"
 }

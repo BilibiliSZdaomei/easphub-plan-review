@@ -15,7 +15,7 @@ let language = savedLanguage()
 function applyLanguage(next:Language) {
   language = next
   document.documentElement.lang = next
-  document.title = tr('计划审核 · EASP Hub', 'Plan Review · EASP Hub')
+  document.title = tr('计划审核 · EASPhub', 'Plan Review · EASPhub')
   for (const listener of subscribers) listener()
 }
 applyLanguage(language)

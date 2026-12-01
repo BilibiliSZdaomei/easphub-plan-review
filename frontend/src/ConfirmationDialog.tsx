@@ -6,7 +6,8 @@ import {api,flagLabels} from './api'
 import {Modal,Notice,Busy,useFormExit} from './ui'
 
 type IssueRow = {id:string; material_code:string; material_name:string; issues:{message:string}[]; flags:string[]}
-type Report = {revision:number; total:number; unreviewed:number; approval_blocked:boolean; reviewed_approved:number; reviewed_exception:number; unreviewed_exception:number; exception_approved:number; rejected:number; affected_count:number; error_rows:number; air_rows:number; rows:IssueRow[]; issue_hash:string}
+type SubmissionRecipients = {options:{value:string;name:string|null}[];default:string}
+type Report = {revision:number; total:number; unreviewed:number; approval_blocked:boolean; reviewed_approved:number; reviewed_exception:number; unreviewed_exception:number; exception_approved:number; rejected:number; affected_count:number; error_rows:number; air_rows:number; rows:IssueRow[]; issue_hash:string; submission_recipients?:SubmissionRecipients}
 
 function IssueList({report,disabled,onItem}:{report:Report;disabled:boolean;onItem:(row:string,ids:string[])=>void}){
   const [page,setPage]=useState(1)
@@ -28,6 +29,7 @@ function IssueList({report,disabled,onItem}:{report:Report;disabled:boolean;onIt
 
 export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,onChanged}:{onChanged:()=>void;onItem:(id:string,ids:string[])=>Promise<void>;kind:string;ver:any;onClose:()=>void;onConfirm:(v:any)=>Promise<any>}){
   const [report,setReport]=useState<Report|null>(null)
+  const [recipient,setRecipient]=useState('')
   const [reason,setReason]=useState('')
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
@@ -36,9 +38,19 @@ export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,on
   const [attempt,setAttempt]=useState(0)
   useEffect(()=>{
     let active=true
-    setReport(null);setError('')
+    setReport(null);setRecipient('');setError('')
     api<Report>('/versions/'+ver.id+'/confirmation?all=true&stage='+(kind==='submit'?'submit':'finalize'))
-      .then(result=>{if(active)setReport(result)})
+      .then(result=>{
+        if(!active)return
+        if(kind==='submit'){
+          const list=result.submission_recipients
+          if(!list?.options.some(option=>option.value===list.default)){
+            throw new Error(tr('暂时无法读取收件人，请重试。','Could not load the recipients. Please try again.'))
+          }
+          setRecipient(list.default)
+        }
+        setReport(result)
+      })
       .catch(e=>{if(active)setError(e.message)})
     return ()=>{active=false}
   },[ver.id,ver.revision,kind,attempt])
@@ -53,21 +65,26 @@ export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,on
   }
   async function confirm(e:React.FormEvent){
     e.preventDefault()
-    if(saving.current||!report||staleAction)return
+    if(saving.current||!report||staleAction||(submitting&&!recipient))return
     saving.current=true;setBusy(true);setError('')
     try {
       await onConfirm({revision:report.revision,issue_hash:report.issue_hash,reason,
-        ...(!submitting?{outcome:rejecting?'REJECTED':'APPROVED'}:{})})
+        ...(submitting?{recipient}:{outcome:rejecting?'REJECTED':'APPROVED'})})
     } catch(e:any) {
       setError(e.message)
-      if(e.status===409)setReport(null)
+      if(e.status===409||(submitting&&e.status===422))setReport(null)
     } finally {saving.current=false;setBusy(false)}
   }
   return <Modal title={title} onClose={close} wide><form className="modal-body" onSubmit={confirm}>
     {error&&<Notice message={error} tone="error"/>}
-    {!report?(error?<button type="button" className="text-button" onClick={()=>setAttempt(n=>n+1)}>{systemText("刷新提醒")}</button>:<Busy/>):<>
+    {!report?(error?<button type="button" className="text-button" onClick={()=>setAttempt(n=>n+1)}>{tr('重新加载','Retry')}</button>:<Busy/>):<>
       {staleAction?<Notice message={systemText("行复审意见已更新，请返回明细重新选择结案方式。")}/>:<>
-       {submitting?<p>{tr(`第 ${ver.seq} 版，共`, `Version ${ver.seq} contains`)}  <strong>{report.total}</strong> {systemText("行。提交后由本仓复审人员领取。")}</p>
+       {submitting?<><p>{tr(`第 ${ver.seq} 版 · 共 ${report.total} 行`, `Version ${ver.seq} · ${report.total} ${report.total===1?'row':'rows'}`)}</p>
+          <label>{tr('提交给','Send to')}
+            <select value={recipient} disabled={busy} onChange={e=>setRecipient(e.target.value)}>
+              {report.submission_recipients?.options.map(option=><option key={option.value} value={option.value}>{option.value==='all'?tr('全部推送','All eligible reviewers'):option.name}</option>)}
+            </select>
+          </label></>
         :rejecting?<><p>{systemText("本版")} <strong>{report.total}</strong> {systemText("行均不执行。结案后，计划员不会收到修改草稿。")}</p>
           <p className="muted">{tr(`现有行意见将保留：批准 ${report.reviewed_approved} 行，不批准 ${report.rejected} 行，未审 ${report.unreviewed} 行。`, `Existing decisions will be retained. Approved: ${report.reviewed_approved}. Rejected: ${report.rejected}. Not reviewed: ${report.unreviewed}.`)}</p></>
         :<><p>{tr(`本版将整单通过，共 ${report.total} 行，含例外批准 ${report.exception_approved} 行。`, `All ${report.total} rows will be approved, including ${report.exception_approved} by exception.`)}</p>
@@ -78,6 +95,6 @@ export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,on
       </>}
       {!staleAction&&<details><summary>{systemText("添加备注（选填）")}</summary><label>{systemText("备注")}<textarea disabled={busy} rows={2} maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></label></details>}
     </>}
-    <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={staleAction?onChanged:close}>{systemText("返回明细")}</button><button className={rejecting?"primary reject-entire-plan":"primary"} disabled={busy||!report||staleAction}>{busy?systemText("正在保存…"):submitting?systemText("确认提交"):rejecting?systemText("确认整单不批准"):systemText("确认整单通过")}</button></div>
+    <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={staleAction?onChanged:close}>{systemText("返回明细")}</button><button className={rejecting?"primary reject-entire-plan":"primary"} disabled={busy||!report||staleAction||(submitting&&!recipient)}>{busy?systemText("正在保存…"):submitting?systemText("确认提交"):rejecting?systemText("确认整单不批准"):systemText("确认整单通过")}</button></div>
   </form></Modal>
 }

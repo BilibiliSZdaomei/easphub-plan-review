@@ -15,6 +15,7 @@ MAIL = {
     'sender_name': 'EASPhub 计划审核', 'to': 'reviewer@example.invalid',
     'subject': 'QA-01 · 待领取复审 / Ready for review',
     'text': '计划已提交。请领取复审。\nReview the plan.\n.开头带点的行',
+    'html': '<html lang="zh-CN"><body><h1>计划已提交</h1><p>Review the plan.</p></body></html>',
 }
 
 
@@ -91,9 +92,12 @@ def test_mime_and_envelope_reach_relay_only_after_db_checkpoint(smtp):
     assert message['To'].addresses[0].addr_spec == MAIL['to']
     assert message['Subject'] == MAIL['subject']
     assert message['Message-ID'] == MAIL['message_id']
-    assert message.get_content_type() == 'text/plain'
-    assert message.get_content_charset() == 'utf-8'
-    assert message.get_content().splitlines() == MAIL['text'].splitlines()
+    assert message.get_content_type() == 'multipart/alternative'
+    plain, rich = message.iter_parts()
+    assert [part.get_content_type() for part in (plain, rich)] == ['text/plain', 'text/html']
+    assert all(part.get_content_charset() == 'utf-8' for part in (plain, rich))
+    assert plain.get_content().splitlines() == MAIL['text'].splitlines()
+    assert rich.get_content().splitlines() == MAIL['html'].splitlines()
 
 
 @pytest.mark.parametrize('phase', ['rcpt_code', 'data_code'])

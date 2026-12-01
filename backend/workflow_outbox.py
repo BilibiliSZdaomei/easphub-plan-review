@@ -59,21 +59,11 @@ def refresh_recipient_email(db,user):
     db.execute(pending.execution_options(synchronize_session=False))
 
 
-def enqueue(db,event,kind,batch,version,actor,*,target=None,approved_count=0,rejected_count=0,flagged_count=0,reason=''):
-    owner = db.get(User,batch.owner)
-    if kind in ('SUBMITTED','RESUBMITTED','CLAIMED'):
-        candidates = db.scalars(select(User).where(User.active.is_(True)))
-        recipients = [u for u in candidates if 'REVIEWER' in u.roles and batch.warehouse in u.warehouses
-                      and u.id not in (actor.id,batch.owner)]
-    elif kind == 'TRANSFERRED':
-        # The transition already validated eligibility, including an explicitly assigned admin.
-        recipients = [target]
-    elif kind in ('RETURNED','APPROVED','REJECTED'):
-        recipients = [owner] if owner.active and batch.warehouse in owner.warehouses else []
-    else:
-        raise ValueError('Unknown plan workflow event')
-    if not recipients:
+def enqueue(db,event,kind,batch,version,actor,*,approved_count=0,rejected_count=0,flagged_count=0,reason=''):
+    audience = event.payload['audience']
+    if not audience:
         return
+    owner = db.get(User,batch.owner)
     warehouse = db.get(Warehouse,batch.warehouse)
     snapshot = {'kind':kind,'plan_number':batch.number,'plan_title':batch.title,'period':batch.period,
                 'warehouse_code':warehouse.code,'warehouse_name':warehouse.name,'market':market_key(warehouse.market),
@@ -81,9 +71,10 @@ def enqueue(db,event,kind,batch,version,actor,*,target=None,approved_count=0,rej
                 'actor_id':actor.id,'actor_name':actor.name,'owner_name':owner.name,'occurred_at':event.created_at,
                 'row_count':len(version.items),'approved_count':approved_count,'rejected_count':rejected_count,
                 'flagged_count':flagged_count,'reason':reason}
-    for user in recipients:
+    for user in db.scalars(select(User).where(User.id.in_(audience))):
         address = notification_email(user)
         key = hashlib.sha256(f'{event.id}/{user.id}'.encode()).hexdigest()
         db.add(WorkflowMail(id=key,event_id=event.id,recipient_id=user.id,kind=kind,warehouse=warehouse.code,
                             batch_id=batch.id,version_id=version.id,destination=address,created_at=event.created_at,
-                            payload={**snapshot,'recipient_name':user.name},state='QUEUED' if address else 'WAITING_EMAIL'))
+                            payload={**snapshot,'recipient_name':user.name,'recipient_policy':audience[user.id]},
+                            state='QUEUED' if address else 'WAITING_EMAIL'))

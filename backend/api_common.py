@@ -30,9 +30,9 @@ def once(db,user,request,data,action,*,on_replay=None,replay_conflicts=False):
         db.flush()
         return result
     except (HTTPException,StaleDataError,IntegrityError) as exc:
-        if not replay_conflicts or (isinstance(exc,HTTPException) and exc.status_code!=409):
+        if not replay_conflicts or (isinstance(exc,HTTPException) and exc.status_code not in (404,409)):
             raise
-        # A concurrent request with this key may have committed while we waited for the version.
+        # A concurrent request with this key may have updated or deleted the record before our read.
         # Read its result in a fresh transaction, including on MySQL REPEATABLE READ.
         db.rollback()
         saved=db.get(Idempotency,key)

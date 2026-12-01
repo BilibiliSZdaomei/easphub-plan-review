@@ -14,6 +14,7 @@ from .account_email import notification_email
 from .api_common import context
 from .auth import role
 from .db import User, WorkflowMail, now, transaction
+from .review_recipients import can_receive
 from .roles import has_role
 from .workflow_mail_templates import render_payload
 from .workflow_outbox import recover_waiting_addresses
@@ -39,6 +40,9 @@ def plan_link(batch_id):
 
 
 def still_authorized(person, mail):
+    policy = (mail.payload or {}).get('recipient_policy')
+    if policy is not None:
+        return can_receive(person, mail.warehouse, policy)
     if not person or not person.active or mail.warehouse not in person.warehouses or not has_role(person,'PLANNER'):
         return False
     if mail.kind in ('SUBMITTED','RESUBMITTED','CLAIMED'):
@@ -107,7 +111,7 @@ def reserve_one():
         item.attempts += 1
         return {'id':item.id,'kind':item.kind,'lease_token':token,'lease_until':stamp+LEASE_SECONDS,
                 'message_id':'<'+item.id+'@mail.easphub.invalid>','to':address,
-                'subject':content['subject'],'text':content['text'],'sender_name':content['sender_name']}
+                'subject':content['subject'],'text':content['text'],'html':content['html'],'sender_name':content['sender_name']}
 
 
 def mark_sending(message):

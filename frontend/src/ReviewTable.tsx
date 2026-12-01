@@ -16,11 +16,11 @@ export const DEFAULT_COLUMNS = [
  ...IDENTITY_COLUMNS, 'status', 'sea_plan_qty', 'air_plan_qty', 'future_qty', 'attention', 'decision',
 ]
 const INVENTORY_COLUMNS = [
- ...IDENTITY_COLUMNS, 'on_hand_qty', 'in_transit_qty', 'on_order_qty', 'net_supply_before_plan',
+ ...IDENTITY_COLUMNS, 'on_hand_qty', 'in_transit_qty', 'on_order_qty', 'open_order_net_qty', 'net_supply_before_plan',
  'sea_plan_qty', 'air_plan_qty', 'future_qty', 'lower', 'upper', 'm', 'vehicle_parc', 'on_hand_months', 'future_days', 'delay_replenishment', 'turnover_warning',
 ]
 const ALL_COLUMNS = [
- ...IDENTITY_COLUMNS, 'material_abc', 'net_supply_before_plan', 'sea_plan_qty', 'air_plan_qty',
+ ...IDENTITY_COLUMNS, 'material_abc', 'open_order_net_qty', 'net_supply_before_plan', 'sea_plan_qty', 'air_plan_qty',
  'future_qty', 'lower', 'upper', 'status', 'attention', 'm', 'pipeline_days', 'future_days', 'is_key_model',
  'avg_sales_3m', 'avg_sales_6m', 'fleet_qty', 'future_fleet_qty', 'turnover_warning', 'vehicle_model', 'vehicle_parc', 'on_hand_months', 'delay_replenishment', 'advice', 'source_note', 'on_hand_qty', 'in_transit_qty', 'on_order_qty',
  'replacement_rate', 'replacement_target', 'sales_target', 'decision', 'reason', 'air_reason', 'override',

@@ -1,6 +1,7 @@
 import {systemText, warehouseName, tr} from './i18n'
 import WarehouseLabel,{WarehouseSelect} from './WarehouseLabel'
 import {useEffect, useRef, useState, type FormEvent} from 'react'
+import {OPEN_ORDER_REVISION, usesOpenOrders} from './stockBasis'
 import {ArrowLeft, Save} from 'lucide-react'
 import {api} from './api'
 import {Notice, useFormExit} from './ui'
@@ -8,6 +9,7 @@ import MasterFields, {type GovernanceConfig} from './MasterFields'
 
 type RulePackage = GovernanceConfig & {
   model?: string
+  v3_revision?: string
   params: Record<string, string | number>
   keywords: Record<string, string[]>
   overrides: Record<string, string>
@@ -59,14 +61,14 @@ export function RuleFields({pkg, warehouse, labels, overrides, disabled, onPacka
   return <>
     {pkg.model==='V3'&&<MasterFields key={warehouse||'shared'} config={pkg} warehouse={warehouse} disabled={disabled} onChange={patch=>onPackage({...pkg,...patch})}/>}
     <div className="parameter-grid">{Object.entries(labels).filter(([key])=>key in pkg.params).map(([key,label])=>
-      <label key={key}><span>{systemText(label)}</span><input disabled={disabled} type="number" step="any" min="0" required
+      <label key={key}><span>{systemText(usesOpenOrders(pkg)&&key==='small_delay_qty'?'小件延迟补货 · 最低未清数量':usesOpenOrders(pkg)&&key==='delay_net_months'?'延迟补货 · 未清周转月数':label)}</span><input disabled={disabled} type="number" step="any" min="0" required
         value={pkg.params[key]} onChange={e=>onPackage({...pkg,params:{...pkg.params,[key]:e.target.value}})} /></label>
     )}</div>
-    <details className="rule-details"><summary>{systemText("特殊物料关键词")}</summary><p>{systemText("按物料名称匹配，多个分类命中时标记为需关注。")}</p>
+    {!usesOpenOrders(pkg)&&<details className="rule-details"><summary>{systemText("特殊物料关键词")}</summary><p>{systemText("按物料名称匹配，多个分类命中时标记为需关注。")}</p>
       {Object.entries(pkg.keywords).map(([group,words])=><label key={group}>{systemText(keywordGroups[group]||group)}
         <textarea aria-label={systemText(keywordGroups[group]||group)} disabled={disabled} value={words.join('、')} rows={2}
           onChange={e=>onPackage({...pkg,keywords:{...pkg.keywords,[group]:e.target.value.split(/[、,，\n]/)}})}/></label>)}
-    </details>
+    </details>}
     <details className="rule-details"><summary>{systemText("按物料号指定审核类型")}</summary><p>{systemText("每行填写「物料号=类型」，支持 small、maintenance、dangerous、manual、no_stock、normal。")}</p>
       <textarea aria-label={systemText("按物料号指定审核类型")} className="full" disabled={disabled} rows={4} value={overrides} onChange={e=>onOverrides(e.target.value)}/>
     </details>
@@ -77,6 +79,7 @@ function initialValues(source:Rule) {
   const legacyDefault = source.scope==='DEFAULT' && source.scope_code!=='EUROPE'
   return {
     source,
+    upgrade1130:false,
     name:source.name.slice(0,92)+tr(' · 自定义',' · Custom'),
     scope:legacyDefault?'':source.scope,
     code:legacyDefault?'':source.scope_code,
@@ -95,6 +98,7 @@ export default function CreateRule({initial, sources, warehouses, labels, v2Defa
   const saving=useRef(false), attempt=useRef<{body:string; key:string}|null>(null)
   const markets=new Map(warehouses.map(w=>[w.market,w.market_name || w.market]))
   const {source,pkg}=form
+  const upgrade=form.upgrade1130&&pkg.model==='V3'&&!usesOpenOrders(source.package)
   useEffect(()=>{onDirty(dirty || busy);return ()=>onDirty(false)},[dirty,busy,onDirty])
   const close=useFormExit(dirty,busy,onClose)
 
@@ -140,7 +144,7 @@ export default function CreateRule({initial, sources, warehouses, labels, v2Defa
     setBusy(true)
     try {
       const payload={source_id:source.id,source_revision:source.revision,name:form.name.trim(),scope:form.scope,
-        scope_code:form.code,model:pkg.model || '0804',package:collectPackage(pkg,form.overrides),note:form.note.trim()}
+        scope_code:form.code,...(upgrade?{v3_revision:OPEN_ORDER_REVISION}:{}),model:pkg.model || '0804',package:collectPackage(pkg,form.overrides),note:form.note.trim()}
       const body=JSON.stringify(payload)
       if(attempt.current?.body!==body) attempt.current={body,key:crypto.randomUUID()}
       const created=await api<Rule>('/rules',payload,'POST',attempt.current.key)
@@ -171,10 +175,13 @@ export default function CreateRule({initial, sources, warehouses, labels, v2Defa
         {source.package.model!=='V3'&&<label>{systemText("审核模型")}<select disabled={busy} value={pkg.model || '0804'} onChange={e=>changeModel(e.target.value)}>
           {source.package.model!=='V2'&&<option value="0804">0804</option>}<option value="V2">V2</option><option value="V3">V3</option>
         </select></label>}
+        {pkg.model==='V3'&&!usesOpenOrders(source.package)&&<label>{tr('计算口径','Calculation basis')}<select disabled={busy} value={upgrade?'1130':'source'} onChange={e=>edit({upgrade1130:e.target.value==='1130'})}>
+          <option value="source">{tr('沿用基础标准','Use base standard')}</option><option value="1130">{tr('V3-1130 · 在库＋未清','V3-1130 · On hand + open orders')}</option>
+        </select></label>}
       </div>
       <div className="panel-heading"><h2>{systemText("审核参数")}</h2></div>
-      <RuleFields warehouse={form.scope==='WAREHOUSE'?form.code:undefined} pkg={pkg} labels={labels} disabled={busy} overrides={form.overrides}
-        onPackage={pkg=>edit({pkg})} onOverrides={overrides=>edit({overrides})}/>
+      {upgrade?<p className="rule-intro">{tr('创建草稿后可调整 1130 参数。','Create the draft to edit its 1130 parameters.')}</p>:<RuleFields warehouse={form.scope==='WAREHOUSE'?form.code:undefined} pkg={pkg} labels={labels} disabled={busy} overrides={form.overrides}
+        onPackage={pkg=>edit({pkg})} onOverrides={overrides=>edit({overrides})}/>}
       {error&&<Notice tone="error" message={error}/>}
       <div className="rule-edit-footer">
         <label>{systemText("修改说明（选填）")}<input disabled={busy} maxLength={2000} value={form.note} onChange={e=>edit({note:e.target.value})}/></label>

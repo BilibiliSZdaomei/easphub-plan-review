@@ -94,6 +94,7 @@
   "请选择其他复审人员": "Choose a different reviewer.",
   "请选择本仓有效复审人员，且不能转给计划创建人": "Choose an active reviewer for this warehouse other than the plan creator.",
   "请选择复审记录": "Select review rows.",
+  "所选收件人已不可用，请重新选择": "The selected reviewer is no longer available. Choose another recipient.",
   "无效审批动作": "Invalid review action.",
   "复审备注最多2000字": "Keep the review note within 2,000 characters.",
   "关注项格式无效": "Invalid flag format.",
@@ -150,5 +151,19 @@
   "不允许跨站请求": "Cross-site requests are not allowed.",
   "请求长度无效": "Invalid request length.",
   "请求超过文件大小限制": "The request exceeds the upload size limit.",
-  "参数、关键词和物料类型覆盖必须按字段填写": "Enter parameters, keywords and material type overrides in their respective fields."
+  "参数、关键词和物料类型覆盖必须按字段填写": "Enter parameters, keywords and material type overrides in their respective fields.",
+  "普通件": "Standard part",
+  "这是 1130 模板。请先在草稿中更换计算依据为 1130，再导入。": "This is a 1130 template. Switch the draft to the 1130 calculation standard before importing it.",
+  "请核对并填写 1130 未清数量（在途＋在订－缺货），无则填 0": "Confirm net open orders (in transit + on order − shortages) for 1130. Enter 0 if there are none.",
+  "未清（在途+在订-缺货）": "Net open orders (in transit + on order − shortages)",
+  "未清数量请输入件数": "Enter net open orders as a quantity.",
+  "未清数量请输入有效数字": "Enter a valid net open order quantity.",
+  "1130 未清由计划员维护。请导入包含最新未清数量的完整数据。": "Planners maintain net open orders under 1130. Import the full data including current net open orders.",
+  "未清数量无效": "Invalid net open order quantity",
+  "清单预览已失效，请重新预览": "This list preview is out of date. Preview it again.",
+  "请选择含保养件清单、油液清单、用品精品清单或 Review Logic 的工作簿": "Choose a workbook with a maintenance, fluids, accessories, or Review Logic sheet.",
+  "请使用含保养件关键词和用品精品关键词的 1130 规则表": "Choose a 1130 rule sheet with maintenance and accessories keyword columns.",
+  "请先创建 1130 规则草稿": "Create a 1130 rule draft first.",
+  "1130 规则草稿不能降级": "A 1130 draft cannot use an earlier calculation revision.",
+  "快照不属于本规则的授权仓库": "The snapshot is outside the authorised warehouses for this rule."
 }

@@ -34,7 +34,8 @@ def test_dynamic_work_after_claim_transfer_return_and_resubmission(clients):
         drain()
         assert feed(reviewer,'?tab=action')['items'][0]['action']=='REVIEW'
         assert feed(peer,'?tab=action')['total']==0
-        assert feed(planner,'?kind=CLAIMED')['total']==1
+        assert feed(planner,'?kind=CLAIMED')['total']==0
+        assert feed(peer,'?kind=CLAIMED')['total']==1
         assert post(reviewer,route+'/transfer',{'revision':v['revision'],'reviewer_id':target}).status_code==200
         drain()
         assert feed(reviewer,'?tab=action')['total']==0

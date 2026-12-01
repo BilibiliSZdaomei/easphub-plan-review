@@ -22,6 +22,11 @@ def market_key(market):
     return 'UK' if key == 'GB' else key
 
 
+def ordered_warehouses(warehouses):
+    rank = {market: index for index, market in enumerate(MARKET_NAMES)}
+    return sorted(warehouses, key=lambda w: (rank.get(market_key(w.market), len(rank)), w.code))
+
+
 def applies_to(scope, code, warehouse):
     if scope == 'WAREHOUSE':
         return warehouse.code == code

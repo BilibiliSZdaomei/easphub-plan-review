@@ -30,7 +30,7 @@ from .adapters import MAX_ROWS
 from .exceptions import approval_status, confirmation
 from .settings import BASE_PATH, API_PREFIX, DEPLOY_ENV
 from .health import readiness, UI_DIR
-from .markets import EUROPE, MARKET_NAMES, market_key
+from .markets import EUROPE, MARKET_NAMES, market_key, ordered_warehouses
 
 DEMO=os.environ.get('PLAN_REVIEW_DEMO','0')=='1'
 if DEMO and DEPLOY_ENV!='local':
@@ -46,7 +46,7 @@ async def lifespan(app):
         workers[0].set()
         for t in workers[1]:t.join(timeout=2)
 
-app=FastAPI(title='计划审核',version='2.3.0',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
+app=FastAPI(title='计划审核',version='2.4.0',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
 PREFIX=API_PREFIX
 
 @app.middleware('http')
@@ -93,7 +93,7 @@ async def business_error(request,exc):
 @app.get(PREFIX+'/health')
 def health():
     ready=readiness()
-    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.3.0','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
+    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.4.0','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
 
 @app.get('/health/live')
 def health_live():return {'status':'ok','app':'plan-review'}
@@ -167,12 +167,11 @@ def logout(request:Request,response:Response,ctx=Depends(context,scope="function
 @app.get(PREFIX+'/warehouses')
 def warehouses(ctx=Depends(context,scope="function")):
     db,user=ctx
-    allowed = db.scalars(select(Warehouse).where(Warehouse.code.in_(user.warehouses)).order_by(Warehouse.code)).all()
-    order = {code: index for index, code in enumerate(MARKET_NAMES)}
+    allowed = db.scalars(select(Warehouse).where(Warehouse.code.in_(user.warehouses)))
     return [{'code': w.code, 'name': w.name, 'market': w.market,
              'market_name': MARKET_NAMES.get(market_key(w.market), w.market),
              'region': EUROPE if market_key(w.market) in MARKET_NAMES else None}
-            for w in sorted(allowed, key=lambda w: order.get(market_key(w.market), len(order)))]
+            for w in ordered_warehouses(allowed)]
 
 @app.get(PREFIX+'/batches')
 def batches(ctx=Depends(context,scope="function")):
@@ -282,7 +281,10 @@ def get_confirmation(version_id:str,stage:str='submit',all:bool=False,ctx=Depend
         rule=db.get(Rule,ver.rule_id)
         svc.check_submission_inputs(rows, rule.package)
         rows=[{**r,'result':svc.plan_result(r['input'],rule,ver.snapshot_id)} for r in rows]
-    return confirmation(rows,stage,ver.revision,all_rows=all)
+    report=confirmation(rows,stage,ver.revision,all_rows=all)
+    if stage=='submit':
+        report['submission_recipients']=svc.submission_choices(db,batch,ver)
+    return report
 
 @app.patch(PREFIX+'/versions/{version_id}/items')
 def edit_rows(version_id:str,data:dict,ctx=Depends(context,scope="function")):
@@ -407,11 +409,15 @@ def diff_versions(version_id:str,against:str,ctx=Depends(context,scope="function
 
 from .routes_data import router as data_router
 from .routes_rules import router as rules_router
+from .catalog_api import router as catalog_router
+from .catalog_publication import router as catalog_publication_router
 from .usage import router as usage_router
 from .mail_delivery import router as mail_router
 app.include_router(data_router,prefix=PREFIX);app.include_router(rules_router,prefix=PREFIX)
 app.include_router(usage_router,prefix=PREFIX)
 app.include_router(mail_router,prefix=PREFIX)
+app.include_router(catalog_router,prefix=PREFIX)
+app.include_router(catalog_publication_router,prefix=PREFIX)
 
 @app.get('/')
 @app.get(BASE_PATH)

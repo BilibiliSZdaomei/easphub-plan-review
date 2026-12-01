@@ -20,7 +20,8 @@ FIELDS = {
     "avg_sales_3m": "近三个月月均销量", "avg_sales_6m": "近六个月月均销量", "replacement_rate": "稳态更换率",
     "replacement_target": "更换率目标库存", "sales_target": "销量目标库存", "net_supply_before_plan": "审核前净额",
     "sea_plan_qty": "海运计划", "air_plan_qty": "空运计划", "on_hand_qty": "在库数量", "in_transit_qty": "在途数量",
-    "on_order_qty": "在订数量", "demand_deduction_qty": "需求抵扣数量", "uom": "计量单位", "quantity_step": "订货步长",
+    "on_order_qty": "在订数量", "open_order_net_qty": "未清（在途+在订-缺货）",
+    "demand_deduction_qty": "需求抵扣数量", "uom": "计量单位", "quantity_step": "订货步长",
     "reason_code": "原因类别", "reason": "计划说明", "air_reason": "空运说明", "source_line_id": "源明细行ID", "source_note": "备注",
 }
 ENGLISH_FIELDS = {
@@ -47,6 +48,7 @@ ENGLISH_FIELDS = {
     'on_hand_qty': 'On-hand quantity',
     'in_transit_qty': 'In-transit quantity',
     'on_order_qty': 'On-order quantity',
+    'open_order_net_qty': 'Net outstanding quantity',
     'demand_deduction_qty': 'Demand deduction',
     'uom': 'Unit of measure',
     'quantity_step': 'Order increment',
@@ -95,6 +97,9 @@ V2_HEADERS = {
     "on_hand_qty": "库存", "net_supply_before_plan": "库存+在途+在定-需求", "replacement_rate": "更换率",
     "replacement_target": "目标库存-稳态更换率", "sales_target": "目标库存-销量",
 }
+V3_1130_HEADERS = {key: title for key, title in V2_HEADERS.items() if key != 'net_supply_before_plan'}
+V3_1130_HEADERS.update(open_order_net_qty=FIELDS['open_order_net_qty'],
+                       replacement_target='目标库存---稳态更换率', sales_target='目标库存---销量')
 
 def v2_sales(months):
     values = []
@@ -162,11 +167,12 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     if net_mode not in ("NET_PROVIDED", "COMPONENTS"):
         raise ValueError("请选择明确的净供给口径")
     items, headers, issues = [], [], []
+    review_1130 = False
 
     def add_item(item, row, sheet, formulas=None):
         normalized = normalize(item, row, sheet, filename, net_mode, kind == "legacy")
         if kind in ("v2", "v3"):
-            normalized["source"]["adapter"] = "PLAN-" + kind.upper()
+            normalized["source"]["adapter"] = "PLAN-V3-1130" if review_1130 else "PLAN-" + kind.upper()
         if kind == "v3" and normalized["material_code"]:
             for error in sales_input_errors(normalized):
                 issues.append({"row": row, "material_code": normalized["material_code"],
@@ -204,7 +210,8 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     default_sheet = "计划明细"
             if kind in ("standard", "plan") and not mapping and not sheet_name and "审核表" in wb.sheetnames:
                 candidate = [canonical_workbook_header(h) for h in next(wb["审核表"].values, ())]
-                if all(h in candidate for h in V2_HEADERS.values()) or (plan_upload and "近半年月均销量" in candidate):
+                if (all(h in candidate for h in V2_HEADERS.values()) or FIELDS['open_order_net_qty'] in candidate
+                        or (plan_upload and "近半年月均销量" in candidate)):
                     default_sheet = "审核表"
             if plan_upload and not mapping and not sheet_name and default_sheet != "审核表" and "Sheet1" in wb.sheetnames:
                 candidate = next(wb["Sheet1"].values, ())
@@ -225,17 +232,20 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             if kind == "legacy" and (len(headers) < 32 or headers[19] != "库存+在途-需求" or headers[20] != "海运计划"):
                 raise ValueError("与英国0804模板不符，请使用标准表映射")
             from openpyxl.utils import column_index_from_string
-            if kind in ("standard", "plan") and not mapping and (all(h in headers for h in V2_HEADERS.values()) or
-                    (plan_upload and ws.title == "审核表" and "近半年月均销量" in headers)):
+            review_1130 = '未来装车量' in headers and FIELDS['open_order_net_qty'] in headers
+            if kind in ("standard", "plan") and (review_1130 or (
+                    not mapping and (all(h in headers for h in V2_HEADERS.values()) or
+                                     (ws.title == "审核表" and "近半年月均销量" in headers)))):
                 kind = "v3" if "未来装车量" in headers else "v2"
             original_review = kind in ("v2", "v3")
             if original_review:
                 if net_mode != "NET_PROVIDED":
                     raise ValueError("审核原表须使用已提供净额")
-                missing = [h for h in [*V2_HEADERS.values(), "当月销量"] if h not in headers]
+                review_headers = V3_1130_HEADERS if review_1130 else V2_HEADERS
+                missing = [h for h in [*review_headers.values(), "当月销量"] if h not in headers]
                 if missing:
                     raise ValueError("审核原表缺少列：" + "、".join(missing))
-                indices = {key:headers.index(header) for key,header in V2_HEADERS.items()}
+                indices = {key:headers.index(header) for key,header in review_headers.items()}
                 if "未来装车量" in headers:
                     indices["future_fleet_qty"] = headers.index("未来装车量")
                     kind = "v3"
@@ -276,6 +286,13 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                         if item.get(key) is None:item[key]='公式没有缓存，请在Excel重新计算并保存'
                         if re.search(r'\[[^\]]+\][^!]*!',formula):item[key]='外部引用公式不接受，请提供核实后的数值'
                 if original_review:
+                    if review_1130:
+                        item["source_schema"] = "V3-1130"
+                        if '未来库存' in headers:
+                            pos = headers.index('未来库存')
+                            formula = formula_values[pos] if pos < len(formula_values) else None
+                            if isinstance(formula, str) and formula.startswith('='):
+                                provenance['future_qty'] = {'formula': formula, 'cached': row_values[pos]}
                     months = list(row_values[month_end-6:month_end])
                     for pos, raw in enumerate(formula_values[month_end-6:month_end]):
                         if months[pos] is None and str(getattr(raw, "text", raw)).startswith("="):
@@ -326,7 +343,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     for error in issues:
         error.update({'file':filename,'sheet':by_row[error['row']]['source']['sheet']})
     return {"items": items, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
-            "basis_code": {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
+            "basis_code": "V3_1130_OPEN" if review_1130 else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
             "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload}
 
 def legacy_evidence(path):

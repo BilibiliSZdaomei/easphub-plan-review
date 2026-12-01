@@ -9,7 +9,7 @@ from .governance import effective_input
 
 COLUMNS = [
  ('material_code','物料号','text'),('material_name','物料名称','text'),('material_abc','物料分类ABC','enum'),('vehicle_model','车型','text'),
- ('net_supply_before_plan','审核前净额','number'),('sea_plan_qty','海运计划','number'),('air_plan_qty','空运计划','number'),
+ ('net_supply_before_plan','审核前净额','number'),('open_order_net_qty','未清数量','number'),('sea_plan_qty','海运计划','number'),('air_plan_qty','空运计划','number'),
  ('future_qty','未来库存','number'),('lower','库存下限','number'),('upper','库存上限','number'),
  ('status','系统结论','enum'),('attention','人工关注','text'),('m','月均销量最大值','number'),
  ('on_hand_months','在库周转（月）','number'),('pipeline_days','净库存周转（天）','number'),('future_days','补货后周转（天）','number'),
@@ -22,6 +22,7 @@ COLUMNS = [
 TYPES={k:t for k,_,t in COLUMNS}
 STATUS={'WITHIN':'合理','BELOW':'偏少','ABOVE':'偏多','ERROR':'数据错误','PENDING':'待补数据','MANUAL':'人工判断','EXEMPT':'免数量审核','UNAVAILABLE':'无法计算','NOT_APPLICABLE':'不适用'}
 NUMBER_OPS = {'eq':operator.eq, 'ne':operator.ne, 'gt':operator.gt, 'ge':operator.ge, 'lt':operator.lt, 'le':operator.le}
+STATUS['VERIFY']='待核实'
 TEXT_OPS = {'eq':operator.eq, 'ne':operator.ne, 'contains':operator.contains, 'not_contains':lambda v, t:t not in v,
             'starts':str.startswith, 'ends':str.endswith}
 
@@ -38,6 +39,7 @@ _GENERATED_TEXT_EN = {
     '小件免审核': 'Small parts are exempt from quantity review',
     '用品精品，按市场需求人工判断': 'Assess accessory demand manually',
     '备货合理': 'Stock within range',
+    '没有装车量，建议核实后备货': 'Verify the installed base before replenishing',
     '需人工复审': 'Manual review required',
     '建议延迟补货': 'Delay replenishment',
     '周转过低预警': 'Low stock cover alert',
@@ -181,7 +183,7 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
         if filter=='air' and 'AIR' not in r['manual_flags']:continue
         if filter=='modified' and not row.get('adjustment'):continue
         if filter.startswith('abc:') and i.get('material_abc')!=filter.split(':',1)[1]:continue
-        if filter in ('WITHIN','BELOW','ABOVE') and r['quantity_status']!=filter:continue
+        if filter in ('WITHIN','BELOW','ABOVE','VERIFY') and r['quantity_status']!=filter:continue
         if filter in ('MANUAL','EXEMPT') and r['review_mode']!=filter:continue
         if filter=='ERROR' and r['data_status']!='ERROR':continue
         if filter=='PENDING' and not r.get('basis_pending'):continue
