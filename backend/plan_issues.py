@@ -4,7 +4,7 @@ from threading import Lock
 
 from .exceptions import business_warnings
 from .rules import MODEL_V3, corrected_v3, sales_input_errors
-from .services import demand, plan_result
+from .services import demand, plan_result, stock_basis_errors
 
 
 # Published rules are immutable and a saved draft edit advances its revision.
@@ -15,6 +15,7 @@ _cache_lock = Lock()
 
 def row_warnings(source, rule, snapshot_id):
     required = sales_input_errors(source) if corrected_v3(rule.package) else []
+    required.extend(stock_basis_errors(source,rule.package))
     required_fields = {err['field'] for err in required}
     result = plan_result(source, rule, snapshot_id)
     advisory = [issue for issue in business_warnings({'result': result}) if issue['field'] not in required_fields]

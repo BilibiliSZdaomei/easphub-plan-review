@@ -3,11 +3,12 @@ import {useState} from 'react'
 import {Download} from 'lucide-react'
 import {BASE,localDay} from './api'
 
-export default function V3TemplateDownload({versionId,chooseMonth=false}: {versionId?:string;chooseMonth?:boolean}){
+export default function V3TemplateDownload({versionId,warehouse,chooseMonth=false}: {versionId?:string;warehouse?:string;chooseMonth?:boolean}){
   const [month,setMonth]=useState(()=>localDay(new Date().toISOString()).slice(0,7))
   const params=new URLSearchParams({kind:'v3'})
   if(getLanguage()==='en')params.set('lang','en')
   if(versionId)params.set('version_id',versionId)
+  else if(warehouse)params.set('warehouse',warehouse)
   if(chooseMonth)params.set('period',month)
   const valid=!chooseMonth||/^\d{4}-\d{2}$/.test(month)
   return <>

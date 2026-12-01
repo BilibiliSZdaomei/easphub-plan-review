@@ -17,13 +17,13 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.writer.theme import theme_xml
 from openpyxl.utils import get_column_letter
 
-from .adapters import FIELDS, PLAN_COLUMNS, REFERENCE_HEADERS, V2_HEADERS, plan_header
+from .adapters import FIELDS, PLAN_COLUMNS, REFERENCE_HEADERS, V2_HEADERS, V3_1130_HEADERS, plan_header
 from .governance import effective_input
 from .periods import period_info, previous_sales_months
 from .template_assets import WORKBOOK_TEMPLATES
 
 
-FORMATS = {'PLAN-V3': 'v3', 'PLAN-V2': 'v2', 'UK0804-v1': 'legacy'}
+FORMATS = {'PLAN-V3-1130':'v3_1130', 'PLAN-V3': 'v3', 'PLAN-V2': 'v2', 'UK0804-v1': 'legacy'}
 FIELDS_BY_HEADER = {v:k for k,v in {**FIELDS, **V2_HEADERS}.items()}
 FIELDS_BY_HEADER.update({v:k for k,v in FIELDS.items()})
 FIELDS_BY_HEADER.update({v:k for k,v in REFERENCE_HEADERS.items()})
@@ -34,6 +34,7 @@ FIELDS_BY_HEADER.update({'是否是重点车型':'is_key_model', '库存+在途-
     '审批建议':'advice', '审批是否同意':'decision', '调整后计划':'adjusted_plan',
     '调整后是否同意':'adjusted_decision', '备注':'review_note'})
 FIELDS_BY_HEADER.update({v:k for k,v in V2_HEADERS.items()})
+FIELDS_BY_HEADER.update({v:k for k,v in V3_1130_HEADERS.items()})
 NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
 
@@ -128,7 +129,7 @@ def read_layout(path, kind, sheet_name=None, mapping=None):
             sheet = book[title]
             header, sample = sheet.iter_rows(min_row=1, max_row=2)
             labels = [plan_header(c.value) for c in header]
-            month_end = labels.index('当月销量') if kind in ('v2','v3','legacy') else -1
+            month_end = labels.index('当月销量') if kind in ('v2','v3','v3_1130','legacy') else -1
             if month_end != -1 and month_end < 6:
                 raise ValueError('缺少月销量列')
             fields = dict(FIELDS_BY_HEADER)
@@ -195,10 +196,12 @@ def standard_notes(kind):
     return {c.field:by_coord[get_column_letter(c.index)+'1'] for c in layout.columns if get_column_letter(c.index)+'1' in by_coord}
 
 
-def select_layout(payload, files, v3, v2):
+def select_layout(payload, files, v3, v2, november_30=False):
     ref = payload.get('layout') or {}
-    default_kind = 'v3' if v3 else 'v2' if v2 else 'plan'
+    default_kind = 'v3_1130' if november_30 else 'v3' if v3 else 'v2' if v2 else 'plan'
     kind = ref.get('format') or default_kind
+    if november_30 and kind in ('v2','v3','legacy'):
+        return standard_layout(default_kind),default_kind,'已切换审核标准，使用本版未清口径模板',False
     fallback = ref.get('fallback') or '手工计划或历史来源无可用版式，使用平台模板'
     file_id = ref.get('file_id','')
     if files and re.fullmatch(r'[0-9a-f]{32}\.xlsx',file_id):
@@ -220,8 +223,8 @@ def row_style(sheet, style):
     return sample._style
 
 
-def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, literal, outcome_columns):
-    layout,kind,description,original = select_layout(payload,files,v3,v2)
+def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, literal, outcome_columns, november_30=False):
+    layout,kind,description,original = select_layout(payload,files,v3,v2,november_30)
     main = wb.create_sheet(layout.title,0)
     wb.active=0
     if layout.theme: wb.loaded_theme=layout.theme
@@ -243,7 +246,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             labels = ()
     notes = standard_notes(kind if kind in WORKBOOK_TEMPLATES else 'v2')
     display_columns=list(layout.columns)
-    if kind in ('v2','v3'):
+    if kind in ('v2','v3','v3_1130'):
         # Some accepted inputs contain only reference data. Present their columns first
         # and add the missing computed/review columns using the official template.
         visible={c.field for c in display_columns}
@@ -288,7 +291,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         target.value = f'=IF(ISBLANK({ref}),{empty},{ref})'
         cache[target.coordinate]=value
     numeric={'fleet_qty','future_fleet_qty','vehicle_parc','current_sales','shortage_qty','on_hand_qty','net_supply_before_plan',
-             'sea_plan_qty','air_plan_qty','replacement_rate','replacement_target','sales_target','avg_sales_3m','avg_sales_6m'}
+             'open_order_net_qty','sea_plan_qty','air_plan_qty','replacement_rate','replacement_target','sales_target','avg_sales_3m','avg_sales_6m'}
     results={'future_qty','on_hand_months','future_days','delay_replenishment','turnover_warning','lower','upper','quantity_status','advice'}
     positions = {c.field: get_column_letter(j) for j,c in enumerate(display_columns,1)}
     month_positions = {key:col for key,col in positions.items() if key.startswith('month')}
@@ -326,7 +329,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 mode=ws[f'{columns["review_mode"]}{index}']
                 status_ref=f"'计划审核结果'!{audit.coordinate}"
                 mode_ref=f"'计划审核结果'!{mode.coordinate}"
-                lookup={'合理':'是','偏少':'否','偏多':'否','无法计算':'数据异常'}
+                lookup={'合理':'是','偏少':'否','偏多':'否','无法计算':'数据异常','待核实':'待核实'}
                 modes={'免数量审核':'免审核','人工判断':'人工审核'}
                 status=ws_cache.get(audit.coordinate,audit.value)
                 mode_value=ws_cache.get(mode.coordinate,mode.value)
@@ -335,7 +338,17 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 else:
                     cell.value=(f'=IF({status_ref}="合理","是",IF(OR({status_ref}="偏少",{status_ref}="偏多"),"否",'
                                 f'IF({status_ref}="无法计算","数据异常",IF({mode_ref}="免数量审核","免审核","人工审核"))))')
+                    if november_30:
+                        cell.value=f'=IF({status_ref}="待核实","待核实",{cell.value[1:]})'
                     main_cache[cell.coordinate]=label
+            elif key=='future_qty' and november_30 and audit is not None and audit.data_type=='f' and all(
+                    field in positions for field in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')):
+                refs=[positions[k]+str(index) for k in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')]
+                if inp.get('source_schema')=='V3-1130':
+                    cell.value='='+'+'.join(refs)
+                else:
+                    cell.value=f'=IF(ISNUMBER({refs[1]}),{"+".join(refs)},"")'
+                main_cache[cell.coordinate]=ws_cache.get(audit.coordinate)
             elif key=='future_qty' and audit is not None and audit.data_type=='f' and len(future_refs)==4:
                 # Same versioned formula as the calculation sheet, using the visible input columns.
                 expr=re.sub(r'(?<![A-Z])([A-Z]+)(?=[0-9])',lambda m:future_refs[m[1]],audit.value[1:])
@@ -356,9 +369,13 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 continue
             else:
                 value=audit.value if audit is not None else inp.get(key)
+                zero_blank=november_30 and (key in ('on_hand_qty','fleet_qty') or
+                                           key=='open_order_net_qty' and inp.get('source_schema')=='V3-1130')
+                if zero_blank: value=inp.get(key)
                 literal(cell,value,key in numeric)
                 if audit is not None and key not in ('decision','reason','air_reason','reason_code'):
-                    link(audit,cell,ws_cache,cell.value,key in ('sea_plan_qty','air_plan_qty'))
+                    zero=zero_blank or key in ('sea_plan_qty','air_plan_qty')
+                    link(audit,cell,ws_cache,0 if zero and cell.value is None else cell.value,zero)
     if 'quantity_status' in positions and payload['items']:
         col=positions['quantity_status']
         for label,fg,bg in [('是','006100','C6EFCE'),('否','9C0006','FFC7CE')]:

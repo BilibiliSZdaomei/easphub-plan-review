@@ -6,7 +6,9 @@ import pytest
 
 
 for name in tuple(os.environ):
-    if name.startswith(('PLAN_REVIEW_DATABASE_URL', 'PLAN_REVIEW_DB_')) or name in ('APP_DATA_DIR', 'PLAN_REVIEW_DATA'):
+    if name.startswith(('PLAN_REVIEW_DATABASE_URL', 'PLAN_REVIEW_DB_')) or name in (
+        'APP_DATA_DIR', 'PLAN_REVIEW_DATA', 'PLAN_REVIEW_SUPERVISOR_ACCOUNT', 'PLAN_REVIEW_SECOND_REVIEWER_ACCOUNT'
+    ):
         os.environ.pop(name)
 
 test_data_dir = Path(tempfile.mkdtemp(prefix='plan-review-test-')).resolve()

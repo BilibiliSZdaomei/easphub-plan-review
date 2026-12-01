@@ -20,6 +20,8 @@
 !alembic.ini
 !scripts/run_worker.py
 !scripts/bootstrap.py
+!scripts/restore_accounts.py
+!scripts/initialize_classification_catalogs.py
 !scripts/backup_restore.py
 !deploy/
 !deploy/warehouses.example.json
@@ -41,6 +43,7 @@
 !backend/templates/plan-review-v2.xlsx
 !backend/templates/replenishment-plan.xlsx
 !backend/templates/plan-review-v3.xlsx
+!backend/templates/plan-review-v3-1130.xlsx
 
 # Deployment account packages are transferred privately.
 *.easphub

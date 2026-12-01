@@ -8,13 +8,14 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
-from .rules import number, default_package, corrected_v3, FLAG_LABELS, PARAM_LABELS, MODEL_V2, MODEL_V3, REASON_LABELS
+from .rules import number, default_package, corrected_v3, is_v3_1130, FLAG_LABELS, PARAM_LABELS, MODEL_V2, MODEL_V3, REASON_LABELS
 from .table_query import decision_label
 from .governance import effective_input
 
 COLS=[('material_code','物料号'),('material_name','物料名称'),('sea_plan_qty','海运计划'),('air_plan_qty','空运计划'),('net_supply_before_plan','审核前净额'),('future_qty','未来库存（公式）'),('lower','库存下限（公式）'),('upper','库存上限（公式）'),('quantity_status','系统数量结论（公式）'),('review_mode','审核方式'),('data_status','数据状态（公式）'),('manual_flags','审核时人工关注'),('suggested_sea_qty','建议海运量（公式）'),('residual_excess','剩余超储（公式）'),('reason','计划说明'),('air_reason','空运说明'),('decision','人工决定（留档）'),('reviewer_name','审核人'),('review_reason','复审依据'),('replacement_target','更换率目标库存'),('sales_target','销量目标库存'),('reason_code','计划原因类别'),('review_reason_code','复审原因类别'),('source_file','基础数据文件'),('source_row','基础数据行'),('plan_file','计划文件'),('plan_row','计划源行'),('material_abc','物料分类ABC'),('is_key_model','是否重点车型'),('fleet_qty','装车量'),('avg_sales_3m','三个月月均销量'),('avg_sales_6m','六个月月均销量'),('m','月均销量最大值（公式）'),('pipeline_days','管道库存可用周转天数（口径待确认）'),('future_days','下单后周转天数（口径待确认）'),('on_hand_qty','在库数量'),('replacement_rate','稳态更换率'),('quantity_step','订货步长'),('material_type','物料类型'),('original_status','审核时数量结论（留档）'),('original_data','审核时数据状态（留档）'),('original_lower','审核时库存下限（留档）'),('original_upper','审核时库存上限（留档）'),('original_future','审核时未来库存（留档）'),('submission_reason','带问题提交说明'),('submission_user','提交确认人'),('submission_at','提交确认时间'),('final_exception','例外终审说明'),('in_transit_qty','在途数量'),('on_order_qty','在订数量'),('uom','计量单位')]
 NUMERIC={'sea_plan_qty','air_plan_qty','net_supply_before_plan','future_qty','lower','upper','suggested_sea_qty','residual_excess','replacement_target','sales_target','source_row','plan_row','fleet_qty','avg_sales_3m','avg_sales_6m','m','on_hand_qty','replacement_rate','quantity_step','original_lower','original_upper','original_future','in_transit_qty','on_order_qty'}
 TEXT={'WITHIN':'合理','BELOW':'偏少','ABOVE':'偏多','NOT_APPLICABLE':'不适用','UNAVAILABLE':'无法计算','AUTO':'规则计算','MANUAL':'人工判断','EXEMPT':'免数量审核','VALID':'有效','WARNING':'需关注','ERROR':'数据错误','PENDING':'待补数据','APPROVED':'已批准','BATCH_APPROVED':'整批通过','EXCEPTION_APPROVED':'例外批准'}
+TEXT['VERIFY']='待核实'
 
 def n(v):
     try:return number(v)
@@ -59,6 +60,8 @@ def write_v3_rule_inputs(params, calc, package):
         column = get_column_letter(index)
         params.cell(1, index, label+'关键词')
         words = package['keywords'].get(key, [])
+        if is_v3_1130(package):
+            words = [word.strip() for word in words if word.strip()]
         for row, value in enumerate(words, 2):
             literal(params.cell(row, index), value)
         ranges[key] = f"'规则参数'!${column}$2:${column}${max(2, len(words)+1)}"
@@ -185,6 +188,7 @@ def export_workbook(payload, files=None):
     wb.calculation=CalcProperties(calcMode='auto',fullCalcOnLoad=True,forceFullCalc=True)
     v3 = package.get('model') == MODEL_V3
     current_v3 = corrected_v3(package)
+    november_30 = is_v3_1130(package)
     v2 = package.get('model') in (MODEL_V2, MODEL_V3)
     columns = COLS
     if v2:
@@ -209,6 +213,9 @@ def export_workbook(payload, files=None):
         columns = [*columns, *ARCHIVE_COLUMNS]
     if current_v3:
         columns += [('current_sales','当月销量（必填）'),('shortage_qty','缺货数量（必填）')]
+    if november_30:
+        columns = [(key,'未清周转（天）' if key=='pipeline_days' else label) for key,label in columns]
+        columns.append(('open_order_net_qty','未清（在途+在订-缺货）'))
     column_letters = {key:get_column_letter(index) for index,(key,_) in enumerate(columns,1)}
     ws.append([label for _,label in columns]);params.append(['参数','值','字段'])
     param_refs={}
@@ -238,12 +245,16 @@ def export_workbook(payload, files=None):
             if state=='PARTIALLY_APPROVED':
                 values['historical_'+transport] = qty if approved_line else 0 if d.get('status')=='REJECTED' else None
         values['return_reason'] = row.get('return_reason')
+        if november_30 and not r.get('basis_pending'):
+            for key in ('on_hand_qty','fleet_qty','open_order_net_qty'):
+                if values.get(key) in ('',None) and (key!='open_order_net_qty' or i.get('source_schema')=='V3-1130'):
+                    values[key]=0
         for col,(key,_) in enumerate(columns,1):
             v=values.get(key)
             if key in ('reason_code','review_reason_code') and isinstance(v,str):v=REASON_LABELS.get(v,v)
             if key=='manual_flags':v='；'.join(FLAG_LABELS.get(f,f) for f in v or [])
             if key in ('quantity_status','review_mode','data_status','decision','original_status','original_data'):v=TEXT.get(v,v)
-            literal(ws.cell(idx,col),v,key in NUMERIC or key in ('vehicle_parc','future_fleet_qty','executable_sea','executable_air','historical_sea','historical_air','current_sales','shortage_qty'))
+            literal(ws.cell(idx,col),v,key in NUMERIC or key in ('vehicle_parc','future_fleet_qty','executable_sea','executable_air','historical_sea','historical_air','current_sales','shortage_qty','open_order_net_qty'))
         if v3: write_target_formulas(ws,calc,idx,row,formula)
         if r.get('basis_pending'):
             literal(calc.cell(idx,1),i['material_code'])
@@ -253,7 +264,7 @@ def export_workbook(payload, files=None):
         for col,value in enumerate([i['material_code'],*[int(v) for v in flags]],1): calc.cell(idx,col,value)
         calc.cell(idx,1).data_type='s'
         if v3:
-            write_v3_row_inputs(ws, calc, idx, i, r, formula, v3_ranges, payload.get('net_mode'))
+            write_v3_row_inputs(ws, calc, idx, i, r, formula, v3_ranges, None if november_30 else payload.get('net_mode'))
             mode = f'IF(\'计算依据\'!B{idx}=1,"免数量审核",IF(\'计算依据\'!D{idx}=1,"人工判断","规则计算"))'
             formula(ws, f'J{idx}', mode, TEXT[r['review_mode']])
         R=lambda c:f"'计划审核结果'!{c}{idx}"
@@ -274,9 +285,16 @@ def export_workbook(payload, files=None):
             expr='""'
             for code,body in reversed(list(choices.items())):expr=f'IF(G{idx}="UK-R{code}",{body},{expr})'
             formula(calc,f'{col}{idx}',expr,n(cached))
-        formula(ws,f'AG{idx}',f'IF(COUNT(AE{idx},AF{idx})=2,MAX(AE{idx},AF{idx}),"")',n(r.get('m')))
+        avg_expr=f'MAX(AE{idx},AF{idx})' if november_30 else f'IF(COUNT(AE{idx},AF{idx})=2,MAX(AE{idx},AF{idx}),"")'
+        formula(ws,f'AG{idx}',avg_expr,n(r.get('m')))
         supply_col = 'AJ' if v3 and not current_v3 else 'D'
         supply_ref = R(supply_col)
+        if november_30:
+            open_ref = column_letters['open_order_net_qty']+str(idx)
+            pre = n(values.get('open_order_net_qty'))
+            stock = n(values.get('on_hand_qty'))
+            net = pre+stock if pre is not None and stock is not None else None
+            formula(ws,f'E{idx}',f'IF(COUNT(AJ{idx},{open_ref})=2,AJ{idx}+{open_ref},"")',net)
         formula(ws,f'F{idx}',f'IF(COUNT(E{idx},C{idx},{supply_col}{idx})=3,E{idx}+C{idx}+{supply_col}{idx},"")',n(r.get('future_qty')))
         for col,raw in [('G','H'),('H','I')]:
             ref=f"'计算依据'!{raw}{idx}"
@@ -294,16 +312,20 @@ def export_workbook(payload, files=None):
         errors.append('AND('+','.join(f'{R("AY")}<>"{u}"' for u in ('PCS','EA','SET','L','KG','M'))+')')
         formula(calc,f'J{idx}','IFERROR(OR('+','.join(errors)+'),TRUE)',r['data_status']=='ERROR')
         error=f"'计算依据'!J{idx}";manual=f"OR('计算依据'!B{idx}=1,'计算依据'!D{idx}=1)"
-        formula(ws,f'I{idx}',f'IF({error},"无法计算",IF({manual},"不适用",IF(F{idx}<G{idx},"偏少",IF(F{idx}>H{idx},"偏多","合理"))))',TEXT[r['quantity_status']])
+        bounds_decision=f'IF(F{idx}<G{idx},"偏少",IF(F{idx}>H{idx},"偏多","合理"))'
+        if november_30:
+            bounds_decision=f'IF(AND(N(AD{idx})=0,N(BA{idx})=0),"待核实",{bounds_decision})'
+        formula(ws,f'I{idx}',f'IF({error},"无法计算",IF({manual},"不适用",{bounds_decision}))',TEXT[r['quantity_status']])
         branch_ref=f"'计算依据'!G{idx}"
         warn=f'OR(AND(OR({branch_ref}="UK-R06",{branch_ref}="UK-R07",{branch_ref}="UK-R08",{branch_ref}="UK-R09"),AB{idx}=""),AND(OR({branch_ref}="UK-R08",{branch_ref}="UK-R09"),OR(AK{idx}="",AK{idx}=0),T{idx}=0))'
         formula(ws,f'K{idx}',f'IF({error},"数据错误",IF({warn},"需关注","有效"))',TEXT[r['data_status']])
-        usable=not r['errors'] and r['review_mode']=='AUTO';low=high=None
+        usable=not r['errors'] and r['review_mode']=='AUTO' and r['quantity_status']!='VERIFY';low=high=None
         if usable:
-            base=n(i['net_supply_before_plan'])+n(i['on_hand_qty' if supply_col=='AJ' else 'air_plan_qty']);st=n(i.get('quantity_step',1))
+            base=(net if november_30 else n(i['net_supply_before_plan']))+n(i['on_hand_qty' if supply_col=='AJ' else 'air_plan_qty']);st=n(i.get('quantity_step',1))
             low=(max(Decimal(0),n(r['lower'])-base)/st).to_integral_value(rounding=ROUND_CEILING)*st
             high=((n(r['upper'])-base)/st).to_integral_value(rounding=ROUND_FLOOR)*st
         gate=f'OR(J{idx},B{idx}=1,D{idx}=1)'
+        if november_30: gate=f'OR({gate},{R("I")}="待核实")'
         formula(calc,f'K{idx}',f'IF({gate},"",ROUNDUP(MAX(0,{R("G")}-{t}-{supply_ref})/{step},0)*{step})',low)
         formula(calc,f'L{idx}',f'IF({gate},"",INT(({R("H")}-{t}-{supply_ref})/{step})*{step})',high)
         formula(calc,f'M{idx}',f'IF(COUNT(K{idx},L{idx})=2,L{idx}>=K{idx},FALSE)',r['sea_feasible'] is True)
@@ -311,28 +333,53 @@ def export_workbook(payload, files=None):
         formula(ws,f'M{idx}',f'IF(COUNT({a},{b})<>2,"",IF({c},MIN(MAX(C{idx},{a}),{b}),0))',n(r.get('suggested_sea_qty')))
         formula(ws,f'N{idx}',f'IF(COUNT({a},{b})<>2,"",IF({c},0,MAX(0,E{idx}+{supply_col}{idx}-H{idx})))',n(r.get('residual_excess')))
         if v2:
-            for column, field, source, factor in (('BB','on_hand_months','AJ',1), ('AH','pipeline_days','E',30), ('AI','future_days','F',30)):
+            timing_col=column_letters['open_order_net_qty'] if november_30 else 'E'
+            for column, field, source, factor in (('BB','on_hand_months','AJ',1), ('AH','pipeline_days',timing_col,30), ('AI','future_days','F',30)):
                 qty = f'{source}{idx}'
                 expr = f'IF(NOT(ISNUMBER(AG{idx})),"",IF(AG{idx}=0,"无销量",IF(ISNUMBER({qty}),{qty}/AG{idx}*{factor},"")))'
                 formula(ws, f'{column}{idx}', expr, '无销量' if n(r.get('m'))==0 else n(r.get(field)))
             small = f"'计算依据'!B{idx}=1"
             maintenance = f"'计算依据'!E{idx}=1"
-            small_result = f'IF(COUNT(E{idx},AF{idx})<2,"",IF(AND(E{idx}>={P("small_delay_qty")},AF{idx}=0),"是","否"))'
+            timing_qty=timing_col+str(idx)
+            small_result = f'IF(COUNT({timing_qty},AF{idx})<2,"",IF(AND({timing_qty}>={P("small_delay_qty")},AF{idx}=0),"是","否"))'
+            if november_30:
+                small_result=f'IF(ISNUMBER({timing_qty}),IF(AND({timing_qty}>={P("small_delay_qty")},N(AF{idx})=0),"是","否"),"")'
             parc = f'IF(BA{idx}="",N(AD{idx}),N(BA{idx}))' if v3 else f'N(BA{idx})'
             excluded = f'OR({maintenance},{parc}<{P("delay_vehicle_parc")},AND(ISNUMBER(AG{idx}),AG{idx}=0))'
-            gate = f'AND(AJ{idx}>ROUND(AG{idx}*{P("delay_on_hand_months")},10),E{idx}>ROUND(AG{idx}*{P("delay_net_months")},10))'
-            ordinary = f'IF({excluded},"否",IF(COUNT(AJ{idx},E{idx},AG{idx})<>3,"",IF({gate},"是","否")))'
+            gate = f'AND(AJ{idx}>ROUND(AG{idx}*{P("delay_on_hand_months")},10),{timing_qty}>ROUND(AG{idx}*{P("delay_net_months")},10))'
+            if november_30:
+                # Compare quantities with the exact sales totals. Dividing first can
+                # turn exactly nine months into a false high-cover warning in Excel.
+                total_ref, count_ref = f"'计算依据'!AG{idx}", f"'计算依据'!AH{idx}"
+                monthly=i.get('monthly_sales') or {}; labels=i.get('month_labels') or []
+                calc['AG1']='周转比较 · 销量合计'; calc['AH1']='周转比较 · 月份数'
+                if len(labels)==6:
+                    sel=f'AND(ISNUMBER({R("AE")}),{R("AE")}>=N({R("AF")}))'
+                    window=labels[-3:] if (n(i.get('avg_sales_3m')) or 0)>=(n(i.get('avg_sales_6m')) or 0) and n(i.get('avg_sales_3m')) is not None else labels
+                    sales=[n(monthly.get(month)) for month in window]
+                    formula(calc,'AG'+str(idx),f'IF({sel},SUM(Q{idx}:S{idx}),SUM(N{idx}:S{idx}))',sum(v for v in sales if v is not None))
+                    formula(calc,'AH'+str(idx),f'IF({sel},COUNT(Q{idx}:S{idx}),COUNT(N{idx}:S{idx}))',sum(v is not None for v in sales))
+                else:
+                    formula(calc,'AG'+str(idx),R('AG'),n(r.get('m')))
+                    calc['AH'+str(idx)]=1
+                gate=f'AND(AJ{idx}*{count_ref}>{total_ref}*{P("delay_on_hand_months")},{timing_qty}*{count_ref}>{total_ref}*{P("delay_net_months")})'
+            ordinary = f'IF({excluded},"否",IF(COUNT(AJ{idx},{timing_qty},AG{idx})<>3,"",IF({gate},"是","否")))'
             formula(ws, f'BC{idx}', f'IF({small},{small_result},{ordinary})', {True:'是',False:'否'}.get(r.get('delay_replenishment')))
             gap = f'IF(I{idx}="偏多",F{idx}-H{idx},G{idx}-F{idx})'
             amount = f'TEXT({gap},IF(MOD({gap},1)=0,"#,##0","#,##0.##########"))'
             unit = f'IF(OR(AY{idx}="PCS",AY{idx}="EA"),"pcs",AY{idx})'
             quantity = f'IF(I{idx}="合理","备货合理",IF(I{idx}="偏多","备货多，建议减少","备货少，建议增加")&{amount}&{unit})'
+            if november_30:
+                quantity=f'IF(I{idx}="待核实","没有装车量，建议核实后备货",{quantity})'
             advice = f'IF(I{idx}="无法计算","计划数据异常，请核实",IF({small},"小件免审核",IF(J{idx}="人工判断","用品精品，按市场需求人工判断",{quantity})))'
             advice += f'&IF(BC{idx}="是","；建议延迟补货","")'
             if v3:
                 low_limit = f'ROUND(AG{idx}*{P("turnover_low_months")},10)'
                 high_limit = f'ROUND(AG{idx}*{P("turnover_high_months")},10)'
                 warning = f'IF(OR({small},COUNT(F{idx},AG{idx})<>2,AG{idx}<=0),"",IF(F{idx}<{low_limit},"周转过低",IF(F{idx}>{high_limit},"周转过高","")))'
+                if november_30:
+                    supply=f'F{idx}*{count_ref}'
+                    warning=f'IF(OR({small},COUNT(F{idx},AG{idx})<>2,AG{idx}<=0),"",IF({supply}<{total_ref}*{P("turnover_low_months")},"周转过低",IF({supply}>{total_ref}*{P("turnover_high_months")},"周转过高","")))'
                 formula(ws, f'BG{idx}', warning, r.get('turnover_warning'))
                 advice += f'&IF(BG{idx}="","","；"&BG{idx}&"预警")'
                 # Keep the flags in the same order as the review engine, including raw keyword collisions.
@@ -343,6 +390,7 @@ def export_workbook(payload, files=None):
                          ('ABC_MISSING',f'AND({regular},AB{idx}="")'),
                          ('MISSING_RATE',f'AND(OR({branch_ref}="UK-R08",{branch_ref}="UK-R09"),OR(AK{idx}="",AK{idx}=0),T{idx}=0)'),
                          ('NO_SEA_RANGE',f'AND(ISNUMBER({helper("K")}),ISNUMBER({helper("L")}),NOT({helper("M")}))')]
+                if november_30: flags.append(('NO_FLEET',f'I{idx}="待核实"'))
                 joined = '&'.join(f'IF({test},"；{FLAG_LABELS[flag]}","")' for flag,test in flags)
                 formula(ws, f'L{idx}', f'MID({joined},2,32767)', '；'.join(FLAG_LABELS[k] for k in r['manual_flags']))
             formula(ws, f'BD{idx}', advice, r.get('advice'))
@@ -354,6 +402,7 @@ def export_workbook(payload, files=None):
         metadata['周转天数'] = '月均销量取近三个月与近半年月均的较大值。净库存及补货后库存按每月30天折算；未来库存含本次海运和空运。'
     if v3:
         supply_description = '审核前净额＋海运计划＋空运计划' if current_v3 else '在库数量＋审核前净额＋海运计划'
+        if november_30: supply_description='在库数量＋未清（在途＋在订－缺货）＋海运计划＋空运计划'
         metadata['周转天数'] = f'V3 未来库存＝{supply_description}。补货后周转天数＝未来库存÷最大月均销量×30。'
         metadata['公式说明'] = '浅蓝色单元格包含公式。月均销量、自动目标、数量和周转判断按本版标准重算。核定更换率来自本版物料主数据。'
         metadata['留档说明'] = '人工决定、核准数量和审核时结果按提交版本留档。'
@@ -376,6 +425,6 @@ def export_workbook(payload, files=None):
     meta.column_dimensions['A'].width=25;meta.column_dimensions['B'].width=105;params.column_dimensions['A'].width=30
     from .export_layout import add_business_sheet
     outcome_columns=[pair for pair in EXECUTION_COLUMNS+ARCHIVE_COLUMNS if pair[0] in column_letters]
-    caches,description=add_business_sheet(wb,payload,files,column_letters,ws,calc,caches,v3,v2,literal,outcome_columns)
+    caches,description=add_business_sheet(wb,payload,files,column_letters,ws,calc,caches,v3,v2,literal,outcome_columns,november_30)
     meta.append(['审核主表版式',description])
     return cached_book(wb,caches)

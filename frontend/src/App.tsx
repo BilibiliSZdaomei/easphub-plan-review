@@ -7,7 +7,10 @@ import {tr,systemText,systemMessage,useLanguage,warehouseName} from './i18n'
 import {periodLabel,defaultPlanTitle} from './periods'
 import WarehouseLabel,{WarehouseCatalog,WarehouseSelect} from './WarehouseLabel'
 import { easphubPlatformUrl } from "./platformLink";
-import signInCover from './sign-in-port.webp'
+import wordmarkLight from './brand/mono-neutral-light.svg'
+import wordmarkDark from './brand/mono-neutral-dark.svg'
+import cubeLight from './brand/facet-blue-light.svg'
+import cubeDark from './easphub-symbol.svg'
 import './sign-in.css'
 import {useState,useEffect,FormEvent,useCallback,useRef,type CSSProperties} from 'react'
 import {SidebarResize,useSidebarSize} from './SidebarResize'
@@ -20,6 +23,7 @@ import NotificationCenter,{NotificationPreview,defaultInbox,type InboxItem,type 
 import {currentWeek,weekLabel} from './periods'
 import DataCenter from './DataCenter'
 import RuleCenter from './RuleCenter'
+import CatalogCenter from './CatalogCenter'
 import Accounts from './Accounts'
 import PasswordField from './PasswordField'
 import SnapshotPicker from './SnapshotPicker'
@@ -156,22 +160,22 @@ export default function App(){
  const platformUrl=easphubPlatformUrl(eaTheme)
  const plansLabel=systemText(reviewer?'计划复审':'计划列表')
  const section=view==='plan'?planOrigin:view
- const sectionName=section==='myUsage'?tr('我的使用情况','My usage'):section==='teamUsage'?tr('使用分析','Usage insights'):systemText(section==='history'?'历史记录':section==='plans'?plansLabel:section==='data'?'数据中心':section==='rules'?'审核标准':section==='accounts'?'人员与权限':section==='inbox'?'通知中心':'工作台')
+ const sectionName=section==='catalogs'?tr('分类清单','Classification lists'):section==='myUsage'?tr('我的使用情况','My usage'):section==='teamUsage'?tr('使用分析','Usage insights'):systemText(section==='history'?'历史记录':section==='plans'?plansLabel:section==='data'?'数据中心':section==='rules'?'审核标准':section==='accounts'?'人员与权限':section==='inbox'?'通知中心':'工作台')
  return <WarehouseCatalog.Provider value={warehouses}><div ref={sidebar.shellRef} style={sidebar.width?{'--plan-sidebar-user-width':sidebar.width+'px'} as CSSProperties:undefined}
    className={'app-shell'+(eaNavOpen?' ea-sidebar-open':'')+(sidebar.collapsed?' sidebar-collapsed':'')}>
   <div className={'top-progress '+(refresh?'moving':'')}/>
   <button className="ea-nav-backdrop" hidden={!eaNavOpen} type="button" aria-label={systemText("关闭导航")} onClick={()=>{setEaNavOpen(false);document.getElementById('ea-nav-toggle')?.focus()}}/><header className="main-nav" id="ea-app-navigation"><a className="brand" href="#" onClick={e=>{e.preventDefault();nav('home')}}><span className="ea-platform-logo" role="img" aria-label="EASPhub"/></a><div className="ea-app-identity"><ClipboardCheck size={18}/><div><strong>{systemText("计划审核")}</strong></div></div>
-   <nav aria-label={systemText("主导航")}><button className={section==='home'?'active':''} onClick={()=>nav('home')}><LayoutDashboard size={17}/>{systemText("工作台")}</button><button className={section==='plans'?'active':''} onClick={()=>nav('plans')}><ClipboardCheck size={17}/>{plansLabel}</button><button className={section==='history'?'active':''} onClick={()=>nav('history')}><History size={17}/>{systemText("历史记录")}</button>{reviewer&&<details className="management"><summary><SlidersHorizontal size={17}/>{systemText("管理")}<ChevronDown size={12}/></summary><div className="dropdown"><button aria-current={section==='data'?'page':undefined} onClick={()=>nav('data')}><Database size={15}/>{systemText("数据中心")}</button><button aria-current={section==='rules'?'page':undefined} onClick={()=>nav('rules','all',true)}><SlidersHorizontal size={15}/>{systemText("审核标准")}</button>{admin&&<button aria-current={section==='accounts'?'page':undefined} onClick={()=>nav('accounts')}><Users size={15}/>{systemText("人员与权限")}</button>}{admin&&<button aria-current={section==='teamUsage'?'page':undefined} onClick={()=>nav('teamUsage')}><ChartColumn size={15}/>{tr('使用分析','Usage insights')}</button>}</div></details>}</nav>
+   <nav aria-label={systemText("主导航")}><button className={section==='home'?'active':''} onClick={()=>nav('home')}><LayoutDashboard size={17}/>{systemText("工作台")}</button><button className={section==='plans'?'active':''} onClick={()=>nav('plans')}><ClipboardCheck size={17}/>{plansLabel}</button><button className={section==='history'?'active':''} onClick={()=>nav('history')}><History size={17}/>{systemText("历史记录")}</button>{reviewer&&<details className="management"><summary><SlidersHorizontal size={17}/>{systemText("管理")}<ChevronDown size={12}/></summary><div className="dropdown"><button aria-current={section==='data'?'page':undefined} onClick={()=>nav('data')}><Database size={15}/>{systemText("数据中心")}</button><button aria-current={section==='rules'?'page':undefined} onClick={()=>nav('rules','all',true)}><SlidersHorizontal size={15}/>{systemText("审核标准")}</button><button aria-current={section==='catalogs'?'page':undefined} onClick={()=>nav('catalogs')}><Layers3 size={15}/>{tr('分类清单','Classification lists')}</button>{admin&&<button aria-current={section==='accounts'?'page':undefined} onClick={()=>nav('accounts')}><Users size={15}/>{systemText("人员与权限")}</button>}{admin&&<button aria-current={section==='teamUsage'?'page':undefined} onClick={()=>nav('teamUsage')}><ChartColumn size={15}/>{tr('使用分析','Usage insights')}</button>}</div></details>}</nav>
    <div className="nav-right">{platformUrl && <a className="platform-back" href={platformUrl}>{systemText("← EASPhub 工作台")}</a>}<PersonalAccount key={user.id} user={user} onProfileChange={setProfileOpen} onUsage={admin?()=>nav('myUsage'):undefined} onPassword={()=>setPasswordOpen('manual')} onLogout={logout}
     onUpdate={updated=>{setUser((current:any)=>current?.id===updated.id?updated:current);notify(tr('头像已更新','Avatar updated'))}}/></div>
   </header>
   {!sidebar.collapsed&&<SidebarResize shellRef={sidebar.shellRef} onCommit={sidebar.saveWidth}/>}
-  <div className="ea-topbar"><button type="button" className="sidebar-collapse" aria-label={sidebar.collapsed?systemText("展开侧栏"):systemText("收起侧栏")} title={sidebar.collapsed?systemText("展开侧栏"):systemText("收起侧栏")} aria-controls="ea-app-navigation" aria-expanded={!sidebar.collapsed} onClick={sidebar.toggle}>{sidebar.collapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button type="button" id="ea-nav-toggle" className="ea-nav-toggle" aria-label={systemText("打开应用导航")} aria-controls="ea-app-navigation" aria-expanded={eaNavOpen} onClick={()=>setEaNavOpen(!eaNavOpen)}><Menu size={20}/></button><div className="ea-topbar__crumb"><span>{systemText("工作空间")}</span><span aria-hidden="true">/</span><span>{systemText("计划审核")}</span><span aria-hidden="true">/</span><strong>{sectionName}</strong></div><div className="ea-topbar__actions"><LanguageSwitcher/><button type="button" className="inbox-bell" aria-current={section==='inbox'?'page':undefined} aria-label={tr('通知中心，未读 '+(inboxPreview?.counts.unread??0)+' 条','Notifications, '+(inboxPreview?.counts.unread??0)+' unread')} title={systemText("通知中心")} onClick={()=>nav('inbox')}><Bell size={18}/>{!!inboxPreview?.counts.unread&&<b>{inboxPreview.counts.unread>99?'99+':inboxPreview.counts.unread}</b>}</button><button className="ea-theme-toggle" type="button" role="switch" aria-checked={eaTheme==='dark'} onClick={()=>setEaTheme(eaTheme==='light'?'dark':'light')} aria-label={systemText("深色外观")}><span className="ea-theme-track" aria-hidden="true"><span className="ea-theme-thumb"/><span className="ea-theme-day"><Sun size={15}/></span><span className="ea-theme-night"><Moon size={15}/></span></span></button></div></div>
+  <div className="ea-topbar"><button type="button" className="sidebar-collapse" aria-label={sidebar.collapsed?systemText("展开侧栏"):systemText("收起侧栏")} title={sidebar.collapsed?systemText("展开侧栏"):systemText("收起侧栏")} aria-controls="ea-app-navigation" aria-expanded={!sidebar.collapsed} onClick={sidebar.toggle}>{sidebar.collapsed?<PanelLeftOpen size={18}/>:<PanelLeftClose size={18}/>}</button><button type="button" id="ea-nav-toggle" className="ea-nav-toggle" aria-label={systemText("打开应用导航")} aria-controls="ea-app-navigation" aria-expanded={eaNavOpen} onClick={()=>setEaNavOpen(!eaNavOpen)}><Menu size={20}/></button><div className="ea-topbar__crumb"><span>{systemText("工作空间")}</span><span aria-hidden="true">/</span><span>{systemText("计划审核")}</span><span aria-hidden="true">/</span><strong>{sectionName}</strong></div><div className="ea-topbar__actions"><LanguageSwitcher/><button type="button" className="inbox-bell" aria-current={section==='inbox'?'page':undefined} aria-label={tr('通知中心，未读 '+(inboxPreview?.counts.unread??0)+' 条','Notifications, '+(inboxPreview?.counts.unread??0)+' unread')} title={systemText("通知中心")} onClick={()=>nav('inbox')}><Bell size={18}/>{!!inboxPreview?.counts.unread&&<b>{inboxPreview.counts.unread>99?'99+':inboxPreview.counts.unread}</b>}</button><ThemeSwitch theme={eaTheme} onChange={()=>setEaTheme(eaTheme==='light'?'dark':'light')}/></div></div>
   <main className="main-content">
    {error&&<div className="dismiss-notice"><Notice message={error} tone="error"/><button onClick={()=>setError('')} aria-label={systemText("关闭提示")}>×</button></div>}
    {view==='plan'&&batchId?<PlanView key={batchId} batchId={batchId} user={user} backLabel={tr('返回'+sectionName,'Back to '+sectionName)} onBack={backToList} onUpdate={load} notify={notify} onDirty={setUnsaved} onOpenBatch={id=>openBatch(id,true)}/>:
     view==='inbox'?<NotificationCenter admin={admin} filters={inboxFilters} onFilter={setInboxFilters} warehouses={warehouses} onOpen={openNote} onChanged={refreshInbox}/>:view==='data'?<DataCenter warehouses={warehouses} notify={notify} user={user}/>:
-    view==='rules'?<RuleCenter warehouses={warehouses} warehouse={scopeWarehouse} notify={notify} user={user} onDirty={setUnsaved}/>:
+    reviewer&&view==='catalogs'?<CatalogCenter onDirty={setUnsaved} notify={notify}/>:view==='rules'?<RuleCenter warehouses={warehouses} warehouse={scopeWarehouse} notify={notify} user={user} onDirty={setUnsaved}/>:
     admin&&(view==='myUsage'||view==='teamUsage')?<UsageInsights key={view} scope={view==='myUsage'?'personal':'admin'}/>:view==='accounts'?<Accounts warehouses={warehouses} notify={notify} user={user}/>:
     <>
      <div className="page-heading"><div><h1>{view==='history'?systemText("历史记录"):view==='plans'?plansLabel:systemText("计划工作台")}</h1></div><div className="actions"><button className="secondary compact" aria-label={systemText("刷新计划")} onClick={load}><RefreshCw size={16} className={refresh?'spin':''}/></button>{planner&&<button data-usage-target="create" className="primary" disabled={!warehouses.length} onClick={()=>setNewOpen(true)}><Plus size={17}/>{systemText("新建计划")}</button>}</div></div>
@@ -208,38 +212,54 @@ function Login({onLogin,eaTheme,onThemeChange,passwordChangedFor,languageControl
    setCsrf(result.csrf);onLogin(result.user,password===result.user.username)
   } catch(e:any) { setError(e.message);onBusy(false) }
  }
- return <main className="sign-in">
-  <header className="sign-in__cover">
-   <img className="sign-in__photo" src={signInCover} alt="" width="1122" height="1402" fetchPriority="high"/>
-   <span className="ea-platform-logo" role="img" aria-label="EASPhub"/>
-   <div className="sign-in__identity"><p>{systemText("欧洲备件业务")}</p><h1>{systemText("计划审核")}</h1></div>
+ return <div className="sign-in">
+  <header className="sign-in__header">
+   <img className="sign-in__wordmark" src={eaTheme==='dark'?wordmarkDark:wordmarkLight} alt="EASPhub" width="976" height="300"/>
+   <div className="sign-in__tools">{languageControl}<ThemeSwitch theme={eaTheme} onChange={onThemeChange}/></div>
   </header>
-  <section className="sign-in__workspace" aria-labelledby="sign-in-heading">
-   <div className="sign-in__tools">{languageControl}<button className="ea-theme-toggle sign-in__theme" type="button" role="switch" aria-checked={eaTheme==='dark'} onClick={onThemeChange} aria-label={systemText("深色外观")}>
-    <span className="ea-theme-track" aria-hidden="true"><span className="ea-theme-thumb"/><span className="ea-theme-day"><Sun size={15}/></span><span className="ea-theme-night"><Moon size={15}/></span></span>
-   </button></div>
-   <form className="sign-in__form" onSubmit={enter}>
-    <h2 id="sign-in-heading">{systemText("账号登录")}</h2>
-    {passwordChangedFor&&<Notice tone="success" message={systemText("密码已更新，请用新密码登录。")}/>}
-    <div className="sign-in__field">
-     <label htmlFor="sign-in-account">{systemText("账号")}</label>
-     <div className="sign-in__input"><UserRound aria-hidden="true" size={18}/>
-      <input id="sign-in-account" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={e=>setUsername(e.target.value)} />
+  <main className="sign-in__main">
+   <div className="sign-in__panel">
+    <div className="sign-in__cover">
+     <div className="sign-in__art" aria-hidden="true">
+      <div className="sign-in__drawing"><span className="sign-in__projection"/>
+       <img src={eaTheme==='dark'?cubeDark:cubeLight} alt="" width="512" height="512"/>
+      </div>
+     </div>
+     <div className="sign-in__identity">
+      <h1>{systemText('计划审核')}</h1>
+      <p>{tr('欧洲备件数据及业务应用平台','Europe After-Sales Parts Hub')}</p>
      </div>
     </div>
-    <div className="sign-in__field">
-     <label htmlFor="sign-in-password">{systemText("密码")}</label>
-     <div className="sign-in__input"><LockKeyhole aria-hidden="true" size={18}/>
-      <input ref={passwordInput} id="sign-in-password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>
-      <button type="button" className="sign-in__reveal" aria-label={showPassword?tr('隐藏密码','Hide password'):tr('显示密码','Show password')} aria-pressed={showPassword} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button>
-     </div>
-    </div>
-    {error&&<Notice message={systemText(error)} tone="error"/>}
-    <button type="submit" className="primary sign-in__submit" disabled={busy}>{busy?tr('正在登录…','Signing in…'):tr('登录','Sign in')}<ArrowRight size={17} aria-hidden="true"/></button>
-    <details className="usage-disclosure"><summary>{tr('使用统计说明','About usage statistics')}</summary><p>{tr('登录后记录访问的页面、操作次数和点击区域。你可以查看自己的使用情况，管理员可查看授权范围内的人员统计。系统不采集输入内容或录屏。','After sign-in, the app counts screen visits, actions and click regions. You can see your activity. Administrators can see usage within their access scope. Typed content and screen recordings are excluded.')}</p></details>
-   </form>
-  </section>
- </main>
+    <section className="sign-in__workspace" aria-labelledby="sign-in-heading">
+     <form className="sign-in__form" onSubmit={enter} aria-busy={busy}>
+      <h2 id="sign-in-heading">{systemText("账号登录")}</h2>
+      {passwordChangedFor&&<Notice tone="success" message={systemText("密码已更新，请用新密码登录。")}/>}
+      <div className="sign-in__field">
+       <label htmlFor="sign-in-account">{systemText("账号")}</label>
+       <div className="sign-in__input"><UserRound aria-hidden="true" size={18}/>
+        <input id="sign-in-account" name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} required value={username} onChange={e=>setUsername(e.target.value)} />
+       </div>
+      </div>
+      <div className="sign-in__field">
+       <label htmlFor="sign-in-password">{systemText("密码")}</label>
+       <div className="sign-in__input"><LockKeyhole aria-hidden="true" size={18}/>
+        <input ref={passwordInput} id="sign-in-password" name="password" type={showPassword?'text':'password'} autoComplete="current-password" autoCapitalize="none" spellCheck={false} required value={password} onChange={e=>setPassword(e.target.value)}/>
+        <button type="button" className="sign-in__reveal" aria-label={showPassword?tr('隐藏密码','Hide password'):tr('显示密码','Show password')} aria-pressed={showPassword} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button>
+       </div>
+      </div>
+      {error&&<Notice message={systemText(error)} tone="error"/>}
+      <button type="submit" className="primary sign-in__submit" disabled={busy}>{busy?tr('正在登录…','Signing in…'):tr('登录','Sign in')}<ArrowRight size={17} aria-hidden="true"/></button>
+      <details className="usage-disclosure"><summary>{tr('使用统计说明','About usage statistics')}</summary><p>{tr('平台统计页面访问、操作次数和点击区域，仅管理员可查看。输入内容和屏幕画面不在统计范围内。','Only administrators can view page visits, action counts and click regions. The platform does not record what you type or capture your screen.')}</p></details>
+     </form>
+    </section>
+   </div>
+  </main>
+ </div>
+}
+function ThemeSwitch({theme,onChange}:{theme:'light'|'dark';onChange:()=>void}){
+ return <button className="ea-theme-toggle" type="button" role="switch" aria-checked={theme==='dark'} aria-label={systemText('深色外观')} onClick={onChange}>
+  <span className="ea-theme-track" aria-hidden="true"><span className="ea-theme-thumb"/><span className="ea-theme-day"><Sun size={15}/></span><span className="ea-theme-night"><Moon size={15}/></span></span>
+ </button>
 }
 function NewPlan({warehouses,initialWarehouse,onClose,onCreated}:{warehouses:any[];initialWarehouse:string;onClose:()=>void;onCreated:(b:any)=>void}){
  const [initial]=useState(()=>({

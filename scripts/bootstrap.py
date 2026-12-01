@@ -3,7 +3,7 @@ import argparse,getpass,json,sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from backend.db import transaction,User,Rule,uid,now,audit
-from backend.rules import MODEL_V3, default_package, upgrade_to_v3
+from backend.rules import MODEL_V3, default_package, upgrade_to_v3_1130
 from backend.auth import hasher, valid_password
 from backend.markets import EUROPE, EUROPE_V3_RULE_NAME, LEGACY_DEFAULT, applies_to, register_markets, warehouse_config
 from argon2.exceptions import VerificationError
@@ -11,8 +11,11 @@ from argon2.exceptions import VerificationError
 def add_default_rules(db, admin_id, registered):
     scopes = {EUROPE if applies_to('DEFAULT', EUROPE, w) else LEGACY_DEFAULT for w in registered}
     for code in scopes:
+        package=default_package(MODEL_V3)
+        if code==EUROPE:
+            package=upgrade_to_v3_1130(package)
         db.add(Rule(id=uid(),name=EUROPE_V3_RULE_NAME if code==EUROPE else '通用标准 · V3',scope='DEFAULT',scope_code=code,
-                    state='PUBLISHED',active=True,package=default_package(MODEL_V3),note='未来库存＝审核前净额＋海运计划＋空运计划',
+                    state='PUBLISHED',active=True,package=package,note='1130：在库＋未清＋海运＋空运' if code==EUROPE else '未来库存＝审核前净额＋海运计划＋空运计划',
                     creator=admin_id,publisher=admin_id,published_at=now()))
 
 
@@ -46,8 +49,8 @@ def extend_markets(username, password, warehouses):
             if european is None:
                 legacy=defaults.filter_by(scope_code=LEGACY_DEFAULT,active=True).first()
                 european=Rule(id=uid(),name=EUROPE_V3_RULE_NAME,scope='DEFAULT',scope_code=EUROPE,state='DRAFT',active=False,
-                              package=upgrade_to_v3(legacy.package) if legacy else default_package(MODEL_V3),creator=admin.id,
-                              note='欧洲市场共用 V3，未来库存＝审核前净额＋海运计划＋空运计划。')
+                              package=upgrade_to_v3_1130(legacy.package if legacy else default_package(MODEL_V3)),creator=admin.id,
+                              note='欧洲市场共用 V3-1130，未来库存＝在库＋未清＋海运＋空运。')
                 db.add(european)
                 audit(db,admin,'创建欧洲通用标准草稿',rule_id=european.id)
         if added:

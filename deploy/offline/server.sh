@@ -8,10 +8,13 @@ action=${1:-install}
 die() { printf '%s\n' "$*" >&2; exit 1; }
 if [ "$(id -u)" != 0 ]; then die '请使用 sudo sh server.sh 运行。'; fi
 case "$state_dir" in /|*/../*|*/..|*/./*|*//*|*[!A-Za-z0-9_./-]*|'') die 'STATE_DIR 须为专用绝对路径。';; /*) ;; *) die 'STATE_DIR 需要绝对路径。';; esac
-case "$action" in install|start|stop|status|logs|restore-accounts) ;; *) die '支持 install、start、stop、status、logs、restore-accounts。';; esac
+case "$action" in install|start|stop|status|logs|restore-accounts|init-catalogs) ;; *) die '支持 install、start、stop、status、logs、restore-accounts、init-catalogs。';; esac
 account_bundle=''
 account_key=''
 case "$action" in
+    init-catalogs)
+        [ "$#" -eq 2 ] || die '用法：sudo sh server.sh init-catalogs /path/to/1130.xlsx'
+        [ -f "$2" ] && [ -r "$2" ] || die '无法读取原始 1130 工作簿。' ;;
     install|restore-accounts)
         if [ "$#" -eq 3 ]; then
             account_bundle=$2
@@ -157,6 +160,8 @@ PLAN_REVIEW_SMTP_MODE=starttls
 PLAN_REVIEW_SMTP_PORT=
 PLAN_REVIEW_SMTP_NETWORK=
 PLAN_REVIEW_PUBLIC_URL=
+PLAN_REVIEW_SUPERVISOR_ACCOUNT=
+PLAN_REVIEW_SECOND_REVIEWER_ACCOUNT=
 PLAN_REVIEW_SMTP_USER=
 PLAN_REVIEW_SMTP_PASSWORD_HOST_FILE=
 ENV
@@ -199,6 +204,7 @@ if not existing:
 else
     [ -f "$config" ] || die '配置缺失，请先运行 install。'
     case "$action" in
+        init-catalogs) compose run --rm --no-deps -T migrate python scripts/initialize_classification_catalogs.py --workbook /dev/stdin < "$2" ;;
         restore-accounts) restore_accounts ;;
         start) compose up -d --wait --wait-timeout 300 database web worker ;;
         stop) compose stop web worker database ;;

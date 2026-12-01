@@ -1,20 +1,22 @@
 # EASPhub 计划审核
 
-[下载 v2.3.0](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.3.0) · [操作手册](操作手册.md) · [服务器 Agent 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
+[下载 v2.4.0](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.4.0) · [操作手册](操作手册.md) · [服务器 Agent 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲仓库的备件补货计划审核。计划员可以直接导入本仓 V3 完整表，核对系统重算的库存区间和补货建议，带提醒提交复审。使用分析由管理员查看。平台支持中英文切换、逐行和批量决定、撤销与重做，并可通过公司 SMTP 发送节点邮件。每版由一名复审员领取，可中途转交、逐行判断、退回修改，并导出终审核准的海运和空运量。
+
+本版支持 V3-1130、保养件／油液／用品精品三张分类清单、提交时指定通知对象与新版 EASPhub 登录页。
 
 ## 公司服务器升级
 
 新服务器需要沿用团队原账号和密码时，请按[服务器 Agent 部署与账号恢复](deploy/offline/服务器Agent.md)领取账号配置，在首次启动时导入。已有服务器使用原状态目录升级。
 
-服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和三份 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
+服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和四份 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
 
-下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.3.0/EASPhub-Plan-Review-v2.3.0-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.3.0/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
+下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.4.0/EASPhub-Plan-Review-v2.4.0-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.4.0/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.3.0-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.4.0-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh install
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
@@ -29,15 +31,15 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 
 ## Windows 工作电脑
 
-下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.3.0/PlanReview-v2.3.0-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.3.0`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
+下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.4.0/PlanReview-v2.4.0-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.4.0`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
 
 Windows 便携版同一 Windows 用户的数据目录为 `%LOCALAPPDATA%\EASPhubPlanReview\workspace`。更新时先关闭旧版，再启动新版；建议先备份该工作区。要处理公司服务器上的同一份计划，请使用公司的 HTTPS 入口。
 
 ## 模板与日常流程
 
-- **完整计划模板（V3）**从所选计划下载，销量列跟随计划月份；海运和空运至少填一项。确认完整导入会替换草稿明细。系统按计划绑定的标准重算。
+- **完整计划模板（V3-1130 或历史 V3）**从所选计划下载，销量列跟随计划月份；海运和空运至少填一项。确认完整导入会替换草稿明细。系统按计划绑定的标准重算。
 - **仅更新数量模板**按物料号合并。已有行只更新明确填写的一侧，填 0 才清零。模板七个表头都有批注。
-- **V2 原表模板**用于兼容旧来源。三份模板都随程序提供。仓库公共快照可选，由复审员或管理员在「数据中心」维护。
+- **V2 原表模板**用于兼容旧来源。四份模板都随程序提供。仓库公共快照可选，由复审员或管理员在「数据中心」维护。
 
 ## 从源码运行与测试
 

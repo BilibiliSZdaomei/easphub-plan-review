@@ -16,6 +16,10 @@ const validationSuffixes: ReadonlyArray<readonly [string, string]> = [
 
 /** Formats backend diagnostics while retaining source identifiers exactly as entered. */
 export function adminMessage(text:string, lookup:(text:string)=>string):string|undefined {
+  const catalogRow=/^第 (\d+) 行：(.*)$/.exec(text)
+  if(catalogRow) return `Row ${catalogRow[1]} · ${lookup(catalogRow[2])}`
+  const noHeader=/^第 (\d+) 行有数据缺少表头$/.exec(text)
+  if(noHeader) return `Row ${noHeader[1]} has a value without a column header.`
   const malformed = /^第 (\d+) 行格式有误，请核对分隔符或引号$/.exec(text)
   if(malformed) return `Row ${malformed[1]} has an invalid delimiter or quotation mark.`
   const materialNumber = /^第 (\d+) 行 · 物料号为空、过长或重复 · (.*)$/.exec(text)

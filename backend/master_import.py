@@ -25,6 +25,7 @@ HEADERS.update({'物料名称':'material_name','本地 ABC':'local_abc','物料�
                 '稳态更换率':'replacement_rate','目标库存-稳态更换率':'replacement_target','目标库存-销量':'sales_target'})
 
 HEADERS.update({label:key for key,label in {'material_code':ENGLISH_FIELDS['material_code'],**MASTER_ENGLISH}.items()})
+HEADERS.update({'目标库存---稳态更换率':'replacement_target','目标库存---销量':'sales_target'})
 
 def collect_master(rows, formulas=None):
     header=next(rows,())

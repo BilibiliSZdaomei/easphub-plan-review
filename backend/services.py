@@ -1,5 +1,6 @@
 from . import plan_undo
 from .workflow_outbox import enqueue as enqueue_workflow_mail
+from .review_recipients import claim_audience, eligible_reviewer, result_audience, submission_audience, submission_choices
 from copy import deepcopy
 from datetime import datetime
 from collections import Counter
@@ -12,7 +13,7 @@ from .roles import has_role
 from .plan_visibility import visible_batch_filter
 from .governance import apply_governance, MASTER_FIELDS
 from .rules import calculate, pending_plan_result, submission_issues, fingerprint, validate_package
-from .rules import canonical_reason, REASON_LABELS, MODEL_V3, corrected_v3, sales_input_errors
+from .rules import canonical_reason, REASON_LABELS, MODEL_V3, corrected_v3, is_v3_1130, sales_input_errors
 from .periods import period_info
 from .exceptions import approval_status, business_warnings, confirmation, warning_record
 from .markets import rule_scopes
@@ -32,12 +33,21 @@ def require_current_sales(item, package, line=None):
                                 "；".join(error["message"] for error in errors))
 
 
+def stock_basis_errors(item, package):
+    if is_v3_1130(package) and item.get('source_schema')!='V3-1130' and item.get('open_order_net_qty') in (None,''):
+        return [{'field':'open_order_net_qty','message':'请核对并填写 1130 未清数量（在途＋在订－缺货），无则填 0'}]
+    return []
+
+
 def check_submission_inputs(rows, package):
     if package.get('model') != MODEL_V3:
         return
     demand(corrected_v3(package), '本草稿仍按旧版 V3 计算，请更换计算依据，选用现行标准并确认差异后再提交', 409)
     for line, row in enumerate(rows, 1):
         require_current_sales(row['input'], package, line)
+        errors=stock_basis_errors(row['input'], package)
+        if errors:
+            raise HTTPException(422,f"第 {line} 行 {row['input']['material_code']} · {errors[0]['message']}")
 
 def active_rule(db,warehouse,required=True):
     w=db.get(Warehouse,warehouse)
@@ -124,6 +134,12 @@ def notify(db,batch,text,reviewers=False,recipient=None,*,kind='GENERAL'):
     db.add(event)
     return event
 
+def workflow_notice(db,batch,version,actor,kind,text,audience,**counts):
+    inbox_kind = {'RESUBMITTED':'SUBMITTED','APPROVED':'FINALIZED','REJECTED':'FINALIZED'}.get(kind,kind)
+    event=notify(db,batch,text,kind=inbox_kind)
+    event.payload={**event.payload,'audience':audience}
+    enqueue_workflow_mail(db,event,kind,batch,version,actor,**counts)
+
 def new_batch(db,user,data,*,copied_from=None):
     role(user,'PLANNER'); warehouse=data.get('warehouse'); scope(user,warehouse)
     snapshot_id=data.get('snapshot_id')
@@ -157,9 +173,11 @@ REFERENCE_FIELDS = {
 SUPPLY_COMPONENTS = ('on_hand_qty','in_transit_qty','on_order_qty','demand_deduction_qty')
 
 
-def reference_changes(item, edits, components=False):
+def reference_changes(item, edits, components=False, package=None):
     """Return only planner-owned inputs and any values derived from their edits."""
     allowed = REFERENCE_FIELDS | (set(SUPPLY_COMPONENTS) if components else set())
+    if package and is_v3_1130(package):
+        allowed=(allowed-{'net_supply_before_plan'}) | {'open_order_net_qty'}
     demand(isinstance(edits,dict) and set(edits)<=allowed,'包含不可编辑的基础数据字段')
     changes = {}
     for key, raw in edits.items():
@@ -184,7 +202,13 @@ def reference_changes(item, edits, components=False):
                     raise HTTPException(422,'更换率：'+str(error)) from error
             else:
                 changes[key] = canonical(raw) or None
-    if components:
+    if 'open_order_net_qty' in changes and changes['open_order_net_qty'] is not None:
+        try:
+            number(changes['open_order_net_qty'])
+            demand('%' not in str(changes['open_order_net_qty']),'未清数量请输入件数')
+        except ValueError as exc:
+            raise HTTPException(422,'未清数量请输入有效数字') from exc
+    if components and not (package and is_v3_1130(package)):
         demand('net_supply_before_plan' not in edits,'分项库存的净额由系统计算')
         if set(edits).intersection(SUPPLY_COMPONENTS):
             combined = {**item,**changes}
@@ -246,7 +270,7 @@ def patch_items(db,user,version_id,data):
         demand(all(len(str(v))<=2000 for v in values.values()),'说明文字过长')
         if 'reason_code' in values:
             values = {**values, 'reason_code': canonical_reason(values['reason_code'])}
-        refs=reference_changes(row['input'],change.get('reference',{}),bool(snapshot and snapshot.net_mode=='COMPONENTS'))
+        refs=reference_changes(row['input'],change.get('reference',{}),bool(snapshot and snapshot.net_mode=='COMPONENTS'),rule.package)
         governed=set((row['result'].get('master_basis') or {}).get('values',{}))
         locked=governed.intersection(refs)
         demand(not locked,'这些字段由审核标准维护 · '+'、'.join(MASTER_FIELDS[k] for k in sorted(locked)))
@@ -302,7 +326,7 @@ def add_items(db,user,version_id,data):
         inp=plan_input(plan,sources);code=inp['material_code']
         demand(code not in codes,'同一计划不能重复添加物料：'+code)
         if plan.get('reference'):
-            inp.update(reference_changes(inp,plan['reference'],bool(snapshot and snapshot.net_mode=='COMPONENTS')))
+            inp.update(reference_changes(inp,plan['reference'],bool(snapshot and snapshot.net_mode=='COMPONENTS'),rule.package))
             inp['reference_origin']='planner'
         require_current_sales(inp, rule.package)
         rows.append({'id':uid(),'input':inp,'result':plan_result(inp,rule,ver.snapshot_id),'decision':None});codes.add(code)
@@ -323,6 +347,7 @@ def delete_items(db,user,version_id,data):
 def submit(db,user,version_id,data):
     batch,ver=version_access(db,user,version_id);editable(user,batch,ver,data.get('revision'))
     demand(bool(ver.items),'请先添加或导入计划')
+    recipient,audience=submission_audience(db,batch,ver,data)
     rows=deepcopy(ver.items)
     rule=db.get(Rule,ver.rule_id)
     demand(rule.state=='PUBLISHED','必须选择已发布审核标准')
@@ -341,17 +366,13 @@ def submit(db,user,version_id,data):
     # Freeze the projected legacy draft even when calculation reproduces it exactly.
     flag_modified(ver,'items')
     audit(db,user,'提交复审',batch.warehouse,batch.id,ver.id,input_hash=fingerprint(rows),rule_id=ver.rule_id,
+          notification_recipient=recipient,notification_audience=audience,
           snapshot_id=ver.snapshot_id,warning_rows=report['affected_count'],issue_hash=report['issue_hash'],reason=record['reason'])
-    event=notify(db,batch,batch.title+' 已提交，等待复审',True,kind='SUBMITTED')
-    enqueue_workflow_mail(db,event,'RESUBMITTED' if ver.seq>1 else 'SUBMITTED',batch,ver,user)
+    workflow_notice(db,batch,ver,user,'RESUBMITTED' if ver.seq>1 else 'SUBMITTED',batch.title+' 已提交，等待复审',audience)
     db.flush()
     return {'id':batch.id,'version_id':ver.id,'state':batch.state,'revision':ver.revision}
 
 ACTIVE_REVIEW_STATES = ('SUBMITTED','IN_REVIEW')
-
-
-def eligible_reviewer(user,batch):
-    return bool(user and user.active and user.id!=batch.owner and has_role(user,'REVIEWER') and batch.warehouse in user.warehouses)
 
 
 def assignment(db,batch,ver):
@@ -380,8 +401,7 @@ def claim(db,user,version_id,data):
     ver.reviewer_name=user.name
     ver.state=batch.state='IN_REVIEW'
     batch.updated_at=now()
-    event=notify(db,batch,f'{user.name} 已领取「{batch.title}」的复审',kind='CLAIMED')
-    enqueue_workflow_mail(db,event,'CLAIMED',batch,ver,user)
+    workflow_notice(db,batch,ver,user,'CLAIMED',f'{user.name} 已领取「{batch.title}」的复审',claim_audience(db,batch,ver,user))
     audit(db,user,'领取复审',batch.warehouse,batch.id,ver.id,previous_reviewer_id=old,reviewer_id=user.id,reviewer_name=user.name)
     db.flush()
     return {'revision':ver.revision,'reviewer_id':user.id,'reviewer_name':user.name}
@@ -398,8 +418,7 @@ def transfer(db,user,version_id,data):
     batch.updated_at=now()
     audit(db,user,'转交复审',batch.warehouse,batch.id,ver.id,from_reviewer_id=user.id,from_reviewer_name=user.name,
           reviewer_id=target.id,reviewer_name=target.name)
-    event=notify(db,batch,f'{user.name} 将「{batch.title}」转交给你复审',reviewers=True,recipient=target.id,kind='TRANSFERRED')
-    enqueue_workflow_mail(db,event,'TRANSFERRED',batch,ver,user,target=target)
+    workflow_notice(db,batch,ver,user,'TRANSFERRED',f'{user.name} 将「{batch.title}」转交给你复审',{target.id:'reviewer'})
     db.flush()
     return {'revision':ver.revision,'reviewer_id':target.id,'reviewer_name':target.name}
 
@@ -474,9 +493,8 @@ def finalize(db,user,version_id,data):
           reviewed_rejected=report['rejected'],unreviewed=report['unreviewed'],
           batch_approved=report['unreviewed'] if approved else 0,
           warning_rows=report['affected_count'],issue_hash=report['issue_hash'],reason=record['reason'])
-    event=notify(db,batch,batch.title+' '+message,kind='FINALIZED')
-    enqueue_workflow_mail(db,event,outcome,batch,ver,user,approved_count=approved,rejected_count=report['total']-approved,
-                          reason=record['reason'])
+    workflow_notice(db,batch,ver,user,outcome,batch.title+' '+message,result_audience(db,batch,ver,final=True),
+                    approved_count=approved,rejected_count=report['total']-approved,reason=record['reason'])
     db.flush()
     return {'state':outcome,'revision':ver.revision}
 
@@ -506,8 +524,8 @@ def return_batch(db,user,version_id,data):
     audit(db,user,'退回修改',batch.warehouse,batch.id,old.id,reason=reason,new_version=ver.id,
           ids=[r['id'] for r in flagged],material_codes=[r['input']['material_code'] for r in flagged])
     detail=f'，{len(flagged)} 行需修改' if flagged else ''
-    event=notify(db,batch,f'{batch.title} 已整单退回{detail}',kind='RETURNED')
-    enqueue_workflow_mail(db,event,'RETURNED',batch,ver,user,flagged_count=len(flagged),reason=reason)
+    workflow_notice(db,batch,ver,user,'RETURNED',f'{batch.title} 已整单退回{detail}',
+                    result_audience(db,batch,old,final=False),flagged_count=len(flagged),reason=reason)
     return {'state':'RETURNED','version_id':ver.id}
 
 def basis_candidate(db,user,version_id,data,lock=False):

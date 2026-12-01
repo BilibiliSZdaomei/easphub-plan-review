@@ -142,11 +142,11 @@ def build(args):
                         raise ValueError(f'Installed wheel file changed: {name}/{entry}')
                     add_file(z, path, 'runtime/Lib/site-packages/'+entry.as_posix())
             for file in ('alembic.ini', 'deploy/warehouses.example.json', 'scripts/prepare_desktop.py',
-                         'scripts/bootstrap.py', 'scripts/restore_accounts.py'):
+                         'scripts/bootstrap.py', 'scripts/restore_accounts.py', 'scripts/initialize_classification_catalogs.py'):
                 add_file(z, source/file, file)
             for path in sorted((source/'backend').glob('*.py')):
                 add_file(z,path,path.relative_to(source))
-            for filename in ('plan-review-v2.xlsx', 'plan-review-v3.xlsx', 'replenishment-plan.xlsx', 'workbook-en.json'):
+            for filename in ('plan-review-v2.xlsx', 'plan-review-v3.xlsx', 'plan-review-v3-1130.xlsx', 'replenishment-plan.xlsx', 'workbook-en.json'):
                 template = source/'backend'/'templates'/filename
                 add_file(z,template,template.relative_to(source))
             for path in sorted((source/'migrations').rglob('*')):

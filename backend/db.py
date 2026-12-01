@@ -15,7 +15,7 @@ from sqlalchemy.dialects import mysql
 STRING = String().with_variant(mysql.VARCHAR(255, charset='utf8mb4', collation='utf8mb4_0900_bin'), 'mysql')
 REAL = Float().with_variant(mysql.DOUBLE(), 'mysql')
 from .settings import data_directory, database_url
-SCHEMA_REVISION = '0013'
+SCHEMA_REVISION = '0015'
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=data_directory()
@@ -94,6 +94,20 @@ class Rule(Base):
     proof=Column(JSON,nullable=True); note=Column(Text,default=''); creator=Column(STRING,nullable=False)
     created_at=Column(STRING,default=now); published_at=Column(STRING); publisher=Column(STRING)
     __mapper_args__={'version_id_col':revision}
+
+
+class RuleCatalog(Base):
+    __tablename__ = 'rule_catalogs'
+    rule_id = Column(STRING, ForeignKey('rules.id', ondelete='CASCADE'), primary_key=True)
+    kind = Column(String(16), primary_key=True)
+    columns = Column(JSON, nullable=False)
+    rows = Column(JSON, nullable=False)
+
+
+class CatalogDraft(Base):
+    __tablename__ = 'catalog_drafts'
+    source_id = Column(STRING, ForeignKey('rules.id', ondelete='CASCADE'), primary_key=True)
+    draft_id = Column(STRING, ForeignKey('rules.id', ondelete='CASCADE'), nullable=False, unique=True)
 
 class Mapping(Base):
     __tablename__='mappings'
@@ -219,6 +233,14 @@ def init_db():
         with engine.connect() as db:
             if db.execute(text('SELECT version_num FROM alembic_version')).scalar()!=SCHEMA_REVISION:
                 raise RuntimeError('数据库版本与应用不一致，请先完成迁移')
+        # Offline SQL migrations defer the per-installation rule conversion until startup.
+        with engine.begin() as conn:
+            from sqlalchemy import update
+            pending=conn.execute(update(Audit.__table__).where(Audit.id=='v3-1130-startup',
+                                 Audit.action=='待启用 1130').values(action='已启用 1130'))
+            if pending.rowcount:
+                from .standard_1130 import publish_v3_1130
+                publish_v3_1130(conn)
 
 @contextmanager
 def transaction():

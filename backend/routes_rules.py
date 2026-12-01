@@ -18,6 +18,8 @@ from .markets import EUROPE, LEGACY_DEFAULT, applies_to, rule_scopes, superseded
 from .account_import import ROLE_NAMES, inspect_accounts
 from .account_email import normalize_email
 from .workflow_outbox import refresh_recipient_email
+from .catalog_store import clone_sheets
+from .rules import V3_1130_REVISION, is_v3_1130, upgrade_to_v3_1130
 
 router=APIRouter()
 
@@ -43,8 +45,9 @@ def master_preview(warehouse:str=Form(...),file:UploadFile=File(...),ctx=Depends
         raise HTTPException(422,str(exc)) from exc
     return {'warehouse':warehouse,'items':items}
 
-def rule_access(db,user,rule_id):
-    r=db.get(Rule,rule_id);svc.demand(r is not None,'规则不存在',404)
+def rule_access(db,user,rule_id,*,lock=False):
+    r=db.get(Rule,rule_id,with_for_update=lock,populate_existing=lock)
+    svc.demand(r is not None,'规则不存在',404)
     if r.scope=='WAREHOUSE':scope(user,r.scope_code)
     elif r.scope=='MARKET':
         svc.demand(bool(db.scalar(select(Warehouse).where(Warehouse.code.in_(user.warehouses),Warehouse.market==r.scope_code))),'没有该市场规则权限',403)
@@ -56,6 +59,7 @@ def editable_scope(db,user,kind,code):
     affected={w.code for w in db.scalars(select(Warehouse)) if applies_to(kind,code,w)}
     svc.demand(affected and affected<=set(user.warehouses),'只能维护已获全部仓库授权的标准',403)
 
+
 def rule_json(r, proof_visible=True):
     proof=r.proof if proof_visible else None
     if proof:
@@ -63,15 +67,65 @@ def rule_json(r, proof_visible=True):
     return {'id':r.id,'name':r.name,'scope':r.scope,'scope_code':r.scope_code,'state':r.state,'active':r.active,'package':r.package,
             'revision':r.revision,'note':r.note,'proof':proof,'created_at':r.created_at,'published_at':r.published_at}
 
+
+def rule_references(db, rule_id=None):
+    def collect(column, *where):
+        query=select(column).where(*where)
+        if rule_id is None:
+            query=query.distinct()
+        else:
+            # Use current reads after locking the rule, also under MySQL REPEATABLE READ.
+            query=query.where(column==rule_id).with_for_update()
+        return {value for value in db.scalars(query) if value}
+
+    plans=collect(Version.rule_id)
+    # A basis change can move a plan off a rule while undo, redo and the plan's audit
+    # history still refer to it. Read the compact audit fields, not compressed plan rows.
+    for key in ('old_rule','new_rule'):
+        plans.update(collect(Audit.detail[key].as_string(), Audit.action=='切换计算依据'))
+    dependencies=collect(CatalogDraft.source_id)
+    dependencies.update(collect(Rule.proof['baseline_rule_id'].as_string(), Rule.state=='DRAFT'))
+    dependencies.update(collect(Job.payload['validation_rule_id'].as_string(),
+                                Job.kind=='import',Job.state.in_(('QUEUED','RUNNING'))))
+    return plans,dependencies
+
+
+DELETE_REASONS={
+    'ACTIVE':'这是现行标准，请先发布替代标准',
+    'REFERENCED':'计划记录已使用此标准，需保留审核依据',
+    'DEPENDENCY':'其他草稿或导入任务正在使用此标准',
+    'CATALOG_DRAFT':'请在分类清单中丢弃此维护草稿',
+}
+
+
+def deletion_block(rule, can_edit, catalog_draft, references):
+    plans,dependencies=references
+    if not can_edit:return 'PERMISSION'
+    if rule.active:return 'ACTIVE'
+    if rule.id in plans:return 'REFERENCED'
+    if catalog_draft:return 'CATALOG_DRAFT'
+    if rule.id in dependencies:return 'DEPENDENCY'
+    return None
+
+
 @router.get('/rules')
 def rules(ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER')
     out=[]
+    warehouses=list(db.scalars(select(Warehouse)))
+    catalog_sources={link.draft_id:link.source_id for link in db.scalars(select(CatalogDraft))}
+    references=rule_references(db)
     visible_snapshots=set(db.scalars(select(Snapshot.id).where(Snapshot.warehouse.in_(user.warehouses))))
     for r in db.scalars(select(Rule).order_by(Rule.created_at.desc())):
         try:
             rule_access(db,user,r.id)
-            out.append(rule_json(r,bool(r.proof and r.proof['snapshot_id'] in visible_snapshots)))
+            entry=rule_json(r,bool(r.proof and r.proof.get('snapshot_id') in visible_snapshots))
+            affected={w.code for w in warehouses if applies_to(r.scope,r.scope_code,w)}
+            entry.update(catalog_draft=r.id in catalog_sources, catalog_source_id=catalog_sources.get(r.id),
+                         can_edit_scope=bool(affected and affected<=set(user.warehouses)))
+            blocked=deletion_block(r,entry['can_edit_scope'],entry['catalog_draft'],references)
+            entry.update(can_delete=blocked is None,delete_blocked_reason=blocked)
+            out.append(entry)
         except HTTPException:continue
     active={(r['scope'],r['scope_code']):r for r in out if r['active'] and r['state']=='PUBLISHED'}
     coverage={}
@@ -80,13 +134,51 @@ def rules(ctx=Depends(context,scope="function")):
         coverage[w.code]=current['id'] if current else None
     return {'items':out,'labels':PARAM_LABELS,'flags':FLAG_LABELS,'coverage':coverage,'v2_defaults':DELAY_DEFAULTS,'v3_defaults':TURNOVER_DEFAULTS}
 
+
+def delete_rule_version(rule_id, data, request, ctx, *, catalog=False):
+    db,user=ctx
+    role(user,'REVIEWER')
+
+    def remove():
+        rule=rule_access(db,user,rule_id,lock=True)
+        editable_scope(db,user,rule.scope,rule.scope_code)
+        svc.demand(type(data.get('revision')) is int and data['revision']==rule.revision,
+                   '版本已更新，请刷新后重试',409)
+        link=db.scalar(select(CatalogDraft).where(CatalogDraft.draft_id==rule.id).with_for_update())
+        if catalog:
+            svc.demand(rule.state=='DRAFT' and link is not None,'请选择尚未发布的清单草稿',409)
+        blocked=deletion_block(rule,True,link is not None and not catalog,rule_references(db,rule_id))
+        svc.demand(not blocked,DELETE_REASONS.get(blocked),409)
+        result={'deleted_id':rule.id,'scope':rule.scope,'scope_code':rule.scope_code}
+        if link:
+            result['source_id']=link.source_id
+        # Both the three sheets and the source-to-draft link belong to the deleted version.
+        # Their CASCADEs leave the source rule and its independently stored sheets intact.
+        audit(db,user,'丢弃分类清单草稿' if catalog else '删除审核标准',rule_id=rule.id,
+              name=rule.name,revision=rule.revision,state=rule.state,scope=rule.scope,
+              scope_code=rule.scope_code,source_id=link.source_id if link else None)
+        db.delete(rule)
+        db.flush()
+        return result
+
+    result=once(db,user,request,data,remove,replay_conflicts=True)
+    editable_scope(db,user,result['scope'],result['scope_code'])
+    return result
+
+
+@router.delete('/rules/{rule_id}')
+def delete_rule(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
+    return delete_rule_version(rule_id,data,request,ctx)
+
+
 @router.post('/rules')
 def clone_rule(data:dict,request:Request,ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER')
     def do():
         source_id=data.get('source_id')
         svc.demand(isinstance(source_id,str) and source_id.strip(),'请选择基础标准')
-        source=rule_access(db,user,source_id)
+        source=rule_access(db,user,source_id,lock=True)
+        ordinary_rule(db,source)
         if 'source_revision' in data:
             svc.demand(type(data['source_revision']) is int and source.revision==data['source_revision'],
                        '基础标准已更新，请重新选择',409)
@@ -121,7 +213,9 @@ def clone_rule(data:dict,request:Request,ctx=Depends(context,scope="function")):
             if package.get('master_data') and (kind!='WAREHOUSE' or code!=package['master_data']['warehouse']):
                 package.pop('master_data')
         if model == MODEL_V3:
-            package = upgrade_to_v3(package)
+            package = upgrade_to_v3_1130(package) if data.get('v3_revision')==V3_1130_REVISION or is_v3_1130(source.package) else upgrade_to_v3(package)
+        if is_v3_1130(source.package):
+            svc.demand(package.get('keywords')==source.package['keywords'],'请在分类清单中维护分类')
         check_master_scope(package,kind,code)
         name=data.get('name',(source.name+' · 新版本')[:100])
         note=data.get('note','')
@@ -130,19 +224,42 @@ def clone_rule(data:dict,request:Request,ctx=Depends(context,scope="function")):
         r=Rule(id=uid(),name=name.strip(),scope=kind,scope_code=code,package=package,creator=user.id,note=note.strip())
         db.add(r)
         audit(db,user,'创建规则草稿',rule_id=r.id,source=source.id,source_revision=source.revision,hash=fingerprint(package))
-        db.flush();return rule_json(r)
+        db.flush()
+        clone_sheets(db,source.id,r.id)
+        return rule_json(r)
     return once(db,user,request,data,do)
+
+
+def ordinary_rule(db,r):
+    svc.demand(not db.scalar(select(CatalogDraft.draft_id).where(CatalogDraft.draft_id==r.id)),
+               '请在分类清单中维护此草稿',409)
+
+
+def check_current_catalogs(db, draft, baseline):
+    if not baseline or not is_v3_1130(draft.package):
+        return
+    def contents(rule_id):
+        return {s.kind:(s.columns, s.rows) for s in db.scalars(select(RuleCatalog).where(RuleCatalog.rule_id==rule_id))}
+    published=contents(baseline.id)
+    if published:
+        svc.demand(contents(draft.id)==published,
+                   '此草稿的分类清单与现行版本不同，请从现行标准新建草稿',409)
 
 @router.patch('/rules/{rule_id}')
 def update_rule(rule_id:str,data:dict,ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER');r=rule_access(db,user,rule_id)
+    ordinary_rule(db,r)
     svc.demand(r.state=='DRAFT','已发布规则不可修改，请复制为新版本',409)
     svc.demand(r.revision==data.get('revision'),'规则已更新，请刷新',409)
     editable_scope(db,user,r.scope,r.scope_code)
     package=data.get('package');svc.demand(isinstance(package,dict),'规则参数格式有误')
     errors=validate_package(package);svc.demand(not errors,{'message':'参数检查未通过','issues':errors})
+    if is_v3_1130(r.package):
+        svc.demand(is_v3_1130(package),'1130 规则草稿不能降级')
+        svc.demand(package.get('keywords')==r.package['keywords'],'请在分类清单中维护分类')
     if package.get('model') == MODEL_V3:
-        package = upgrade_to_v3(package)
+        if not is_v3_1130(package):
+            package = upgrade_to_v3(package)
     check_master_scope(package,r.scope,r.scope_code)
     r.package=deepcopy(package);r.note=str(data.get('note',''))[:2000];r.proof=None
     audit(db,user,'修改规则草稿',rule_id=r.id,hash=fingerprint(package));db.flush();return rule_json(r)
@@ -150,6 +267,7 @@ def update_rule(rule_id:str,data:dict,ctx=Depends(context,scope="function")):
 @router.post('/rules/{rule_id}/dry-run')
 def dry_run(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER');r=rule_access(db,user,rule_id)
+    ordinary_rule(db,r)
     def do():
         svc.demand(r.state=='DRAFT','请对草稿规则进行试算')
         svc.demand(data.get('revision')==r.revision,'规则已更新，请刷新',409)
@@ -161,6 +279,10 @@ def dry_run(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="fun
         svc.demand(applies_to(r.scope,r.scope_code,warehouse),'试算快照不属于此规则的适用范围')
         errors=validate_package(r.package);svc.demand(not errors,{'message':'参数检查未通过','issues':errors})
         baseline=svc.active_rule(db,snap.warehouse,required=False);changes=[];new_errors=[]
+        if baseline:
+            current=db.scalar(select(Rule.id).where(Rule.id==baseline.id,Rule.active.is_(True)).with_for_update(read=True))
+            svc.demand(current is not None,'现行标准已更新，请重新试算',409)
+        check_current_catalogs(db,r,baseline)
         def outcome(result,inp):
             values=effective_input({'input':inp,'result':result})
             return {**{key:values.get(key) for key in ('replacement_rate','replacement_target','sales_target')},
@@ -203,6 +325,7 @@ def trial_impacts(rule_id:str,q:str='',page:int=Query(1,ge=1),at:str='',errors_o
 @router.post('/rules/{rule_id}/publish')
 def publish_rule(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER');r=rule_access(db,user,rule_id)
+    ordinary_rule(db,r)
     def do():
         svc.demand(r.state=='DRAFT','此规则已发布',409);svc.demand(r.revision==data.get('revision'),'规则内容已变更，请刷新',409)
         svc.demand(r.proof and r.proof['package_hash']==fingerprint(r.package) and not r.proof['new_errors'],'请先完成试算并解决新增数据或区间错误')
@@ -215,6 +338,7 @@ def publish_rule(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope
         list(db.scalars(select(Warehouse).where(Warehouse.code.in_(codes)).order_by(Warehouse.code).with_for_update()))
         trial_snapshot=db.get(Snapshot,r.proof['snapshot_id'])
         baseline=svc.active_rule(db,trial_snapshot.warehouse,required=False)
+        check_current_catalogs(db,r,baseline)
         svc.demand(r.proof.get('baseline_rule_id')==(baseline.id if baseline else None),'试算后现行规则已更新，请重新试算',409)
         for old in db.scalars(select(Rule).where(Rule.scope==r.scope,Rule.scope_code.in_(superseded_codes(r.scope,r.scope_code,affected)),Rule.active.is_(True)).with_for_update()):old.active=False
         db.flush()

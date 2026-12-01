@@ -19,7 +19,7 @@ from .adapters import FIELDS, ENGLISH_FIELDS, MAX_BYTES, PLAN_QUANTITIES, normal
 from .template_assets import WORKBOOK_TEMPLATES, dated_v3_template
 from .workbook_language import english_workbook
 from .periods import period_info
-from .rules import fingerprint, number
+from .rules import fingerprint, number, is_v3_1130, default_package, upgrade_to_v3_1130
 from . import services as svc
 from .markets import MARKET_NAMES, market_key
 
@@ -42,7 +42,7 @@ def snapshots(warehouse:str='',ctx=Depends(context,scope="function")):
 def materials(snapshot_id:str,q:str='',ctx=Depends(context,scope="function")):
     db,user=ctx;s=db.get(Snapshot,snapshot_id);svc.demand(s is not None,'快照不存在',404);scope(user,s.warehouse)
     return [{'material_code':i['material_code'],'material_name':i.get('material_name',''),'net_supply_before_plan':i.get('net_supply_before_plan'),
-             'current_sales':i.get('current_sales'), 'shortage_qty':i.get('shortage_qty')} for i in s.items if q.casefold() in (i['material_code']+' '+(i.get('material_name') or '')).casefold()][:100]
+             'open_order_net_qty':i.get('open_order_net_qty'),'current_sales':i.get('current_sales'), 'shortage_qty':i.get('shortage_qty')} for i in s.items if q.casefold() in (i['material_code']+' '+(i.get('material_name') or '')).casefold()][:100]
 
 @router.get('/mappings')
 def mappings(ctx=Depends(context,scope="function")):
@@ -76,6 +76,10 @@ async def upload(request:Request,file:UploadFile=File(...),warehouse:str=Form(..
         validation_rule=db.get(Rule,ver.rule_id)
     else:
         validation_rule = svc.active_rule(db,warehouse,required=False) if kind in ('v3','v2','legacy','standard','plan') else None
+    if validation_rule:
+        # A queued import needs this exact version after the upload transaction commits.
+        available=db.scalar(select(Rule.id).where(Rule.id==validation_rule.id).with_for_update(read=True))
+        svc.demand(available is not None,'校验标准已更新，请重新导入',409)
     job_id=uid();file_id=job_id+Path(file.filename or '').suffix.lower()
     (FILES/file_id).write_bytes(blob)
     job=Job(id=job_id,kind='import',user_id=user.id,warehouse=warehouse,payload={'file_id':file_id,'filename':Path(file.filename or 'data.xlsx').name,'kind':kind,'net_mode':net_mode,'mapping':map_values,'sheet_name':sheet_name or None,
@@ -178,6 +182,8 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
             sources=None if full else svc.plan_sources(db,ver)
             rows=[]
             rule=db.get(Rule,ver.rule_id)
+            if full and result['items'] and result['items'][0].get('source_schema')=='V3-1130':
+                svc.demand(is_v3_1130(rule.package),'这是 1130 模板。请先在草稿中更换计算依据为 1130，再导入。')
             previous={row['input']['material_code']:row for row in ver.items}
             for plan in result['items']:
                 old=previous.get(plan['material_code'],{})
@@ -228,7 +234,8 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
         from datetime import date
         try:date.fromisoformat(data['as_of'])
         except (ValueError,TypeError):raise HTTPException(422,'数据日期必须是有效的年月日')
-        mode=result['net_mode'];items=deepcopy(result['items'])
+        items=deepcopy(result['items'])
+        mode='OPEN_PROVIDED' if items and items[0].get('source_schema')=='V3-1130' else result['net_mode']
         svc.demand(not (mode=='COMPONENTS' and data.get('demand_already_deducted')),'分项模式不能再次抵扣已扣过的需求')
         if kind in ('inventory','transit','onorder','targets'):
             base=db.get(Snapshot,data.get('base_snapshot_id'));svc.demand(base is not None and base.warehouse==j.warehouse,'请选择同仓基础快照')
@@ -236,7 +243,9 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
             known={i['material_code'] for i in items};missing=set(updates)-known
             svc.demand(not missing,'基础快照未包含物料：'+'、'.join(sorted(missing)[:8]))
             keys={'inventory':['on_hand_qty'],'transit':['in_transit_qty'],'onorder':['on_order_qty'],'targets':['replacement_target','sales_target','replacement_rate','fleet_qty','future_fleet_qty','vehicle_model','vehicle_parc','avg_sales_3m','avg_sales_6m','is_key_model','material_abc']}[kind]
-            mode=base.net_mode if kind=='targets' else 'COMPONENTS'
+            if base.net_mode=='OPEN_PROVIDED':
+                svc.demand(kind in ('inventory','targets'),'1130 未清由计划员维护。请导入包含最新未清数量的完整数据。')
+            mode=base.net_mode if kind=='targets' or base.net_mode=='OPEN_PROVIDED' else 'COMPONENTS'
             for idx,inp in enumerate(items):
                 change=updates.get(inp['material_code'])
                 if change:
@@ -244,7 +253,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
                     for k in keys:
                         if change.get(k) is not None:inp[k]=change[k]
                     inp['source_update']=change['source']
-                if kind!='targets':
+                if mode=='COMPONENTS' and kind!='targets':
                     mode='COMPONENTS'
                     inp=normalize(inp,inp['source']['row'],inp['source']['sheet'],inp['source']['file'],mode)
                 # Assign back after normalization so net supply uses the new component.
@@ -267,6 +276,12 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
                     svc.demand(n is not None,'分项模式缺少有效的'+FIELDS[key]+'：'+inp['material_code'])
                 vals=[number(inp[k]) for k in ('on_hand_qty','in_transit_qty','on_order_qty','demand_deduction_qty')]
                 inp['net_supply_before_plan']=str(vals[0]+vals[1]+vals[2]-vals[3])
+        elif mode=='OPEN_PROVIDED':
+            for inp in items:
+                try:
+                    number(inp.get('open_order_net_qty'))
+                except ValueError as exc:
+                    raise HTTPException(422,'未清数量无效：'+inp['material_code']) from exc
         else:
             for inp in items:
                 if result['kind'] == 'v3' and inp.get('net_supply_before_plan') in (None, ''):
@@ -281,20 +296,28 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
     return once(db,user,request,data,do)
 
 @router.get('/template')
-def template(kind:str='plan',version_id:str='',period:str='',ctx=Depends(context,scope="function"),lang:str='zh'):
+def template(kind:str='plan',version_id:str='',period:str='',ctx=Depends(context,scope="function"),lang:str='zh',warehouse:str=''):
     if kind=='v3':
+        db,user=ctx
+        package=None
         if version_id:
-            db,user=ctx
-            batch_id=db.scalar(select(Version.batch_id).where(Version.id==version_id))
-            svc.demand(batch_id is not None,'计划版本不存在',404)
-            batch=svc.batch_access(db,user,batch_id)
+            version=db.get(Version,version_id)
+            svc.demand(version is not None,'计划版本不存在',404)
+            batch=svc.batch_access(db,user,version.batch_id)
+            package=db.get(Rule,version.rule_id).package
             if period_info(batch.period,strict=False)['start']:
                 svc.demand(not period or period==batch.period,'模板月份与所选计划周期不一致')
                 period=batch.period
             else:
                 svc.demand(period,'旧计划缺少标准周期，请选择模板月份')
+        else:
+            if warehouse:
+                scope(user,warehouse)
+            code=warehouse or next(iter(user.warehouses),'')
+            rule=svc.active_rule(db,code,required=False) if code else None
+            package=rule.package if rule else upgrade_to_v3_1130(default_package('V3'))
         period=period or date.today().isoformat()[:7]
-        content=dated_v3_template(period,lang)
+        content=dated_v3_template(period,lang,package)
         filename=quote(f'Plan-review-V3-{period}.xlsx' if lang=='en' else f'计划审核V3模板_{period}.xlsx')
         return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                         headers={'Content-Disposition':f"attachment; filename*=UTF-8''{filename}",'Cache-Control':'private, no-store'})

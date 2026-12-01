@@ -72,6 +72,8 @@ def send_workflow_mail(item, before_data):
     message['Message-ID'] = item['message_id']
     message['Date'] = formatdate(localtime=False, usegmt=True)
     message.set_content(item['text'], charset='utf-8', cte='quoted-printable')
+    if item.get('html'):
+        message.add_alternative(item['html'], subtype='html', charset='utf-8', cte='quoted-printable')
     wire = message.as_bytes()
 
     smtp = None

@@ -131,7 +131,7 @@ function startUsage(initialPage:UsagePage,csrf:string){
   }
 }
 
-const views:Record<string,UsagePage>={home:'home',plans:'plans',plan:'detail',history:'history',data:'data',rules:'rules',accounts:'accounts',inbox:'inbox',profile:'profile',myUsage:'usage',teamUsage:'usage'}
+const views:Record<string,UsagePage>={home:'home',plans:'plans',plan:'detail',history:'history',data:'data',catalogs:'data',rules:'rules',accounts:'accounts',inbox:'inbox',profile:'profile',myUsage:'usage',teamUsage:'usage'}
 export function useUsageTracking(userId:string|undefined,view:string,detailKey:string|null){
   const page=views[view]??'home'
   const visitKey=page==='detail'?page+'-'+detailKey:view

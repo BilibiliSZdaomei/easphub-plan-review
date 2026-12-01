@@ -30,7 +30,7 @@ const fieldLabels: Record<string,string> = {
   on_hand_months:'在库周转（月）', pipeline_days:'净库存周转（天）', future_days:'补货后周转（天）', turnover_warning:'周转预警', future_fleet_qty:'未来装车量', delay_replenishment:'建议延迟补货', advice:'审批建议',
   is_key_model:'重点车型', fleet_qty:'装车量', avg_sales_3m:'近 3 月月均销量', avg_sales_6m:'近 6 月月均销量',
   replacement_rate:'稳态更换率', replacement_target:'更换率目标库存', sales_target:'销量目标库存',
-  net_supply_before_plan:'审核前净额', sea_plan_qty:'海运计划', air_plan_qty:'空运计划', on_hand_qty:'在库数量',
+  open_order_net_qty:'未清数量', net_supply_before_plan:'审核前净额', sea_plan_qty:'海运计划', air_plan_qty:'空运计划', on_hand_qty:'在库数量',
   in_transit_qty:'在途数量', on_order_qty:'在订数量', demand_deduction_qty:'需求抵扣', uom:'计量单位',
   quantity_step:'订货步长', reason_code:'原因类别', reason:'计划说明', air_reason:'空运说明', source_line_id:'源明细行',
   source_formulas:'快照源公式', plan_source_formulas:'计划源公式', formula:'公式', cached:'原表计算值',

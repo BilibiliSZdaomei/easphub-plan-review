@@ -65,8 +65,8 @@ def test_routing_full_lifecycle_snapshot_and_address_recovery(clients):
     assert item.payload['reason']=='Please review stock' and item.payload['flagged_count']==1
     new='/versions/'+bounced['version_id']
     apply(planner,new+'/submit',{'revision':planner.get(P+new).json()['revision']})
-    assert set(deliveries('RESUBMITTED'))=={review_account['id'],second['id']}
-    assert deliveries('RESUBMITTED')[review_account['id']].payload['version_no']==2
+    assert set(deliveries('RESUBMITTED'))=={admin_account['id']}
+    assert deliveries('RESUBMITTED')[admin_account['id']].payload['version_no']==2
 
 
 @pytest.mark.parametrize('outcome',['APPROVED','REJECTED'])
