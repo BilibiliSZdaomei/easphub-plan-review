@@ -7,13 +7,14 @@ from .master_import import read_master, MASTER_ENGLISH
 from .adapters import MAX_BYTES
 from .governance import MASTER_FIELDS, effective_input
 from typing import Any
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, tuple_
 from sqlalchemy.orm import selectinload
 from .db import *
 from .api_common import context, once
 from .auth import role, scope, hasher, public_user, password_change, valid_password
 from .rules import MODEL_V2, MODEL_V3, DELAY_DEFAULTS, TURNOVER_DEFAULTS, upgrade_to_v2, upgrade_to_v3, validate_package, calculate, fingerprint, PARAM_LABELS, FLAG_LABELS
 from . import services as svc
+from . import snapshot_scope
 from .markets import EUROPE, LEGACY_DEFAULT, applies_to, rule_scopes, superseded_codes
 from .account_import import ROLE_NAMES, inspect_accounts
 from .account_email import normalize_email
@@ -91,7 +92,7 @@ def rule_references(db, rule_id=None):
 
 
 DELETE_REASONS={
-    'ACTIVE':'这是现行标准，请先发布替代标准',
+    'ACTIVE':'这是现行标准，请先禁用或发布替代标准',
     'REFERENCED':'计划记录已使用此标准，需保留审核依据',
     'DEPENDENCY':'其他草稿或导入任务正在使用此标准',
     'CATALOG_DRAFT':'请在分类清单中丢弃此维护草稿',
@@ -108,6 +109,24 @@ def deletion_block(rule, can_edit, catalog_draft, references):
     return None
 
 
+DISABLE_REASONS={
+    'NOT_ACTIVE':'仅可禁用当前生效的标准',
+    'LAST_DEFAULT':'请先发布替代的全欧默认标准',
+    'NO_FALLBACK':'禁用后有仓库缺少可用标准，请先发布上级标准',
+}
+
+
+def disable_block(kind, code, is_active, can_edit, affected, active_scopes):
+    if not can_edit:return 'PERMISSION'
+    if not is_active:return 'NOT_ACTIVE'
+    remaining=active_scopes-{(kind,code)}
+    if kind=='DEFAULT' and (code==EUROPE or ('DEFAULT',EUROPE) not in remaining):
+        return 'LAST_DEFAULT'
+    if any(not remaining.intersection(rule_scopes(w)) for w in affected):
+        return 'NO_FALLBACK'
+    return None
+
+
 @router.get('/rules')
 def rules(ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER')
@@ -115,7 +134,7 @@ def rules(ctx=Depends(context,scope="function")):
     warehouses=list(db.scalars(select(Warehouse)))
     catalog_sources={link.draft_id:link.source_id for link in db.scalars(select(CatalogDraft))}
     references=rule_references(db)
-    visible_snapshots=set(db.scalars(select(Snapshot.id).where(Snapshot.warehouse.in_(user.warehouses))))
+    visible_snapshots=set(db.scalars(select(Snapshot.id).where(snapshot_scope.visible(Snapshot.warehouse,db,user))))
     for r in db.scalars(select(Rule).order_by(Rule.created_at.desc())):
         try:
             rule_access(db,user,r.id)
@@ -128,6 +147,12 @@ def rules(ctx=Depends(context,scope="function")):
             out.append(entry)
         except HTTPException:continue
     active={(r['scope'],r['scope_code']):r for r in out if r['active'] and r['state']=='PUBLISHED'}
+    active_scopes=set(active)
+    for entry in out:
+        affected=[w for w in warehouses if applies_to(entry['scope'],entry['scope_code'],w)]
+        blocked=disable_block(entry['scope'],entry['scope_code'],entry['active'] and entry['state']=='PUBLISHED',
+                              entry['can_edit_scope'],affected,active_scopes)
+        entry.update(can_disable=blocked is None,disable_blocked_reason=blocked)
     coverage={}
     for w in db.scalars(select(Warehouse).where(Warehouse.code.in_(user.warehouses))):
         current=next((active[key] for key in rule_scopes(w) if key in active),None)
@@ -169,6 +194,38 @@ def delete_rule_version(rule_id, data, request, ctx, *, catalog=False):
 @router.delete('/rules/{rule_id}')
 def delete_rule(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
     return delete_rule_version(rule_id,data,request,ctx)
+
+
+@router.post('/rules/{rule_id}/disable')
+def disable_rule(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
+    db,user=ctx
+    role(user,'REVIEWER')
+
+    def disable():
+        r=rule_access(db,user,rule_id)
+        editable_scope(db,user,r.scope,r.scope_code)
+        codes=[w.code for w in db.scalars(select(Warehouse)) if applies_to(r.scope,r.scope_code,w)]
+        # Publications, catalog releases and deactivation serialize on the same warehouses.
+        affected=list(db.scalars(select(Warehouse).where(Warehouse.code.in_(codes))
+                                 .order_by(Warehouse.code).with_for_update()))
+        r=rule_access(db,user,rule_id,lock=True)
+        svc.demand(type(data.get('revision')) is int and data['revision']==r.revision,
+                   '版本已更新，请刷新后重试',409)
+        scopes={key for w in affected for key in rule_scopes(w)}
+        active=set(db.execute(select(Rule.scope,Rule.scope_code).where(
+            Rule.active.is_(True),Rule.state=='PUBLISHED',tuple_(Rule.scope,Rule.scope_code).in_(scopes))
+            .with_for_update(read=True)).tuples())
+        blocked=disable_block(r.scope,r.scope_code,r.active and r.state=='PUBLISHED',True,affected,active)
+        svc.demand(not blocked,DISABLE_REASONS.get(blocked),409)
+        r.active=False
+        r.state='DISABLED'
+        audit(db,user,'禁用审核标准',rule_id=r.id,name=r.name,scope=r.scope,scope_code=r.scope_code)
+        db.flush()
+        return {'id':r.id,'scope':r.scope,'scope_code':r.scope_code,'state':r.state,'active':r.active,'revision':r.revision}
+
+    result=once(db,user,request,data,disable,replay_conflicts=True)
+    editable_scope(db,user,result['scope'],result['scope_code'])
+    return result
 
 
 @router.post('/rules')
@@ -264,6 +321,18 @@ def update_rule(rule_id:str,data:dict,ctx=Depends(context,scope="function")):
     r.package=deepcopy(package);r.note=str(data.get('note',''))[:2000];r.proof=None
     audit(db,user,'修改规则草稿',rule_id=r.id,hash=fingerprint(package));db.flush();return rule_json(r)
 
+def trial_baseline(db,rule,snapshot,*,lock=False):
+    if snapshot.warehouse or rule.scope=='WAREHOUSE':
+        return svc.active_rule(db,snapshot.warehouse or rule.scope_code,required=False,lock=lock)
+    if rule.scope=='MARKET':
+        lookup=select(Rule).where(Rule.state=='PUBLISHED',Rule.active.is_(True),Rule.scope=='MARKET',Rule.scope_code==rule.scope_code)
+        if lock:
+            lookup=lookup.with_for_update(read=True).execution_options(populate_existing=True)
+        local=db.scalar(lookup)
+        if local:return local
+    return snapshot_scope.regional_rule(db,lock=lock)
+
+
 @router.post('/rules/{rule_id}/dry-run')
 def dry_run(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER');r=rule_access(db,user,rule_id)
@@ -271,14 +340,18 @@ def dry_run(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="fun
     def do():
         svc.demand(r.state=='DRAFT','请对草稿规则进行试算')
         svc.demand(data.get('revision')==r.revision,'规则已更新，请刷新',409)
-        snap=db.get(Snapshot,data.get('snapshot_id'));svc.demand(snap is not None,'请选择测试快照');scope(user,snap.warehouse)
-        warehouse=db.get(Warehouse,snap.warehouse)
+        snap=db.get(Snapshot,data.get('snapshot_id'));svc.demand(snap is not None,'请选择测试快照');snapshot_scope.authorize(db,user,snap.warehouse or EUROPE)
+        warehouse=db.get(Warehouse,snap.warehouse) if snap.warehouse else None
         if r.scope=='DEFAULT' and r.scope_code==LEGACY_DEFAULT:
             r.scope_code=EUROPE
         editable_scope(db,user,r.scope,r.scope_code)
-        svc.demand(applies_to(r.scope,r.scope_code,warehouse),'试算快照不属于此规则的适用范围')
+        if warehouse:
+            svc.demand(applies_to(r.scope,r.scope_code,warehouse),'试算快照不属于此规则的适用范围')
+        else:
+            affected={w.code for w in db.scalars(select(Warehouse)) if applies_to(r.scope,r.scope_code,w)}
+            svc.demand(affected and affected<=snapshot_scope.european_codes(db),'全欧快照只适用于欧洲范围的标准')
         errors=validate_package(r.package);svc.demand(not errors,{'message':'参数检查未通过','issues':errors})
-        baseline=svc.active_rule(db,snap.warehouse,required=False);changes=[];new_errors=[]
+        baseline=trial_baseline(db,r,snap);changes=[];new_errors=[]
         if baseline:
             current=db.scalar(select(Rule.id).where(Rule.id==baseline.id,Rule.active.is_(True)).with_for_update(read=True))
             svc.demand(current is not None,'现行标准已更新，请重新试算',409)
@@ -309,8 +382,9 @@ def trial_impacts(rule_id:str,q:str='',page:int=Query(1,ge=1),at:str='',errors_o
     db,user=ctx;role(user,'REVIEWER')
     rule=rule_access(db,user,rule_id);proof=rule.proof
     svc.demand(proof,'尚无试算记录',404)
-    warehouse=db.scalar(select(Snapshot.warehouse).where(Snapshot.id==proof['snapshot_id']))
-    scope(user,warehouse)
+    snap=db.get(Snapshot,proof['snapshot_id'])
+    svc.demand(snap is not None,'找不到试算快照',404)
+    snapshot_scope.authorize(db,user,snap.warehouse or EUROPE)
     svc.demand(not at or proof['at']==at,'试算记录已更新，请刷新',409)
     recorded=proof.get('changes',[])
     rows=recorded
@@ -337,7 +411,7 @@ def publish_rule(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope
         # Serialize overlapping publications on the warehouse rows, including first publication.
         list(db.scalars(select(Warehouse).where(Warehouse.code.in_(codes)).order_by(Warehouse.code).with_for_update()))
         trial_snapshot=db.get(Snapshot,r.proof['snapshot_id'])
-        baseline=svc.active_rule(db,trial_snapshot.warehouse,required=False)
+        baseline=trial_baseline(db,r,trial_snapshot,lock=True)
         check_current_catalogs(db,r,baseline)
         svc.demand(r.proof.get('baseline_rule_id')==(baseline.id if baseline else None),'试算后现行规则已更新，请重新试算',409)
         for old in db.scalars(select(Rule).where(Rule.scope==r.scope,Rule.scope_code.in_(superseded_codes(r.scope,r.scope_code,affected)),Rule.active.is_(True)).with_for_update()):old.active=False

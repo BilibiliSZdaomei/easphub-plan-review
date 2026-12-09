@@ -1,4 +1,4 @@
-import {systemText} from './i18n'
+import {systemText,tr} from './i18n'
 import {useRef} from 'react'
 import {Minus,Plus} from 'lucide-react'
 
@@ -7,7 +7,10 @@ const specialGroups:Record<string,string> = {small:'小件',maintenance:'保养�
 export function materialMarks(row:any) {
   const {override,matched_keywords}=row.result
   const groups = override ? [override] : Object.keys(matched_keywords || {}).filter(key=>matched_keywords[key]?.length)
-  const special = groups.map(key=>specialGroups[key]).filter(Boolean).map(label=>systemText(label))
+  const special = groups.filter(key=>specialGroups[key]).map(key=>({
+    key, label:systemText(specialGroups[key]),
+    basis:override?tr('按物料号核定','Assigned by material number'):tr('命中词','Matched terms')+' · '+matched_keywords[key].join('、')
+  }))
   const raw = String(row.input.large_value_flag ?? '').trim()
   const value = raw.replace(/^[、，,\s]+|[、，,\s]+$/g,'')
   const empty = /^(?:|0|否|无|普通|常规|无标记|正常|不适用|false|no|n|n\/a|[-—])$/i.test(value)

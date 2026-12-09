@@ -153,11 +153,12 @@ def execution_basis(state, rows, current):
     statuses = [(row.get('decision') or {}).get('status') for row in rows]
     all_approved = bool(statuses) and all(status in APPROVALS for status in statuses)
     approved = state=='APPROVED' and all_approved and current
-    label = {'DRAFT':'草稿','SUBMITTED':'待复审','IN_REVIEW':'复审中','RETURNED':'整单退回','VOID':'已作废',
+    split = state=='RELEASED_WITH_RETURNS' and any(s in APPROVALS for s in statuses) and any(s in ('REJECTED','RETURNED') for s in statuses) and all(s in APPROVALS or s in ('REJECTED','RETURNED') for s in statuses)
+    label = {'RELEASED_WITH_RETURNS':'批准行已放行，其余退回修改','DRAFT':'草稿','SUBMITTED':'待复审','IN_REVIEW':'复审中','RETURNED':'整单退回','VOID':'已作废',
              'APPROVED':'整单通过','REJECTED':'整单不批准','PARTIALLY_APPROVED':'历史结案（旧规则）'}.get(state,'待核实')
     if state=='APPROVED' and not approved:
         label = '历史版本（整单通过）' if not current else '整单记录待核'
-    return {'state':state,'current':current,'total':len(statuses),'has_review':any(statuses),'executable':approved,'label':label}
+    return {'state':state,'current':current,'total':len(statuses),'has_review':any(statuses),'executable':approved or split,'label':label}
 
 
 def old_export_requires_refresh(payload, result, full_version=None):
@@ -175,7 +176,7 @@ def old_export_requires_refresh(payload, result, full_version=None):
         for row in payload.get('items',[]))
 
 
-def export_workbook(payload, files=None):
+def export_workbook(payload, files=None, *, append_activity=None):
     package=payload.get('rule_package')
     if not package:
         raw=payload.get('metadata',{}).get('规则参数')
@@ -204,10 +205,10 @@ def export_workbook(payload, files=None):
         basis = execution_basis(state,[],False)
         if state=='APPROVED':
             basis['label']='归档导出（整单通过，执行量待核）'
-    if metadata.get('复审负责人') or state in ('IN_REVIEW','APPROVED','REJECTED','PARTIALLY_APPROVED','RETURNED') or any(row.get('return_reason') for row in payload['items']):
+    if metadata.get('复审负责人') or state in ('IN_REVIEW','APPROVED','REJECTED','PARTIALLY_APPROVED','RELEASED_WITH_RETURNS','RETURNED') or any(row.get('return_reason') for row in payload['items']):
         columns = [*columns, ('return_reason','上轮退回原因')]
     reviewed_draft = state=='DRAFT' and (basis['has_review'] or any(row.get('return_requested') for row in payload['items']))
-    if reviewed_draft or state in ('SUBMITTED','IN_REVIEW','APPROVED','REJECTED','PARTIALLY_APPROVED','RETURNED','VOID'):
+    if reviewed_draft or state in ('SUBMITTED','IN_REVIEW','APPROVED','REJECTED','PARTIALLY_APPROVED','RELEASED_WITH_RETURNS','RETURNED','VOID'):
         columns = [*columns, *EXECUTION_COLUMNS]
     if state=='PARTIALLY_APPROVED':
         columns = [*columns, *ARCHIVE_COLUMNS]
@@ -241,7 +242,7 @@ def export_workbook(payload, files=None):
         for transport in ('sea','air'):
             qty=n(i.get(transport+'_plan_qty'))
             approved_line=d.get('status') in APPROVALS
-            values['executable_'+transport] = qty if state=='APPROVED' and basis['executable'] and approved_line else 0
+            values['executable_'+transport] = qty if basis['executable'] and approved_line and state in ('APPROVED','RELEASED_WITH_RETURNS') else 0
             if state=='PARTIALLY_APPROVED':
                 values['historical_'+transport] = qty if approved_line else 0 if d.get('status')=='REJECTED' else None
         values['return_reason'] = row.get('return_reason')
@@ -411,7 +412,7 @@ def export_workbook(payload, files=None):
         metadata['整单结论'] = basis['label']
         if state in ('APPROVED','REJECTED','PARTIALLY_APPROVED'):
             metadata['终审结果'] = basis['label']
-        metadata['执行口径'] = '海运计划、空运计划为申报数量。仅当前版本整单通过后，方可按本版可执行数量执行。'
+        metadata['执行口径'] = '本轮已批准行可按核准数量备料，退回行执行量为 0。' if state=='RELEASED_WITH_RETURNS' else '本版海运和空运计划为申报数量。可执行量见对应列，历次已放行物料见计划备料清单。'
         if state=='PARTIALLY_APPROVED':
             metadata['旧规则留档'] = '历史核准量保留当时的逐行决定。本版本全部物料的可执行量为 0。'
     for k,v in metadata.items():literal(meta.cell(meta.max_row+1 if meta['A1'].value is not None else 1,1),k);literal(meta.cell(meta.max_row,2),v)
@@ -427,4 +428,6 @@ def export_workbook(payload, files=None):
     outcome_columns=[pair for pair in EXECUTION_COLUMNS+ARCHIVE_COLUMNS if pair[0] in column_letters]
     caches,description=add_business_sheet(wb,payload,files,column_letters,ws,calc,caches,v3,v2,literal,outcome_columns,november_30)
     meta.append(['审核主表版式',description])
+    if append_activity is not None:
+        append_activity(wb)
     return cached_book(wb,caches)

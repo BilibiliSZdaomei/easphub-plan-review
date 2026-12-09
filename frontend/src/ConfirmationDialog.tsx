@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from 'react'
 import {ChevronLeft,ChevronRight} from 'lucide-react'
 import {api,flagLabels} from './api'
 import {Modal,Notice,Busy,useFormExit} from './ui'
+import ReviewPendingLabel from './ReviewPendingLabel'
 
 type IssueRow = {id:string; material_code:string; material_name:string; issues:{message:string}[]; flags:string[]}
 type SubmissionRecipients = {options:{value:string;name:string|null}[];default:string}
@@ -32,7 +33,8 @@ export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,on
   const [recipient,setRecipient]=useState('')
   const [reason,setReason]=useState('')
   const [error,setError]=useState('')
-  const [busy,setBusy]=useState(false)
+  const [pending,setPending]=useState<'confirm'|'item'|null>(null)
+  const busy=!!pending
   const saving=useRef(false)
   const leaveForm=useFormExit(!!reason,busy,onClose)
   const [attempt,setAttempt]=useState(0)
@@ -60,22 +62,22 @@ export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,on
   function close(){if(!saving.current)leaveForm()}
   async function editIssue(id:string,ids:string[]){
     if(saving.current||busy||(reason&&!window.confirm(systemText("放弃本次确认说明并处理物料？"))))return
-    saving.current=true;setBusy(true);setError('')
-    try{await onItem(id,ids)}catch(e:any){setError(e.message)}finally{saving.current=false;setBusy(false)}
+    saving.current=true;setPending('item');setError('')
+    try{await onItem(id,ids)}catch(e:any){setError(e.message)}finally{saving.current=false;setPending(null)}
   }
   async function confirm(e:React.FormEvent){
     e.preventDefault()
     if(saving.current||!report||staleAction||(submitting&&!recipient))return
-    saving.current=true;setBusy(true);setError('')
+    saving.current=true;setPending('confirm');setError('')
     try {
       await onConfirm({revision:report.revision,issue_hash:report.issue_hash,reason,
         ...(submitting?{recipient}:{outcome:rejecting?'REJECTED':'APPROVED'})})
     } catch(e:any) {
       setError(e.message)
       if(e.status===409||(submitting&&e.status===422))setReport(null)
-    } finally {saving.current=false;setBusy(false)}
+    } finally {saving.current=false;setPending(null)}
   }
-  return <Modal title={title} onClose={close} wide><form className="modal-body" onSubmit={confirm}>
+  return <Modal title={title} closeDisabled={busy} onClose={close} wide><form className="modal-body" onSubmit={confirm}>
     {error&&<Notice message={error} tone="error"/>}
     {!report?(error?<button type="button" className="text-button" onClick={()=>setAttempt(n=>n+1)}>{tr('重新加载','Retry')}</button>:<Busy/>):<>
       {staleAction?<Notice message={systemText("行复审意见已更新，请返回明细重新选择结案方式。")}/>:<>
@@ -95,6 +97,6 @@ export default function ConfirmationDialog({kind,ver,onClose,onConfirm,onItem,on
       </>}
       {!staleAction&&<details><summary>{systemText("添加备注（选填）")}</summary><label>{systemText("备注")}<textarea disabled={busy} rows={2} maxLength={2000} value={reason} onChange={e=>setReason(e.target.value)}/></label></details>}
     </>}
-    <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={staleAction?onChanged:close}>{systemText("返回明细")}</button><button className={rejecting?"primary reject-entire-plan":"primary"} disabled={busy||!report||staleAction||(submitting&&!recipient)}>{busy?systemText("正在保存…"):submitting?systemText("确认提交"):rejecting?systemText("确认整单不批准"):systemText("确认整单通过")}</button></div>
+    <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={staleAction?onChanged:close}>{systemText("返回明细")}</button><button className={rejecting?"primary reject-entire-plan":"primary"} disabled={busy||!report||staleAction||(submitting&&!recipient)} aria-busy={pending==='confirm'||undefined}><ReviewPendingLabel busy={pending==='confirm'} waiting={submitting?tr('正在提交…','Submitting…'):tr('正在终审…','Finalizing…')}>{submitting?systemText("确认提交"):rejecting?systemText("确认整单不批准"):systemText("确认整单通过")}</ReviewPendingLabel></button></div>
   </form></Modal>
 }

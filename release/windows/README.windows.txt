@@ -1,7 +1,7 @@
-计划审核 2.4.0 · Windows x64 离线版
+计划审核 2.5.0 · Windows x64 离线版
 
 首次使用
-1. 从 GitHub Release 下载 PlanReview-v2.4.0-Windows-x64.zip，完整解压到本机可写的短路径目录，例如 C:\Apps\PlanReview。
+1. 从 GitHub Release 下载 PlanReview-v2.5.0-Windows-x64.zip，完整解压到本机可写的短路径目录，例如 C:\Apps\PlanReview。
 2. 双击 Start.cmd。保留运行窗口，浏览器会打开 http://127.0.0.1:3350/plan-review/ 。
 3. 同一 Windows 用户双击 Admin.cmd，复制初始密码，使用账号 admin 登录。可在个人菜单修改密码。
 4. 在「管理 → 人员与权限」给每人选一个角色并分配仓库。复审员或管理员可在「管理 → 数据中心」下载 V3 模板及导入业务文件。新环境含十个仓库、欧洲通用 V3 标准和一个本机管理员，业务计划与快照从空库开始。

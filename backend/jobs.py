@@ -71,7 +71,15 @@ def run_job(job_id):
                     target.append(issue)
             result['issues'].sort(key=lambda issue:issue['row'])
         elif kind=='export':
-            content=export_workbook(payload, FILES)
+            def append_activity(book):
+                from .material_trail import append_activity_sheets
+                codes={r['input']['material_code'] for r in payload['items']} if payload.get('filtered') else None
+                with SessionLocal() as history_db:
+                    batch=history_db.get(Batch,payload['batch_id'])
+                    version=history_db.get(Version,payload['version_id'])
+                    append_activity_sheets(book,history_db,batch,version,lang=payload.get('activity_lang','zh-CN'),
+                                           codes=codes,until=tuple(payload['activity_until']))
+            content=export_workbook(payload, FILES, append_activity=append_activity if 'activity_until' in payload else None)
             file_id=job_id+'.xlsx';tmp=FILES/(file_id+'.tmp');tmp.write_bytes(content);tmp.replace(FILES/file_id)
             result={'file_id':file_id,'filename':payload['filename'],'rows':len(payload['items']),'execution_format':EXECUTION_FORMAT}
         else:raise ValueError('未知任务类型')

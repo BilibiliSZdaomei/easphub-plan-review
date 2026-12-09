@@ -4,6 +4,14 @@ from hashlib import sha256
 from sqlalchemy import insert, select, update
 
 
+def complete_pending_1130(conn):
+    from .db import Audit
+    pending = conn.execute(update(Audit.__table__).where(Audit.id == 'v3-1130-startup',
+                           Audit.action == '待启用 1130').values(action='已启用 1130'))
+    if pending.rowcount:
+        publish_v3_1130(conn)
+
+
 def publish_v3_1130(conn):
     from backend.db import Audit, Rule, Warehouse
     from backend.markets import EUROPE, LEGACY_DEFAULT, market_key, MARKET_NAMES

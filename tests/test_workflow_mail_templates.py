@@ -1,4 +1,5 @@
 from html.parser import HTMLParser
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -76,3 +77,67 @@ def test_safe_rendering_of_user_entered_names_and_legacy_snapshots():
     assert '\n' not in msg['subject']
     assert 'Version' not in msg['text'] and 'Flagged for revision' not in msg['text']
     assert '<img' not in msg['html'] and '<script' not in msg['html']
+
+
+def test_mixed_result_actions_target_their_own_round_and_escape_reviewer_input():
+    plan_id, review_id, draft_id = 'a'*32, 'b'*32, 'c'*32
+    link = 'https://plans.example.invalid/review/?plan='+plan_id
+    payload = dict(PAYLOAD, kind='RELEASE_RETURN', batch_id=plan_id, recipient_policy='submitter',
+                   reviewed_version_id=review_id, reviewed_version_no=1, version_id=draft_id,
+                   approved_count=9, flagged_count=3, released_total=9, row_count=12,
+                   reviewed_count=12, pending_count=0, round_note='需看 <script> 的说明',
+                   returned_preview=[dict(material_code='DEMO-001', material_name='配件 <img src=x>',
+                                          reason='库存充足 & 来货已确认', reason_truncated=False)])
+    msg = render_payload(payload, link)
+    dom = Links()
+    dom.feed(msg['html'])
+    actions = {}
+    for href in dom.hrefs:
+        qs = parse_qs(urlsplit(href).query)
+        assert qs['plan'] == [plan_id]
+        if 'section' in qs:
+            actions[qs['section'][0]] = qs['round'][0]
+            assert href in msg['text']
+    assert actions == {'released':review_id, 'returned':draft_id}
+    assert all(str(n) in msg['subject'] for n in [9, 3])
+    for text in (msg['html'], msg['text']):
+        assert 'DEMO-001' in text and '来货已确认' in text
+        assert PAYLOAD['reason'] not in text
+    assert not {'img','script','iframe','form'} & set(dom.tags)
+    assert '&lt;script&gt;' in msg['html'] and '&amp;' in msg['html']
+    assert '<script>' in msg['text'] and '库存充足 & 来货已确认' in msg['text']
+
+
+def test_legacy_mixed_mail_does_not_invent_round_links_or_examples():
+    link = 'https://plans.example.invalid/review/?plan='+'a'*32
+    msg = render_payload(dict(PAYLOAD, kind='RELEASE_RETURN', approved_count=9, flagged_count=3), link)
+    dom = Links()
+    dom.feed(msg['html'])
+    assert dom.hrefs and all(href == link for href in dom.hrefs)
+    for body in (msg['text'], msg['html']):
+        assert PAYLOAD['reason'] not in body
+        assert all(x not in body for x in ('None', 'undefined', 'DEMO-001'))
+
+
+@pytest.mark.parametrize('kind,cumulative,subject,clarification', [
+    ('APPROVED',18,'本轮放行 2 行','此前放行的 16 行已在前次清单中'),
+    ('REJECTED',16,'本轮 2 行不执行','此前已放行的 16 行仍可按原清单备料'),
+])
+def test_later_results_do_not_instruct_the_planner_to_reorder_or_revoke_earlier_lines(kind,cumulative,subject,clarification):
+    msg = render_payload(dict(PAYLOAD, kind=kind, row_count=2, version_no=2,
+                              approved_count=2 if kind=='APPROVED' else 0, rejected_count=2,
+                              reviewed_version_no=2, released_total=cumulative, recipient_policy='submitter'))
+    assert subject in msg['subject']
+    for part in (msg['text'], msg['html']):
+        assert clarification in part
+        if kind == 'REJECTED':
+            assert '本轮不会生成修改草稿' in part
+
+
+def test_supervisor_summary_omits_notes_even_when_older_producer_supplies_them():
+    msg = render_payload(dict(PAYLOAD, kind='RELEASE_RETURN', approved_count=9, flagged_count=3,
+                              recipient_policy='reviewer', round_note='private-round-note',
+                              returned_preview=[dict(material_code='private-line',material_name='part',
+                                                     reason='private-note',reason_truncated=False)]))
+    for body in (msg['subject'], msg['html'], msg['text']):
+        assert all(fragment not in body for fragment in ('private-round-note','private-line','private-note'))

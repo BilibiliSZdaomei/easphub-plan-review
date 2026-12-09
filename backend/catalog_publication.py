@@ -65,17 +65,17 @@ def sheet_changes(before, after):
             'added': counts['added'], 'removed': counts['removed']}
 
 
-def draft_basis(db, draft, revision):
+def draft_basis(db, draft, revision, *, lock=False):
     demand(draft is not None, '清单草稿已删除，请刷新后重试', 409)
     link = db.scalar(select(CatalogDraft).where(CatalogDraft.draft_id == draft.id))
     demand(link is not None and draft.state == 'DRAFT' and draft.revision == revision,
            '清单已更新，请刷新后重试', 409)
-    base = db.get(Rule, link.source_id)
-    demand(base.active and base.state == 'PUBLISHED', '基础标准已更新，请从现行版本维护清单', 409)
+    base = db.get(Rule, link.source_id, with_for_update=lock, populate_existing=lock)
+    demand(base is not None and base.active and base.state == 'PUBLISHED', '基础标准已更新，请从现行版本维护清单', 409)
     return link, base
 
 
-def build_preview(db, draft, base):
+def build_preview(db, draft, base, *, lock=False):
     def load(rule_id):
         return {s.kind: s for s in db.scalars(select(RuleCatalog).where(RuleCatalog.rule_id == rule_id))}
 
@@ -94,12 +94,16 @@ def build_preview(db, draft, base):
     different = (previous.keys() != current.keys() or any(previous[k].columns != current[k].columns for k in previous.keys() & current.keys())
                  or any(s['added'] or s['removed'] or s['updated'] for s in sheets.values()))
     warehouses = [w.code for w in ordered_warehouses(db.scalars(select(Warehouse)))
-                  if applies_to(base.scope, base.scope_code, w) and active_rule(db, w.code).id == base.id]
+                  if applies_to(base.scope, base.scope_code, w) and active_rule(db, w.code, lock=lock).id == base.id]
+    from .snapshot_scope import european_codes
+    european=european_codes(db)
     samples, snapshot_ids = [], []
     for code in warehouses:
         snapshot = db.scalar(select(Snapshot).where(Snapshot.warehouse == code)
                              .order_by(Snapshot.as_of.desc(), Snapshot.created_at.desc(), Snapshot.id.desc()).limit(1))
-        if snapshot:
+        if not snapshot and code in european:
+            snapshot=db.scalar(select(Snapshot).where(Snapshot.warehouse.is_(None)).order_by(Snapshot.as_of.desc(),Snapshot.created_at.desc(),Snapshot.id.desc()).limit(1))
+        if snapshot and snapshot.id not in snapshot_ids:
             samples.extend(snapshot.items)
             snapshot_ids.append(snapshot.id)
     impact = classification_impact(samples, base.package, package['keywords'])
@@ -147,8 +151,8 @@ def publish_catalog(rule_id: str, data: dict, request: Request, ctx=Depends(cont
         codes = sorted(w.code for w in db.scalars(select(Warehouse)) if applies_to(draft.scope, draft.scope_code, w))
         list(db.scalars(select(Warehouse).where(Warehouse.code.in_(codes)).order_by(Warehouse.code).with_for_update()))
         draft = db.scalar(select(Rule).where(Rule.id == rule_id).with_for_update().execution_options(populate_existing=True))
-        link, base = draft_basis(db, draft, data.get('revision'))
-        package, preview = build_preview(db, draft, base)
+        link, base = draft_basis(db, draft, data.get('revision'), lock=True)
+        package, preview = build_preview(db, draft, base, lock=True)
         demand(preview['preview_token'] == data.get('preview_token'), '预览已失效，请重新预览', 409)
         demand(preview['can_publish'], '请先备齐三张清单并保存修改')
         base.active = False

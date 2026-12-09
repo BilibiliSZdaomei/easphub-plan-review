@@ -702,5 +702,6 @@
   "延迟补货 · 未清周转月数": "Replenishment delay: net open order cover (months)",
   "保养件清单": "Maintenance list",
   "油液清单": "Fluids list",
-  "用品精品清单": "Accessories list"
+  "用品精品清单": "Accessories list",
+  "放行备料": "Released for ordering"
 }

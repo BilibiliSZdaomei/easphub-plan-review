@@ -1,0 +1,10 @@
+.refresh-control {position:relative;isolation:isolate;}
+.refresh-glyph {display:inline-flex;align-items:center;justify-content:center;flex:none;transform-origin:center;}
+.refresh-control svg {flex:none;}
+.refresh-control[data-refresh-state="pending"] {cursor:progress;color:var(--ea-action);}
+.refresh-control[data-refresh-state="error"] {color:var(--ea-danger);background:color-mix(in srgb,var(--ea-danger) 12%,var(--ea-base));}
+.refresh-announcement {position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+@keyframes refresh-turn {to {transform:rotate(360deg);}}
+@media (prefers-reduced-motion:no-preference) {
+  .refresh-glyph[data-auto-pending] {animation:refresh-turn .7s linear infinite;}
+}

@@ -15,7 +15,7 @@ type RulePackage = GovernanceConfig & {
   overrides: Record<string, string>
   precision_version: string
 }
-type Rule = {id: string; name: string; scope: string; scope_code: string; state: string; active: boolean; revision: number; package: RulePackage}
+type Rule = {id: string; name: string; scope: string; scope_code: string; state: string; active: boolean; revision: number; can_edit_scope?: boolean; package: RulePackage}
 type Warehouse = {code: string; name: string; market: string; market_name?: string; region?: string}
 type Labels = Record<string,string>
 const keywordGroups: Labels = {small:'小件',maintenance:'保养件',dangerous:'危包',manual:'用品精品',no_stock:'不备货'}
@@ -75,25 +75,25 @@ export function RuleFields({pkg, warehouse, labels, overrides, disabled, onPacka
   </>
 }
 
-function initialValues(source:Rule) {
+function initialValues(source:Rule, localWarehouse:string) {
   const legacyDefault = source.scope==='DEFAULT' && source.scope_code!=='EUROPE'
   return {
     source,
     upgrade1130:false,
     name:source.name.slice(0,92)+tr(' · 自定义',' · Custom'),
-    scope:legacyDefault?'':source.scope,
-    code:legacyDefault?'':source.scope_code,
+    scope:source.can_edit_scope===false?'WAREHOUSE':legacyDefault?'':source.scope,
+    code:source.can_edit_scope===false?localWarehouse:legacyDefault?'':source.scope_code,
     pkg:structuredClone(source.package),
     overrides:overrideText(source.package),
     note:'',
   }
 }
 
-export default function CreateRule({initial, sources, warehouses, labels, v2Defaults, v3Defaults, onClose, onCreated, onDirty}:{
-  initial:Rule; sources:Rule[]; warehouses:Warehouse[]; labels:Labels; v2Defaults:RulePackage['params']; v3Defaults:RulePackage['params']
+export default function CreateRule({initial, sources, warehouses, localWarehouse, labels, v2Defaults, v3Defaults, onClose, onCreated, onDirty}:{
+  initial:Rule; sources:Rule[]; warehouses:Warehouse[]; localWarehouse:string; labels:Labels; v2Defaults:RulePackage['params']; v3Defaults:RulePackage['params']
   onClose:()=>void; onCreated:(rule:Rule)=>void; onDirty:(dirty:boolean)=>void
 }) {
-  const [form,setForm]=useState(()=>initialValues(initial))
+  const [form,setForm]=useState(()=>initialValues(initial,localWarehouse))
   const [dirty,setDirty]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState('')
   const saving=useRef(false), attempt=useRef<{body:string; key:string}|null>(null)
   const markets=new Map(warehouses.map(w=>[w.market,w.market_name || w.market]))
@@ -110,7 +110,7 @@ export default function CreateRule({initial, sources, warehouses, labels, v2Defa
   function changeSource(id:string) {
     if(dirty && !window.confirm(systemText('更换基础标准会重置本页修改，继续？'))) return
     const next=sources.find(r=>r.id===id)
-    if(next){setForm(initialValues(next));setDirty(false);setError('')}
+    if(next){setForm(initialValues(next,localWarehouse));setDirty(false);setError('')}
   }
   function changeCoverage(scope:string,code:string) {
     const changing=pkg.master_data && (scope!=='WAREHOUSE'||code!==pkg.master_data.warehouse)
@@ -159,12 +159,12 @@ export default function CreateRule({initial, sources, warehouses, labels, v2Defa
       <div className="panel-heading"><h2>{systemText("基本信息")}</h2></div>
       <div className="parameter-grid new-standard-meta">
         <label>{systemText("基础标准")}<select disabled={busy} value={source.id} onChange={e=>changeSource(e.target.value)}>
-          {sources.map(r=><option key={r.id} value={r.id}>{r.name} · {scopeLabel(r,warehouses)}{r.active?'':tr(' · 历史版本',' · Archived')}</option>)}
+          {sources.map(r=><option key={r.id} value={r.id}>{r.name} · {scopeLabel(r,warehouses)}{r.active?'':r.state==='DISABLED'?tr(' · 已禁用',' · Disabled'):tr(' · 历史版本',' · Historical')}</option>)}
         </select></label>
         <label>{systemText("标准名称")}<input required maxLength={100} disabled={busy} value={form.name} onChange={e=>edit({name:e.target.value})}/></label>
         <label>{systemText("适用层级")}<select required disabled={busy} value={form.scope} onChange={e=>changeScope(e.target.value)}>
           {!form.scope&&<option value="" disabled>{systemText("请选择新标准的适用层级")}</option>}
-          {warehouses.some(w=>w.region==='EUROPE')&&<option value="DEFAULT">{systemText("欧洲通用")}</option>}
+          {warehouses.some(w=>w.region==='EUROPE')&&sources.find(r=>r.active&&r.scope==='DEFAULT'&&r.scope_code==='EUROPE')?.can_edit_scope!==false&&<option value="DEFAULT">{systemText("欧洲通用")}</option>}
           <option value="MARKET">{systemText("指定市场")}</option><option value="WAREHOUSE">{systemText("指定仓库")}</option>
         </select></label>
         {form.scope && form.scope!=='DEFAULT'&&<label>{systemText("适用范围")}<WarehouseSelect required disabled={busy} value={form.code} market={form.scope==='MARKET'?form.code:undefined} onChange={e=>changeCoverage(form.scope,e.target.value)}>

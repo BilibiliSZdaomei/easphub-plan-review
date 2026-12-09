@@ -2,7 +2,9 @@
 import json
 import operator
 import re
+from collections import Counter
 from fastapi import HTTPException
+from .adapters import MAX_ROWS
 from .rules import number, FLAG_LABELS, submission_issues, match_material_type
 from .exceptions import approval_status, business_warnings
 from .governance import effective_input
@@ -14,11 +16,16 @@ COLUMNS = [
  ('status','系统结论','enum'),('attention','人工关注','text'),('m','月均销量最大值','number'),
  ('on_hand_months','在库周转（月）','number'),('pipeline_days','净库存周转（天）','number'),('future_days','补货后周转（天）','number'),
  ('turnover_warning','周转预警','enum'),('future_fleet_qty','未来装车量','number'),
- ('delay_replenishment','建议延迟补货','enum'),('advice','审批建议','text'),('vehicle_parc','备件保有量','number'),('source_note','备注','text'),('is_key_model','是否重点车型','enum'),
+ ('delay_replenishment','建议延迟补货','enum'),('advice','审批建议','text'),('vehicle_parc','备件保有量','number'),('source_note','来源备注','text'),('is_key_model','是否重点车型','enum'),
  ('avg_sales_3m','三个月月均销量','number'),('avg_sales_6m','六个月月均销量','number'),('fleet_qty','装车量','number'),
  ('on_hand_qty','在库数量','number'),('in_transit_qty','在途数量','number'),('on_order_qty','在订数量','number'),
  ('replacement_rate','稳态更换率','number'),('replacement_target','更换率目标库存','number'),('sales_target','销量目标库存','number'),
- ('decision','复审决定','enum'),('reason','计划说明','text'),('air_reason','空运说明','text'),('override','提交与终审记录','enum')]
+ ('decision','复审决定','enum'),('reason','计划说明','text'),('air_reason','空运说明','text'),('override','提交与终审记录','enum'),
+ ('local_abc','本地ABC','enum'),('material_type','物料类型','text'),('large_value_flag','高单价大体积识别','text'),
+ *((f'month{i}',f'第{i+1}月销量','number') for i in range(6)),
+ ('current_sales','当月销量','number'),('shortage_qty','缺货','number'),('maintenance','保养件','enum'),('small','小件','enum'),
+ ('quantity_status','计划是否合理','enum'),('adjusted_plan','调整后计划','number'),
+ ('adjusted_decision','调整后是否同意','enum'),('review_note','备注','text')]
 TYPES={k:t for k,_,t in COLUMNS}
 STATUS={'WITHIN':'合理','BELOW':'偏少','ABOVE':'偏多','ERROR':'数据错误','PENDING':'待补数据','MANUAL':'人工判断','EXEMPT':'免数量审核','UNAVAILABLE':'无法计算','NOT_APPLICABLE':'不适用'}
 NUMBER_OPS = {'eq':operator.eq, 'ne':operator.ne, 'gt':operator.gt, 'ge':operator.ge, 'lt':operator.lt, 'le':operator.le}
@@ -88,6 +95,18 @@ def display_row(row, version_state=None):
     values['delay_replenishment'] = {True:'是', False:'否'}.get(r.get('delay_replenishment'))
     for key in ('on_hand_months', 'pipeline_days', 'future_days'):
         values[key] = r.get(key)
+    months = i.get('monthly_sales') or {}
+    for index, label in enumerate((i.get('month_labels') or list(months))[:6]):
+        values[f'month{index}'] = months.get(label)
+    for key in ('maintenance','small'):
+        flag = r.get('override') == key if r.get('override') else bool((r.get('matched_keywords') or {}).get(key))
+        values[key] = None if r.get('basis_pending') else ('是' if flag else '否')
+    assessments = {'WITHIN':'是','ABOVE':'否','BELOW':'否','UNAVAILABLE':'数据异常','VERIFY':'待核实'}
+    modes = {'EXEMPT':'免审核','MANUAL':'人工审核'}
+    values['quantity_status'] = '待补资料' if r.get('basis_pending') else assessments.get(r['quantity_status'], modes.get(r['review_mode'],'待补资料'))
+    values['review_note'] = d.get('reason') or row.get('return_reason')
+    # The workflow stores one signed decision; the workbook reserves these two columns.
+    values['adjusted_plan'] = values['adjusted_decision'] = None
     return values
 
 def table_item(row, version_state, compact=False, package=None):
@@ -116,11 +135,20 @@ def parse_filters(filters):
     except (ValueError,TypeError):raise HTTPException(422,'表头筛选格式无效')
     if not isinstance(filters,dict) or set(filters)-set(TYPES):raise HTTPException(422,'筛选字段无效')
     for key,rule in filters.items():
+        if isinstance(rule,dict) and 'conditions' in rule:
+            terms=rule['conditions']
+            if (set(rule)!={'conditions','join'} or TYPES[key]=='enum' or rule['join'] not in ('and','or')
+                    or not isinstance(terms,list) or len(terms)!=2
+                    or any(not isinstance(t,dict) or not t or set(t)-{'op','term','min','max','blank','lang','contains'} for t in terms)):
+                raise HTTPException(422,'筛选条件无效')
+            for term in terms:
+                parse_filters({key:term})
+            continue
         if not isinstance(rule,dict) or set(rule)-{'contains','values','min','max','blank','op','term','lang'}:raise HTTPException(422,'筛选条件无效')
         if 'lang' in rule and (key not in ('attention','advice') or rule['lang'] != 'en' or not isinstance(rule.get('op'), str) or rule['op'] not in TEXT_OPS):
             raise HTTPException(422, '筛选条件无效')
         if rule.get('blank') not in (None,'only','exclude'):raise HTTPException(422,'空值筛选无效')
-        if 'values' in rule and (not isinstance(rule['values'],list) or len(rule['values'])>100 or any(not isinstance(v,str) or len(v)>200 for v in rule['values'])):raise HTTPException(422,'筛选选项无效')
+        if 'values' in rule and (not isinstance(rule['values'],list) or len(rule['values'])>MAX_ROWS or any(not isinstance(v,str) or len(v)>32767 for v in rule['values'])):raise HTTPException(422,'筛选选项无效')
         if len(str(rule.get('contains','')))>200:raise HTTPException(422,'筛选文字过长')
         for bound in ('min','max'):
             if rule.get(bound) not in (None,'') and (TYPES[key]!='number' or numeric(rule[bound]) is None):raise HTTPException(422,'数值筛选范围无效')
@@ -136,20 +164,35 @@ def parse_filters(filters):
                 raise HTTPException(422, '文字比较条件无效')
     return filters
 
+def option_key(value, kind):
+    if kind == 'number':
+        n = numeric(value)
+        if n is None: return ''
+        if not n: return '0'
+        normal = n.normalize()
+        return format(normal,'f') if normal.adjusted() >= -12 else str(normal)
+    return '' if value is None else str(value).strip().casefold()
+
+
 def matches_rule(value, kind, rule):
+    if 'conditions' in rule:
+        combine = all if rule['join']=='and' else any
+        return combine(matches_rule(value,kind,t) for t in rule['conditions'])
     if isinstance(value, tuple):
         return any(matches_rule(label, kind, rule) for label in value)
     if kind == 'number':
         value = numeric(value)
     if rule.get('lang') == 'en':
         value = english_table_text(value)
+    elif isinstance(value, str):
+        value = value.strip()
     blank = value in (None, '')
     if rule.get('blank') == 'only':
         return blank
     if blank and rule.get('blank') == 'exclude':
         return False
     text = '' if blank else str(value)
-    if 'values' in rule and text not in rule['values']:
+    if 'values' in rule and option_key(value,kind) not in rule['values']:
         return False
     if rule.get('contains') and str(rule['contains']).casefold() not in text.casefold():
         return False
@@ -158,39 +201,63 @@ def matches_rule(value, kind, rule):
             return False
         if kind == 'number':
             return NUMBER_OPS[rule['op']](value, numeric(rule['term']))
-        return TEXT_OPS[rule['op']](text.casefold(), str(rule['term']).casefold())
+        return TEXT_OPS[rule['op']](text.casefold(), str(rule['term']).strip().casefold())
     for key, compare in (('min', operator.ge), ('max', operator.le)):
         if rule.get(key) not in ('', None) and (blank or not compare(value, numeric(rule[key]))):
             return False
     return True
 
+def review_group_keys(row):
+    result=row['result']
+    decision=(row.get('decision') or {}).get('status')
+    yield 'all'
+    yield 'reviewed' if decision else 'pending'
+    yield result.get('quantity_status')
+    yield result.get('review_mode')
+    if business_warnings(row):yield 'attention'
+    if result.get('delay_replenishment'):yield 'delay'
+    if result.get('turnover_warning'):yield 'turnover'
+    if row.get('return_requested'):yield 'returned'
+    if decision=='REJECTED':yield 'rejected'
+    if decision=='RETURNED':yield 'return_marked'
+
+
+def review_group_progress(items):
+    groups={}
+    for row in items:
+        reviewed=bool((row.get('decision') or {}).get('status'))
+        for key in set(review_group_keys(row)) - {None}:
+            totals=groups.setdefault(key,{'reviewed':0,'pending':0})
+            totals['reviewed' if reviewed else 'pending']+=1
+    return groups
+
+
 def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None):
-    filters=parse_filters(column_filters)
+    filters={key:({**rule,'values':{option_key(v,TYPES[key]) for v in rule['values']}} if 'values' in rule else rule)
+             for key,rule in parse_filters(column_filters).items()}
     if sort_key and sort_key not in TYPES:raise HTTPException(422,'排序字段无效')
     if sort_direction not in ('asc','desc'):raise HTTPException(422,'排序方向无效')
+    group,_,review_filter=filter.partition('/')
+    if review_filter and review_filter not in ('pending','reviewed'):raise HTTPException(422,'复审进度筛选无效')
     rows=[]
     for row in items:
         r=row['result'];i=effective_input(row)
+        if review_filter and bool(row.get('decision'))!=(review_filter=='reviewed'):continue
         if q.casefold() not in (i['material_code']+' '+str(i.get('material_name') or '')).casefold():continue
-        if filter=='delay' and not r.get('delay_replenishment'):continue
-        if filter=='turnover' and not r.get('turnover_warning'):continue
-        if filter=='attention' and not business_warnings(row):continue
-        if filter=='unexplained' and not submission_issues(i,r):continue
-        if filter=='pending' and row.get('decision'):continue
-        if filter=='returned' and not row.get('return_requested'):continue
-        if filter=='return_marked' and (row.get('decision') or {}).get('status')!='RETURNED':continue
-        if filter=='rejected' and (row.get('decision') or {}).get('status')!='REJECTED':continue
+        if group in ('delay','turnover','attention','pending','reviewed','returned','return_marked','rejected','WITHIN','BELOW','ABOVE','VERIFY','MANUAL','EXEMPT') and group not in review_group_keys(row):continue
+        if group=='unexplained' and not submission_issues(i,r):continue
         if filter=='air' and 'AIR' not in r['manual_flags']:continue
         if filter=='modified' and not row.get('adjustment'):continue
-        if filter.startswith('abc:') and i.get('material_abc')!=filter.split(':',1)[1]:continue
-        if filter in ('WITHIN','BELOW','ABOVE','VERIFY') and r['quantity_status']!=filter:continue
-        if filter in ('MANUAL','EXEMPT') and r['review_mode']!=filter:continue
+        if filter.startswith('abc:') and option_key(i.get('material_abc'),'enum')!=filter[4:].casefold():continue
         if filter=='ERROR' and r['data_status']!='ERROR':continue
         if filter=='PENDING' and not r.get('basis_pending'):continue
+        if not (filters or sort_key or facets):
+            rows.append((row,None))
+            continue
         values=display_row(row, version_state)
         # The system conclusion cell can show a primary decision and two warnings.
         # Selecting several displayed labels is a union, as for other checklists.
-        status_labels=tuple(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v)
+        status_labels=tuple(dict.fromkeys(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v))
         failed=[key for key,rule in filters.items() if not matches_rule(status_labels if key=='status' else values.get(key), TYPES[key], rule)]
         if facets is not None and len(failed) <= 1:
             # Each dropdown reflects the other active conditions while allowing its own selection to be changed.
@@ -198,7 +265,8 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
                 if key=='status' and key in facets:
                     facets[key].update(status_labels)
                 elif key in facets:
-                    facets[key].add(str(values.get(key) or ''))
+                    raw=values.get(key)
+                    facets[key].update(['' if raw is None else str(raw)])
         if not failed:rows.append((row,values.get(sort_key)))
     if sort_key:
         def value(pair):
@@ -211,4 +279,19 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
     elif version_state=='DRAFT':
         rows.sort(key=lambda pair:not pair[0].get('return_requested'))
     return [r for r,_ in rows]
+
+
+def column_choices(items, key, search, tab, rules, version_state):
+    if key not in TYPES:
+        raise HTTPException(422,'筛选字段无效')
+    counts = Counter()
+    query_items(items,search,tab,{k:v for k,v in rules.items() if k!=key},version_state=version_state,facets={key:counts})
+    kind = TYPES[key]
+    choices = {}
+    for raw, count in counts.items():
+        value = option_key(raw,kind)
+        if value not in choices:
+            choices[value] = {'value':value, 'label':str(raw).strip() if value else '', 'count':0}
+        choices[value]['count'] += count
+    return sorted(choices.values(),key=lambda opt:(opt['value']=='', numeric(opt['value']) if kind=='number' else opt['value']))
 

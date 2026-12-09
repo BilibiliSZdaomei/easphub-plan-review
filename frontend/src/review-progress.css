@@ -1,0 +1,61 @@
+.review-progress-meter {display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-size:12px;color:var(--ea-secondary);font-variant-numeric:tabular-nums}
+.review-progress-meter progress {appearance:none;border:0;border-radius:9px;width:64px;height:5px;overflow:hidden;background:var(--ea-border);color:var(--ea-action)}
+.review-progress-meter progress::-webkit-progress-bar {background:var(--ea-border)}
+.review-progress-meter progress::-webkit-progress-value {background:var(--ea-action);border-radius:9px}
+.review-progress-meter progress::-moz-progress-bar {background:var(--ea-action);border-radius:9px}
+.review-progress-meter strong {color:var(--ea-action);font-size:12px}
+.review-filters {margin:8px 18px 4px; flex:none; min-width:0}
+.review-categories {display:flex; align-items:stretch; flex-wrap:wrap; gap:3px 4px}
+.review-category {
+  display:grid; grid-template-rows:1fr auto; align-items:center; min-width:0; max-width:100%; border-radius:6px;
+  box-shadow:inset 0 0 0 1px var(--category-edge,var(--ea-line));
+}
+.review-category[data-active] {
+  --category-edge:color-mix(in srgb,var(--ea-action) 30%,transparent);
+  background:var(--ea-selection);
+}
+.review-filters button {
+  display:inline-flex; align-items:center; gap:5px; padding:0 6px; border:0; border-radius:4px;
+  background:transparent; color:var(--ea-secondary); font:500 13px/1.25 var(--ea-font);
+  cursor:pointer;
+}
+.review-filters b {font-size:12px; font-variant-numeric:tabular-nums; font-weight:650}
+.review-filters .review-category-total {justify-content:space-between; gap:6px; min-height:28px; text-align:start}
+.review-category-total span {overflow-wrap:anywhere}
+.review-category[data-active] .review-category-total {color:var(--ea-action)}
+.review-stages {display:flex; align-items:center; gap:1px; padding-inline:2px; padding-bottom:2px}
+.review-stages [data-stage="reviewed"] {--stage-ink:light-dark(#456b54,#91bea1)}
+.review-stages [data-stage="pending"] {--stage-ink:light-dark(#83592f,#d4b184)}
+.review-stages button {gap:3px; min-height:22px; padding-inline:4px; font-size:11px; color:var(--stage-ink)}
+.review-stages b {font-size:11px; font-weight:550}
+.review-stages svg {flex:none}
+.review-stages button[aria-pressed=true] {box-shadow:inset 0 -2px currentColor}
+.review-filters button:enabled:hover {background:var(--ea-hover); color:var(--stage-ink,var(--ea-ink))}
+.review-filters button:focus-visible {outline:2px solid var(--ea-action); outline-offset:-2px}
+.review-filters button:disabled {cursor:default; color:var(--ea-muted)}
+@media (forced-colors:active) {
+  .review-category {outline:1px solid ButtonBorder;outline-offset:-1px}
+  .review-category[data-active] {outline-color:Highlight}
+  .review-stages button[aria-pressed=true] b {text-decoration:underline}
+}
+.release-banner {display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:9px 14px;margin-bottom:10px;border:1px solid var(--ea-border);border-inline-start:3px solid var(--ea-action);border-radius:8px;background:var(--ea-base);font-size:13px}
+.release-banner a {margin-inline-start:auto}
+.is-focused .review-filters {margin:4px 12px}
+@media(max-width:760px){
+  .review-filters,.is-focused .review-filters {margin:4px 8px}
+  .review-progress-meter progress {width:44px}
+}
+@container plan-details (max-width:600px) {
+  .review-categories {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(88px,100%),1fr))}
+  .review-category:has(.review-stages):first-child {grid-column:span 2}
+  .review-category {align-items:stretch}
+}
+@container plan-details (max-width:195px) {
+  .review-category:has(.review-stages):first-child {grid-column:1 / -1}
+  .review-stages {flex-wrap:wrap}
+}
+@media(pointer:coarse) {
+  .review-filters .review-category-total {min-height:36px}
+  .review-stages button {min-height:28px}
+}
+

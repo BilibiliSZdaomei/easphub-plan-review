@@ -92,7 +92,7 @@ export default function BasisDialog({ver,warehouse,onClose,onDone}: {
     }
   }
 
-  return <Modal title={systemText("更换计算依据")} onClose={close} wide>
+  return <Modal title={systemText("更换计算依据")} closeDisabled={saving} onClose={close} wide>
     <div className="modal-body">
       {optionsError && <><Notice message={optionsError} tone="error"/><button className="text-button" type="button" onClick={()=>setOptionsAttempt(v=>v+1)}>{systemText("重新加载快照")}</button></>}
       {loading ? <Busy text={systemText("读取快照…")}/> :

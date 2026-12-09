@@ -8,6 +8,7 @@ import WarehouseLabel,{WarehouseCatalog,orderedWarehouseCodes} from './Warehouse
 import AvatarEditor from './AvatarEditor'
 import {avatarSrc,equalConfig,presetConfigs,type AvatarConfig} from './personas'
 import './personal-account.css'
+import {supportsTouchFeedback, touchFeedbackEnabled, setTouchFeedback} from './touchFeedback'
 
 type Preset=keyof typeof presetConfigs
 const presets=Object.keys(presetConfigs) as Preset[]
@@ -35,6 +36,7 @@ function Profile({user,onSaved,onClose,onPassword,onUsage}:{
   const [editing,setEditing]=useState(false),[choice,setChoice]=useState(original)
   const [busy,setBusy]=useState(false),[error,setError]=useState('')
   const [email,setEmail]=useState(user.notification_email)
+  const [haptics,setHaptics]=useState(()=>touchFeedbackEnabled(user.id))
   useEffect(()=>{
     const controller=new AbortController()
     api<{user:ProfileUser}>('/me',undefined,'GET',undefined,controller.signal)
@@ -66,7 +68,7 @@ function Profile({user,onSaved,onClose,onPassword,onUsage}:{
     setChoice(original);setError('');setEditing(true)
     requestAnimationFrame(()=>preview.current?.focus())
   }
-  return <Modal title={editing?tr('自定义头像','Customize avatar'):tr('个人账户','My account')} onClose={editing?cancelEdit:onClose}>
+  return <Modal title={editing?tr('自定义头像','Customize avatar'):tr('个人账户','My account')} closeDisabled={editing&&busy} onClose={editing?cancelEdit:onClose}>
     {editing?<form className="profile-editor-form" onSubmit={save} noValidate={choice===null}>
       <div className="profile-preview" ref={preview} tabIndex={-1} role="group" aria-label={tr('头像预览','Avatar preview')}>
         <AccountAvatar config={choice} size={88}/>
@@ -93,6 +95,8 @@ function Profile({user,onSaved,onClose,onPassword,onUsage}:{
         <div><dt>{tr('通知邮箱','Notification email')}</dt><dd>{email||tr('尚未设置','Not set')}
           <small className="profile-email-help">{email?tr('如需更改，请联系管理员。','Contact an administrator to change it.'):tr('请联系管理员设置收件邮箱。','Ask an administrator to add your email.')}</small>
         </dd></div>
+        {supportsTouchFeedback()&&<div><dt><label htmlFor="workflow-haptics">{tr('关键操作振动','Workflow vibration')}</label></dt>
+          <dd><input id="workflow-haptics" type="checkbox" checked={haptics} onChange={event=>setHaptics(setTouchFeedback(user.id,event.target.checked))}/></dd></div>}
       </dl>
       {codes.length?<details className="profile-access">
         <summary><span>{tr('授权仓库','Warehouse access')}</span><span>{tr(codes.length+' 个仓库',codes.length+(codes.length===1?' warehouse':' warehouses'))}<ChevronDown size={15} aria-hidden="true"/></span></summary>

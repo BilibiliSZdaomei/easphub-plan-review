@@ -1,4 +1,6 @@
 .catalog-center{min-width:0}
+.market-coverage summary span{margin-inline-start:.65rem;color:var(--ea-secondary);font-weight:400}
+.market-coverage[open]>.table-scroll{margin-top:.75rem}
 .catalog-edit-actions,.standard-row-actions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 button.text-button.removal-link{color:var(--ea-danger,#aa3846)}
 button.primary.removal-confirm{background:var(--ea-danger,#aa3846);color:#fff}

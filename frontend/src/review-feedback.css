@@ -1,0 +1,37 @@
+.quick-row-actions button { position:relative; }
+.quick-row-actions button[aria-disabled=true] { cursor:wait; }
+.quick-row-actions button[data-unconfirmed=true] { outline:1px dashed var(--ea-danger); outline-offset:2px; }
+.quick-row-actions button[aria-busy=true] {
+ background:color-mix(in srgb,currentColor 12%,var(--ea-base));
+}
+.quick-row-actions button[aria-busy=true] svg,
+.review-command-label[data-pending] .review-command-idle { opacity:0; }
+.quick-row-actions button[aria-busy=true]::after {
+ content:""; position:absolute; inset:0; margin:auto; inline-size:12px; block-size:12px;
+ border-radius:50%; border:2px solid currentColor; border-inline-end-color:transparent;
+ animation:review-turn .8s linear infinite;
+}
+.review-command-label { display:inline-grid; place-items:center; }
+.review-command-idle,.review-command-wait {
+ grid-area:1 / 1; display:inline-flex; align-items:center; gap:6px;
+}
+.review-command-wait { opacity:0; pointer-events:none; }
+.review-command-label[data-pending] .review-command-wait { opacity:1; }
+.review-command-label[data-pending] .review-command-wait svg,.file-download-spinner { animation:review-turn .8s linear infinite; }
+.file-download-error { color:var(--ea-danger); font-size:.85em; }
+.row-decision-receipt {
+ display:inline-flex; align-items:center; gap:3px; color:var(--ea-success);
+ white-space:nowrap; font-size:.8rem; font-weight:600; animation:review-confirm .18s var(--ea-ease);
+}
+.row-decision-receipt[data-status=EXCEPTION_APPROVED] { color:var(--ea-warning); }
+.row-decision-receipt[data-status=REJECTED],.quick-table-feedback[data-error=true] { color:var(--ea-danger); }
+.quick-table-feedback {
+ min-width:0; max-width:45ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+ color:var(--ea-ink); font-variant-numeric:tabular-nums;
+}
+@keyframes review-turn { to { transform:rotate(1turn); } }
+@keyframes review-confirm { from { opacity:.45; } to { opacity:1; } }
+@media(prefers-reduced-motion:reduce){
+ .row-decision-receipt,.review-command-label[data-pending] .review-command-wait svg,.file-download-spinner,
+ .quick-row-actions button[aria-busy=true]::after { animation:none; }
+}

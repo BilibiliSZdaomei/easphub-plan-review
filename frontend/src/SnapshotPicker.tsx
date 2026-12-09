@@ -5,11 +5,11 @@ export function snapshotPublishedAt(value:string){
 }
 
 export function sortSnapshots(snapshots:any[]){
- return [...snapshots].sort((a,b)=>String(b.as_of||'').localeCompare(String(a.as_of||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')))
+ return [...snapshots].sort((a,b)=>Number(a.warehouse==='EUROPE')-Number(b.warehouse==='EUROPE')||String(b.as_of||'').localeCompare(String(a.as_of||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')))
 }
 
 export function snapshotLabel(snapshot:any){
- return tr(`${snapshot.name} · ${snapshot.as_of||'日期未填'} · ${snapshot.rows} 行`,`${snapshot.name} · ${snapshot.as_of||"Undated"} · ${snapshot.rows} rows`)
+ return (snapshot.warehouse==='EUROPE'?tr('全欧 · ','All Europe · '):'')+tr(`${snapshot.name} · ${snapshot.as_of||'日期未填'} · ${snapshot.rows} 行`,`${snapshot.name} · ${snapshot.as_of||"Undated"} · ${snapshot.rows} rows`)
 }
 
 export default function SnapshotPicker({snapshots,value,onChange,disabled=false,loading=false,required=true,label=systemText("数据快照"),emptyText=systemText("请选择数据快照"),noDataText=systemText("暂无可用快照")}:{snapshots:any[];value:string;onChange:(id:string)=>void;disabled?:boolean;loading?:boolean;required?:boolean;label?:string;emptyText?:string;noDataText?:string}){

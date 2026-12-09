@@ -30,7 +30,7 @@ export default function CopyPlan({batch,version,onClose,onCreated}:{
    onCreated(result.id)
   }catch(e:any){setError(e.message)}finally{saving.current=false;setBusy(false)}
  }
- return <Modal title={systemText("复制为新计划")} onClose={close}><form className="modal-body" onSubmit={copy}>
+ return <Modal title={systemText("复制为新计划")} closeDisabled={busy} onClose={close}><form className="modal-body" onSubmit={copy}>
   {error&&<Notice message={error} tone="error"/>}
   <p>{systemText("来源：")}<WarehouseLabel code={batch.warehouse} name={batch.warehouse_name}/> · {tr(`第 ${version.seq} 版`,`Version ${version.seq}`)} · {version.summary.total} {systemText("行")}</p>
   {version.snapshot && <p className="muted">{systemText("沿用")}{version.snapshot.name}{version.latest_rule_name?systemText("，按「")+version.latest_rule_name+systemText("」重算。"):systemText("，按当前已发布标准重算。")}</p>}

@@ -36,10 +36,10 @@ for template, _ in WORKBOOK_TEMPLATES.values():
 from backend.rules import default_package, upgrade_to_v3_1130
 assert dated_v3_template("2026-12", package=upgrade_to_v3_1130(default_package("V3")))
 assert dated_v3_template("2026-12")
-assert ui["ui_revision"] == 28
+assert ui["ui_revision"] == 53
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0015"
+assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0018"
 assert Path("scripts/restore_accounts.py").is_file()
 assert Path("scripts/initialize_classification_catalogs.py").is_file()
 ' "$version"

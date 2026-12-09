@@ -1,0 +1,31 @@
+/* The native top layer keeps nested dialogs above fullscreen views and other panels. */
+.ui-dialog-layer {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  color: inherit;
+  overscroll-behavior: contain;
+}
+.ui-dialog-layer:not([open]) { display: none; }
+.ui-dialog-layer::backdrop { background: transparent; }
+/* The underlying dialog already softened the page; keep the parent panel recognizable. */
+body > .ui-dialog-layer[open] ~ .ui-dialog-layer[open] {
+  background: rgb(0 0 0 / .18);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+  animation:none;
+}
+:root { scrollbar-gutter: stable; }
+:root:has(.ui-dialog-layer[open]) { overflow: hidden; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-dialog-layer[open]:not([data-replacing]) { animation: dialog-scrim-in 120ms ease-out; }
+  .ui-dialog-layer[open] > .modal { animation: dialog-panel-in 150ms var(--ea-ease); }
+  .ui-dialog-layer[open]:not([data-replacing]) > .drawer { animation: drawer-panel-in 170ms var(--ea-ease); }
+  @keyframes dialog-scrim-in { from { opacity: 0; } }
+  @keyframes dialog-panel-in { from { transform: translateY(5px) scale(.99); } }
+  @keyframes drawer-panel-in { from { transform: translateX(14px); } }
+}

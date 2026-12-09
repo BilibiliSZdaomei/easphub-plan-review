@@ -105,8 +105,8 @@ export function PlanHistoryControls({undo,redo,disabled,onAction}:HistoryProps) 
   const undoing=direction==='undo', label=undoing?systemText("撤销"):systemText("重做"), result=undoing?undo:redo
   const keys=undoing?'Ctrl / ⌘ + Z':systemText("Ctrl + Y 或 Ctrl / ⌘ + Shift + Z")
   const tip=result?`${label}${tr('', ' ')}${systemText(result.label)}${result.count?' · '+result.count+tr(' 行',' rows'):''}${tr('（',' (')}${keys}${tr('）',')')}`:tr('暂无可'+label+'的操作', 'Nothing to '+label.toLowerCase())
-  return <button key={direction} data-usage-target={direction} type="button" className="secondary compact" disabled={disabled||!result}
-   title={tip} aria-description={tip} aria-keyshortcuts={undoing?'Control+Z Meta+Z':'Control+Y Control+Shift+Z Meta+Shift+Z'}
-   onClick={()=>onAction(direction)}>{undoing?<Undo2 size={15}/>:<Redo2 size={15}/>}{label}</button>
+  return <button key={direction} data-usage-target={direction} type="button" className="icon-button plan-tool-icon" disabled={disabled||!result}
+   title={tip} aria-label={label} aria-description={tip} aria-keyshortcuts={undoing?'Control+Z Meta+Z':'Control+Y Control+Shift+Z Meta+Shift+Z'}
+   onClick={()=>onAction(direction)}>{undoing?<Undo2 size={17} aria-hidden="true"/>:<Redo2 size={17} aria-hidden="true"/>}</button>
  })}</>
 }

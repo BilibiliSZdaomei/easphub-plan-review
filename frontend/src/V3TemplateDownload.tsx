@@ -1,6 +1,6 @@
 import {getLanguage, systemText} from './i18n'
 import {useState} from 'react'
-import {Download} from 'lucide-react'
+import FileDownloadLink from './FileDownloadLink'
 import {BASE,localDay} from './api'
 
 export default function V3TemplateDownload({versionId,warehouse,chooseMonth=false}: {versionId?:string;warehouse?:string;chooseMonth?:boolean}){
@@ -13,8 +13,8 @@ export default function V3TemplateDownload({versionId,warehouse,chooseMonth=fals
   const valid=!chooseMonth||/^\d{4}-\d{2}$/.test(month)
   return <>
     {chooseMonth&&<label className="template-month">{systemText("模板月份")}<input type="month" required value={month} onChange={e=>setMonth(e.target.value)}/></label>}
-    <a className={versionId?'text-button':'secondary'} href={valid?BASE+'/template?'+params:undefined} aria-disabled={!valid}>
-      <Download size={versionId?14:15}/>{versionId?systemText("完整计划模板（V3）"):systemText("下载 V3 模板")}
-    </a>
+    <FileDownloadLink className={versionId?'text-button':'secondary'} filename="Plan-V3.xlsx" iconSize={versionId?14:15} href={valid?BASE+'/template?'+params:undefined}>
+      {versionId?systemText("完整计划模板（V3）"):systemText("下载 V3 模板")}
+    </FileDownloadLink>
   </>
 }

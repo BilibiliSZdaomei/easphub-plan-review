@@ -1,4 +1,5 @@
-from . import plan_undo
+from . import plan_undo, releases, snapshot_scope
+from .review_ledger import capture_handoff, status_groups
 from .workflow_outbox import enqueue as enqueue_workflow_mail
 from .review_recipients import claim_audience, eligible_reviewer, result_audience, submission_audience, submission_choices
 from copy import deepcopy
@@ -49,11 +50,18 @@ def check_submission_inputs(rows, package):
         if errors:
             raise HTTPException(422,f"第 {line} 行 {row['input']['material_code']} · {errors[0]['message']}")
 
-def active_rule(db,warehouse,required=True):
-    w=db.get(Warehouse,warehouse)
+def active_rule(db,warehouse,required=True,*,lock=False):
+    if warehouse==snapshot_scope.EUROPE:
+        rule=snapshot_scope.regional_rule(db,lock=lock)
+        if required and not rule:raise HTTPException(422,'尚未配置全欧通用标准')
+        return rule
+    w=db.get(Warehouse,warehouse,with_for_update={'read':True} if lock else None)
     demand(w is not None,'仓库不存在',404)
     for kind,code in rule_scopes(w):
-        rule=db.scalar(select(Rule).where(Rule.active.is_(True),Rule.state=='PUBLISHED',Rule.scope==kind,Rule.scope_code==code))
+        lookup=select(Rule).where(Rule.active.is_(True),Rule.state=='PUBLISHED',Rule.scope==kind,Rule.scope_code==code)
+        if lock:
+            lookup=lookup.with_for_update(read=True).execution_options(populate_existing=True)
+        rule=db.scalar(lookup)
         if rule: return rule
     if required:
         raise HTTPException(422,'该仓库尚未配置已发布审核标准')
@@ -112,6 +120,8 @@ def summary(items):
         if submission_issues(row['input'],r): c['unexplained']+=1
         if row.get('decision'): c['reviewed']+=1
         decision=(row.get('decision') or {}).get('status')
+        if decision in ('APPROVED','BATCH_APPROVED'): c['review_approved']+=1
+        if decision=='EXCEPTION_APPROVED': c['review_exception']+=1
         if decision=='RETURNED': c['return_marked']+=1
         if decision=='REJECTED': c['rejected']+=1
         if row.get('return_requested'): c['return_requested']+=1
@@ -135,32 +145,37 @@ def notify(db,batch,text,reviewers=False,recipient=None,*,kind='GENERAL'):
     return event
 
 def workflow_notice(db,batch,version,actor,kind,text,audience,**counts):
-    inbox_kind = {'RESUBMITTED':'SUBMITTED','APPROVED':'FINALIZED','REJECTED':'FINALIZED'}.get(kind,kind)
+    inbox_kind = {'RESUBMITTED':'SUBMITTED','RELEASE_RETURN':'RETURNED','APPROVED':'FINALIZED','REJECTED':'FINALIZED'}.get(kind,kind)
     event=notify(db,batch,text,kind=inbox_kind)
     event.payload={**event.payload,'audience':audience}
     enqueue_workflow_mail(db,event,kind,batch,version,actor,**counts)
 
-def new_batch(db,user,data,*,copied_from=None):
+def new_batch(db,user,data,*,copied_from=None,source_rows=None):
     role(user,'PLANNER'); warehouse=data.get('warehouse'); scope(user,warehouse)
     snapshot_id=data.get('snapshot_id')
     snapshot=None
     if snapshot_id is not None:
         snapshot=db.get(Snapshot,snapshot_id)
-        demand(snapshot is not None and snapshot.warehouse==warehouse,'请选择本仓有效数据快照')
+        demand(snapshot_scope.applicable(db,snapshot,warehouse),'请选择本仓有效数据快照')
     title=str(data.get('title') or '').strip(); period=str(data.get('period') or '').strip()
     demand(bool(title) and len(title)<=120 and bool(period) and len(period)<=30,'请填写计划名称和周期')
     period_info(period)
-    rule=active_rule(db,warehouse)
+    rule=active_rule(db,warehouse,lock=True)
     batch=Batch(id=uid(),number='PR-'+datetime.now().strftime('%Y%m%d')+'-'+uid()[:6].upper(),title=title,warehouse=warehouse,period=period,owner=user.id)
     db.add(batch);db.flush()
     items=[]
-    if snapshot is not None and data.get('use_snapshot_plan',False):
+    if source_rows is not None:
+        for source in source_rows:
+            inp=deepcopy(source['input'])
+            items.append({'id':uid(),'input':inp,'result':plan_result(inp,rule,snapshot_id),'decision':None})
+    elif snapshot is not None and data.get('use_snapshot_plan',False):
         items=[{'id':uid(),'input':deepcopy(i),'result':calculate(i,rule.package),'decision':None} for i in snapshot.items]
     ver=Version(id=uid(),batch_id=batch.id,seq=1,snapshot_id=snapshot_id,rule_id=rule.id,items=items)
     db.add(ver);db.flush();batch.current_id=ver.id
-    audit(db,user,'复制为新计划' if copied_from else '新建计划',warehouse,batch.id,ver.id,title=title,**(copied_from or {}))
+    audit(db,user,'复制为新计划' if copied_from else '新建计划',warehouse,batch.id,ver.id,
+          material_after=items,title=title,**(copied_from or {}))
     warning_count=summary(items)['attention']
-    if warning_count:notify(db,batch,f'{title} 有 {warning_count} 行审核提醒',kind='REMINDER')
+    if warning_count and source_rows is None:notify(db,batch,f'{title} 有 {warning_count} 行审核提醒',kind='REMINDER')
     return batch
 
 
@@ -307,7 +322,8 @@ def patch_items(db,user,version_id,data):
     if not applied:
         return {'revision':ver.revision,'summary':summary(ver.items)}
     ver.items=rows; batch.updated_at=now()
-    audit(db,user,'修改计划',batch.warehouse,batch.id,ver.id,changes=applied)
+    audit(db,user,'修改计划',batch.warehouse,batch.id,ver.id,changes=applied,
+          material_before=undo_before.rows,material_after=rows)
     db.flush()
     plan_undo.record(db,user,ver,undo_before,"修改计划明细")
     return {'revision':ver.revision,'summary':summary(rows)}
@@ -320,6 +336,7 @@ def add_items(db,user,version_id,data):
     plans=data.get('items')
     demand(isinstance(plans,list) and plans and all(isinstance(i,dict) for i in plans),'请选择要添加的物料')
     demand(len(rows)+len(plans)<=10000,'单批最多10000行')
+    releases.ensure_new_materials(db,batch,(i.get('material_code','') for i in plans))
     rule=db.get(Rule,ver.rule_id)
     snapshot=db.get(Snapshot,ver.snapshot_id) if ver.snapshot_id else None
     for plan in plans:
@@ -330,7 +347,9 @@ def add_items(db,user,version_id,data):
             inp['reference_origin']='planner'
         require_current_sales(inp, rule.package)
         rows.append({'id':uid(),'input':inp,'result':plan_result(inp,rule,ver.snapshot_id),'decision':None});codes.add(code)
-    ver.items=rows;batch.updated_at=now();audit(db,user,'添加计划行',batch.warehouse,batch.id,ver.id,count=len(rows));db.flush()
+    ver.items=rows;batch.updated_at=now()
+    audit(db,user,'添加计划行',batch.warehouse,batch.id,ver.id,count=len(plans),material_after=rows[len(undo_before.rows):])
+    db.flush()
     plan_undo.record(db,user,ver,undo_before,"添加物料")
     return {'revision':ver.revision,'summary':summary(rows)}
 
@@ -340,17 +359,20 @@ def delete_items(db,user,version_id,data):
     ids=set(data.get('ids',[])); demand(ids,'请选择计划行')
     demand(ids<={row['id'] for row in ver.items},'所选记录不属于当前版本')
     ver.items=[r for r in ver.items if r['id'] not in ids];batch.updated_at=now()
-    audit(db,user,'删除计划行',batch.warehouse,batch.id,ver.id,ids=list(ids));db.flush()
+    audit(db,user,'删除计划行',batch.warehouse,batch.id,ver.id,ids=list(ids),
+          material_before=[r for r in undo_before.rows if r['id'] in ids]);db.flush()
     plan_undo.record(db,user,ver,undo_before,"删除物料")
     return {'revision':ver.revision}
 
 def submit(db,user,version_id,data):
     batch,ver=version_access(db,user,version_id);editable(user,batch,ver,data.get('revision'))
+    previous_rows=ver.items
     demand(bool(ver.items),'请先添加或导入计划')
     recipient,audience=submission_audience(db,batch,ver,data)
     rows=deepcopy(ver.items)
     rule=db.get(Rule,ver.rule_id)
-    demand(rule.state=='PUBLISHED','必须选择已发布审核标准')
+    demand(rule.state in ('PUBLISHED','DISABLED'),'必须选择已发布审核标准')
+    releases.ensure_new_materials(db,batch,(r['input']['material_code'] for r in rows))
     check_submission_inputs(rows, rule.package)
     for row in rows:
         row['result']=plan_result(row['input'],rule,ver.snapshot_id)
@@ -366,9 +388,12 @@ def submit(db,user,version_id,data):
     # Freeze the projected legacy draft even when calculation reproduces it exactly.
     flag_modified(ver,'items')
     audit(db,user,'提交复审',batch.warehouse,batch.id,ver.id,input_hash=fingerprint(rows),rule_id=ver.rule_id,
+          material_before=previous_rows,material_after=rows,include_unchanged=True,
           notification_recipient=recipient,notification_audience=audience,
+          notification_recipient_name=db.scalar(select(User.name).where(User.id==recipient)) if recipient!='all' else None,
           snapshot_id=ver.snapshot_id,warning_rows=report['affected_count'],issue_hash=report['issue_hash'],reason=record['reason'])
-    workflow_notice(db,batch,ver,user,'RESUBMITTED' if ver.seq>1 else 'SUBMITTED',batch.title+' 已提交，等待复审',audience)
+    workflow_notice(db,batch,ver,user,'RESUBMITTED' if ver.seq>1 else 'SUBMITTED',batch.title+' 已提交，等待复审',
+                    audience,attention_count=report['affected_count'])
     db.flush()
     return {'id':batch.id,'version_id':ver.id,'state':batch.state,'revision':ver.revision}
 
@@ -402,7 +427,7 @@ def claim(db,user,version_id,data):
     ver.state=batch.state='IN_REVIEW'
     batch.updated_at=now()
     workflow_notice(db,batch,ver,user,'CLAIMED',f'{user.name} 已领取「{batch.title}」的复审',claim_audience(db,batch,ver,user))
-    audit(db,user,'领取复审',batch.warehouse,batch.id,ver.id,previous_reviewer_id=old,reviewer_id=user.id,reviewer_name=user.name)
+    audit(db,user,'领取复审',batch.warehouse,batch.id,ver.id,previous_reviewer_id=old,reviewer_id=user.id,reviewer_name=user.name,material_rows=ver.items)
     db.flush()
     return {'revision':ver.revision,'reviewer_id':user.id,'reviewer_name':user.name}
 
@@ -417,7 +442,7 @@ def transfer(db,user,version_id,data):
     ver.reviewer_name=target.name
     batch.updated_at=now()
     audit(db,user,'转交复审',batch.warehouse,batch.id,ver.id,from_reviewer_id=user.id,from_reviewer_name=user.name,
-          reviewer_id=target.id,reviewer_name=target.name)
+          reviewer_id=target.id,reviewer_name=target.name,material_rows=ver.items,**capture_handoff(ver.items))
     workflow_notice(db,batch,ver,user,'TRANSFERRED',f'{user.name} 将「{batch.title}」转交给你复审',{target.id:'reviewer'})
     db.flush()
     return {'revision':ver.revision,'reviewer_id':target.id,'reviewer_name':target.name}
@@ -439,6 +464,7 @@ def review(db,user,version_id,data):
     demand(not reason_code or (isinstance(reason_code,str) and reason_code in REASON_LABELS),'无效的复审原因类别')
     only_pending = len(ids)>1 or data.get('only_pending') is True
     rows=deepcopy(ver.items);processed=[];preserved=0;exceptions=0
+    reviewed_at=now()
     for row in rows:
         if row['id'] not in ids: continue
         if only_pending and row.get('decision'):
@@ -454,18 +480,21 @@ def review(db,user,version_id,data):
             preserved+=1
             continue
         exceptions+=outcome=='EXCEPTION_APPROVED'
-        row['decision']={**decision,'reviewed_at':now()}
+        row['decision']={**decision,'reviewed_at':reviewed_at}
         processed.append(row['id'])
     if processed:
         ver.items=rows;ver.state='IN_REVIEW';batch.state='IN_REVIEW';batch.updated_at=now()
         audit(db,user,'保存行复审',batch.warehouse,batch.id,ver.id,ids=processed,count=len(processed),
-              decision='APPROVED' if approve else 'REJECTED',exception_approved=exceptions,reason=reason)
+              material_before=undo_before.rows,material_after=rows,
+              decision='APPROVED' if approve else 'REJECTED',exception_approved=exceptions,reason=reason,
+              actor_name=user.name,line_statuses=status_groups(rows,processed))
         db.flush()
         plan_undo.record(db,user,ver,undo_before,"复审决定")
     return {'count':len(processed),'exception_count':exceptions,'preserved':preserved,'skipped':[],'revision':ver.revision,'summary':summary(rows)}
 
 def finalize(db,user,version_id,data):
     batch,ver=review_access(db,user,version_id,data.get('revision'))
+    previous_rows=ver.items
     demand(bool(ver.items),'空白计划不能终审')
     outcome=data.get('outcome','APPROVED')
     demand(outcome in ('APPROVED','REJECTED'),'请选择有效的整单终审结果')
@@ -476,10 +505,12 @@ def finalize(db,user,version_id,data):
         demand(not report['approval_blocked'],'存在不批准的物料，请退回计划，或选择整单不批准')
     at=now()
     record=warning_record(data,report,user,at)
+    completed_ids=[]
     if outcome=='APPROVED' and report['unreviewed']:
         rows=deepcopy(ver.items)
         for row in rows:
             if not row.get('decision'):
+                completed_ids.append(row['id'])
                 row['decision']={'status':approval_status(row['result']),'batch':True,'reviewer_id':user.id,'reviewer_name':user.name,
                                  'reviewed_at':at,'reason':record['reason'],'ack_flags':[],'air_confirmed':False}
         ver.items=rows
@@ -488,11 +519,13 @@ def finalize(db,user,version_id,data):
     ver.state=batch.state=outcome
     ver.finalized_at=at;batch.updated_at=at
     audit(db,user,'完成终审',batch.warehouse,batch.id,ver.id,outcome=outcome,rows=report['total'],
+          material_before=previous_rows,material_after=ver.items,include_unchanged=True,
           rejected=report['total']-approved,approved=approved,exception_approved=report['exception_approved'],
           reviewed_approved=report['reviewed_approved'],reviewed_exception=report['reviewed_exception'],
           reviewed_rejected=report['rejected'],unreviewed=report['unreviewed'],
           batch_approved=report['unreviewed'] if approved else 0,
-          warning_rows=report['affected_count'],issue_hash=report['issue_hash'],reason=record['reason'])
+          warning_rows=report['affected_count'],issue_hash=report['issue_hash'],reason=record['reason'],
+          actor_name=user.name,line_statuses=status_groups(ver.items,completed_ids))
     workflow_notice(db,batch,ver,user,outcome,batch.title+' '+message,result_audience(db,batch,ver,final=True),
                     approved_count=approved,rejected_count=report['total']-approved,reason=record['reason'])
     db.flush()
@@ -506,8 +539,27 @@ def return_batch(db,user,version_id,data):
     demand(isinstance(requested,list) and all(isinstance(i,str) for i in requested),'请选择本版本物料')
     requested=set(requested)
     demand(requested<={row['id'] for row in old.items},'所选物料不属于本版本')
-    old.state='RETURNED'
-    rows=deepcopy(old.items)
+    mode=data.get('mode','return')
+    demand(mode in ('return','release_approved'),'无效的退回方式')
+    split=mode=='release_approved'
+    decisions=Counter(releases.status(r) for r in old.items)
+    approved=sum(decisions[k] for k in releases.APPROVED)
+    rejected=sum(decisions[k] for k in releases.REJECTED)
+    complete=approved+rejected==len(old.items)
+    if complete and approved and rejected and not split:
+        raise HTTPException(409,'本版已全部复审，请刷新后确认“放行并退回”')
+    released_count=approved if split else 0
+    if split:
+        demand(complete,'请先审完本版所有行，再放行并退回')
+        demand(approved and rejected,'放行并退回需要同时存在已批准和不批准的行')
+        demand(not requested,'系统按逐行决定分配放行和退回物料')
+        releases.ensure_new_materials(db,batch,(r['input']['material_code'] for r in old.items))
+        old.state=releases.SPLIT
+        old.finalized_at=now()
+        rows=deepcopy([r for r in old.items if releases.status(r) in releases.REJECTED])
+    else:
+        old.state='RETURNED'
+        rows=deepcopy(old.items)
     flagged=[]
     for row in rows:
         previous=row.get('decision')
@@ -521,12 +573,23 @@ def return_batch(db,user,version_id,data):
             flagged.append(row)
     ver=Version(id=uid(),batch_id=batch.id,seq=old.seq+1,snapshot_id=old.snapshot_id,rule_id=old.rule_id,items=rows)
     db.add(ver);db.flush();batch.current_id=ver.id;batch.state='RETURNED';batch.updated_at=now()
+    returned_source=[r for r in old.items if releases.status(r) in releases.REJECTED] if split else old.items
     audit(db,user,'退回修改',batch.warehouse,batch.id,old.id,reason=reason,new_version=ver.id,
-          ids=[r['id'] for r in flagged],material_codes=[r['input']['material_code'] for r in flagged])
+          returned_to_name=db.scalar(select(User.name).where(User.id==batch.owner)),
+          material_before=returned_source,material_after=ver.items,include_unchanged=True,
+          released_count=released_count,ids=[r['id'] for r in flagged],material_codes=[r['input']['material_code'] for r in flagged])
     detail=f'，{len(flagged)} 行需修改' if flagged else ''
-    workflow_notice(db,batch,ver,user,'RETURNED',f'{batch.title} 已整单退回{detail}',
-                    result_audience(db,batch,old,final=False),flagged_count=len(flagged),reason=reason)
-    return {'state':'RETURNED','version_id':ver.id}
+    if split:
+        released_ids=[r['id'] for r in old.items if releases.status(r) in releases.APPROVED]
+        audit(db,user,'放行备料',batch.warehouse,batch.id,old.id,actor_name=user.name,count=released_count,line_statuses=status_groups(old.items,released_ids),
+              material_rows=[r for r in old.items if releases.status(r) in releases.APPROVED])
+        workflow_notice(db,batch,ver,user,'RELEASE_RETURN',f'{batch.title} 已放行 {released_count} 行备料，{len(flagged)} 行退回修改',
+                        result_audience(db,batch,old,final=True),reviewed_version=old,
+                        approved_count=released_count,flagged_count=len(flagged),reason=reason)
+    else:
+        workflow_notice(db,batch,ver,user,'RETURNED',f'{batch.title} 已整单退回{detail}',
+                        result_audience(db,batch,old,final=False),reviewed_version=old,flagged_count=len(flagged),reason=reason)
+    return {'state':'RETURNED','version_id':ver.id,'released_count':released_count,'returned_count':len(flagged)}
 
 def basis_candidate(db,user,version_id,data,lock=False):
     """Prepare exactly the rows a basis change will save, without changing state."""
@@ -534,7 +597,7 @@ def basis_candidate(db,user,version_id,data,lock=False):
     rule=db.get(Rule,data.get('rule_id',ver.rule_id))
     snapshot_id=data.get('snapshot_id',ver.snapshot_id)
     snapshot=db.get(Snapshot,snapshot_id) if snapshot_id else None
-    demand(rule is not None and rule.state=='PUBLISHED','请选择已发布规则')
+    demand(rule is not None and (rule.state=='PUBLISHED' or (rule.state=='DISABLED' and rule.id==ver.rule_id)),'请选择已发布规则')
     allowed_rule=active_rule(db,batch.warehouse)
     demand(rule.id in (ver.rule_id,allowed_rule.id),'该规则没有绑定当前仓库')
     if snapshot_id is None or snapshot_id==ver.snapshot_id:
@@ -548,7 +611,7 @@ def basis_candidate(db,user,version_id,data,lock=False):
             row['decision']=None
             row.pop('submission_override',None)
         return batch,ver,rule,snapshot,rows
-    demand(snapshot is not None and snapshot.warehouse==batch.warehouse,'请选择本仓快照')
+    demand(snapshot_scope.applicable(db,snapshot,batch.warehouse),'请选择本仓快照')
     sources={i['material_code']:i for i in snapshot.items};rows=deepcopy(ver.items)
     for row in rows:
         old=row['input'];demand(old['material_code'] in sources,'新快照缺少物料：'+old['material_code'])
@@ -577,7 +640,8 @@ def switch_basis(db,user,version_id,data):
     undo_before=plan_undo.capture(ver)
     if ver.rule_id==rule.id and ver.snapshot_id==(snapshot.id if snapshot else None) and ver.items==rows:
         return {'revision':ver.revision}
-    audit(db,user,'切换计算依据',batch.warehouse,batch.id,ver.id,old_rule=ver.rule_id,new_rule=rule.id,old_snapshot=ver.snapshot_id,new_snapshot=snapshot.id if snapshot else None)
+    audit(db,user,'切换计算依据',batch.warehouse,batch.id,ver.id,old_rule=ver.rule_id,new_rule=rule.id,old_snapshot=ver.snapshot_id,new_snapshot=snapshot.id if snapshot else None,
+          material_before=undo_before.rows,material_after=rows,include_unchanged=True)
     ver.items=rows;ver.rule_id=rule.id;ver.snapshot_id=snapshot.id if snapshot else None;batch.updated_at=now()
     db.flush()
     plan_undo.record(db,user,ver,undo_before,"更换计算依据")

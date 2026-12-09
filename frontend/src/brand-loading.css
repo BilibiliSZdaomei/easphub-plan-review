@@ -12,8 +12,37 @@
   font: 400 14px/1.5 var(--ea-font);
 }
 
-.brand-loading img {
+.brand-loading__logo > svg {
   width: min(216px, 64vw);
   height: auto;
   display: block;
+}
+
+.brand-busy__content {
+  display:grid; grid-template-columns:auto 1fr; align-items:center; gap:4px 6px;
+  color:var(--ea-secondary); font-size:13px;
+}
+.brand-busy__mark {
+  width:26px; height:26px;
+  background:center / contain no-repeat url('./brand/facet-blue-light.svg');
+}
+:root[data-ea-mode="dark"] .brand-busy__mark {
+  background-image:url('./easphub-symbol.svg');
+}
+.brand-wait-track {
+  display:block; width:76px; height:3px; border-radius:3px; overflow:hidden;
+  background:var(--ea-selection);
+}
+.brand-busy__content .brand-wait-track { grid-column:1 / -1; width:100%; }
+.shell-read-progress { position:fixed; inset:0 0 auto; z-index:140; width:100%; height:2px; pointer-events:none; }
+.brand-wait-track::before {
+  content:''; display:block; height:100%; width:40%; border-radius:inherit;
+  background:var(--ea-action); transform:translateX(75%);
+}
+@media (prefers-reduced-motion:no-preference) {
+  .brand-wait-track::before { animation:easp-wait 1.4s ease-in-out infinite alternate; }
+  @keyframes easp-wait { from { transform:translateX(0); } to { transform:translateX(150%); } }
+}
+@media (prefers-reduced-motion:reduce) {
+  .spin,.busy svg { animation:none; }
 }

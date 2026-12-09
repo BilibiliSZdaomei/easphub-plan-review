@@ -52,7 +52,7 @@ const enumLabels: Record<string,string> = { AUTO:'自动计算', MANUAL:'人工�
 }
 const translated = new Set(['quantity_status','data_status','review_mode','status','stage','override','manual_flags','ack_flags'])
 
-function describe(value: unknown, field: string): string {
+export function describe(value: unknown, field: string): string {
   if (value === null || value === undefined || value === '') return '—'
   if (typeof value === 'boolean') return value ? systemText("是") : systemText("否")
   if (Array.isArray(value)) return value.length ? value.map(v => describe(v,field)).join('、') : systemText("无")

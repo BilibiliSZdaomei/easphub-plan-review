@@ -1,0 +1,91 @@
+"""Packing authorization from immutable review rounds."""
+from io import BytesIO
+from itertools import chain
+
+from fastapi import HTTPException
+from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from openpyxl.utils import get_column_letter
+from sqlalchemy import select
+
+from .db import Version
+from .governance import effective_input, valid_amount
+
+SPLIT = 'RELEASED_WITH_RETURNS'
+APPROVED = frozenset(('APPROVED', 'EXCEPTION_APPROVED', 'BATCH_APPROVED'))
+REJECTED = frozenset(('REJECTED','RETURNED'))
+
+
+def status(row):
+    return (row.get('decision') or {}).get('status')
+
+
+def released_versions(db, batch, version_id=None):
+    query=select(Version).where(Version.batch_id==batch.id,
+        (Version.state==SPLIT) | ((Version.state=='APPROVED') & (Version.id==batch.current_id)))
+    if version_id:
+        version=db.scalar(query.where(Version.id==version_id))
+        if version is None:raise HTTPException(404,'本计划没有该版的放行记录')
+        return [version]
+    return db.scalars(query.order_by(Version.seq))
+
+
+def release_rows(db, batch, version_id=None):
+    for version in released_versions(db,batch,version_id):
+        if version.state == 'APPROVED' and not all(status(r) in APPROVED for r in version.items):
+            continue
+        for row in version.items:
+            if status(row) in APPROVED:
+                yield version, row
+
+
+def ensure_new_materials(db, batch, codes):
+    supplied = {str(code).strip().casefold() for code in codes}
+    for version, row in release_rows(db, batch):
+        code = row['input']['material_code']
+        if code.casefold() in supplied:
+            raise HTTPException(409, f'{code} 已在第 {version.seq} 版放行，请从本次修改中移除')
+
+
+def _packing_quantity(value):
+    if value is None or not str(value).strip():
+        return 0
+    # An exception approval can retain a non-quantity from the original plan.
+    # Keep it visible as text instead of silently authorizing a made-up number.
+    amount = valid_amount(value)
+    return amount if amount is not None and '%' not in str(value) else str(value)
+
+
+def packing_workbook(db, batch, lang, version_id=None):
+    headers = ('计划编号','放行版本','物料号','物料名称','核准海运量','核准空运量','复审决定','逐行复审员','逐行审核时间（UTC）','放行时间（UTC）') if lang!='en' else (
+        'Plan number','Release version','Material number','Description','Approved sea qty','Approved air qty','Decision','Reviewer','Line reviewed (UTC)','Released (UTC)')
+    rows=release_rows(db,batch,version_id)
+    first=next(rows,None)
+    book=Workbook(write_only=True)
+    ws=book.create_sheet('备料清单' if lang!='en' else 'Released lines')
+    ws.freeze_panes='D2'
+    for n,width in enumerate((27,14,23,44,17,17,22,23,31,31),1):
+        ws.column_dimensions[get_column_letter(n)].width=width
+    ws.append(headers)
+    count=0
+    for version,row in chain([first] if first else [], rows):
+        item=effective_input(row)
+        d=row['decision']
+        exception=d['status']=='EXCEPTION_APPROVED'
+        decision=('例外批准' if exception else '批准') if lang!='en' else ('Exception approved' if exception else 'Approved')
+        values=[batch.number,version.seq,item['material_code'],item.get('material_name'),_packing_quantity(item.get('sea_plan_qty')),
+                _packing_quantity(item.get('air_plan_qty')),decision,d.get('reviewer_name'),d.get('reviewed_at'),version.finalized_at]
+        cells=[]
+        for value in values:
+            if isinstance(value,str):
+                cell=WriteOnlyCell(ws,value=ILLEGAL_CHARACTERS_RE.sub('',value)); cell.data_type='s'
+                cells.append(cell)
+            else:cells.append(value)
+        ws.append(cells)
+        count+=1
+    ws.auto_filter.ref=f'A1:J{count+1}'
+    output=BytesIO()
+    book.save(output)
+    return output.getvalue(), first[0].seq if version_id and first else None
+
