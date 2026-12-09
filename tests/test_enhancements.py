@@ -208,6 +208,13 @@ def test_warnings_allow_submission_and_finalization_without_individual_confirmat
         assert item['decision']['reviewer_id'] and item['decision']['air_confirmed'] is False
     bad=next(x for x in final['items'] if x['result']['data_status']=='ERROR')
     assert not bad['decision'].get('data_error_accepted') and bad['input']['sea_plan_qty']=='?'
+    packing=p.get(P+'/batches/'+b['id']+'/released.xlsx')
+    assert packing.status_code==200
+    with BytesIO(packing.content) as stream:
+        book=load_workbook(stream,read_only=True)
+        quantities={line[2]:(line[4],line[5]) for line in list(book.active.values)[1:]}
+        assert quantities=={'DEMO-0001':('?',1),'DEMO-0002':(9999,0)}
+        book.close()
     copied=post(p,'/batches/'+b['id']+'/copy',{}).json()
     assert all(not x.get('submission_override') and not x['decision'] for x in p.get(P+'/versions/'+copied['current_id']).json()['items'])
     events=p.get(P+'/batches/'+b['id']).json()['events']

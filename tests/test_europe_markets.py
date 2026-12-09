@@ -156,11 +156,13 @@ def test_existing_installation_extends_without_demo_records(test_database_path):
     first=extend_markets('manager',password,warehouse_config())
     second=extend_markets('manager',password,warehouse_config())
     assert len(first['added'])==9 and second['added']==[]
-    assert second['europe_rule_state']=='DRAFT'
+    assert second['europe_rule_state']=='PUBLISHED'
     with SessionLocal.begin() as db:
         assert db.query(Warehouse).count()==10 and db.get(Warehouse,'UK_MAIN') is None
         assert db.get(Warehouse,'UK-CUSTOM').name=='现有英国仓'
         assert db.query(User).count()==1 and db.query(Snapshot).count()==0 and db.query(Batch).count()==0
-        assert db.query(Rule).count()==2 and db.query(Rule).filter_by(active=True).one().scope_code=='UK'
+        assert db.query(Rule).count()==2
+        from backend.services import active_rule
+        assert all(active_rule(db, code).scope_code==EUROPE for code in second['warehouses'])
         with pytest.raises(ValueError,match='其他市场'):
             register_markets(db,[{'code':'UK-CUSTOM','name':'冲突','market':'FR'}])

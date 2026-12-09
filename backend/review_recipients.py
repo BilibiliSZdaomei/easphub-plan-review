@@ -31,7 +31,7 @@ def previous_returner(db, batch, version):
     if version.seq <= 1:
         return None
     previous = db.execute(select(Version.id, Version.reviewer_id).where(
-        Version.batch_id == batch.id, Version.seq == version.seq - 1, Version.state == 'RETURNED')).first()
+        Version.batch_id == batch.id, Version.seq == version.seq - 1, Version.state.in_(('RETURNED','RELEASED_WITH_RETURNS')))).first()
     if not previous:
         return None
     reviewer_id = previous.reviewer_id or db.scalar(select(Audit.user_id).where(

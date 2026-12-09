@@ -1,0 +1,45 @@
+.rejection-reason-editor {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rejection-reason-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rejection-reason-editor .rejection-reason-heading label {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ea-secondary);
+}
+.rejection-reason-heading .text-button { padding: 0; font-size: 12px; }
+.rejection-reason-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rejection-reason-options > button {
+  border: 1px solid var(--ea-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  background: var(--ea-base);
+  color: var(--ea-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: start;
+}
+@media (hover: hover) {
+  .rejection-reason-options > button:enabled:hover { background: var(--ea-hover); color: var(--ea-ink); }
+}
+.rejection-reason-options > button[aria-pressed="true"] {
+  border-color: var(--ea-action);
+  background: var(--ea-selection);
+  color: var(--ea-action);
+}
+.rejection-reason-editor textarea {
+  width: 100%;
+  min-height: 56px;
+  resize: vertical;
+}

@@ -1,5 +1,5 @@
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import os
 import uuid
@@ -8,14 +8,14 @@ import logging
 REQUEST_ID=ContextVar('request_id',default='background')
 from sqlalchemy import create_engine, event, Column, String, Integer, Boolean, Date, Text, JSON, Float, ForeignKey, UniqueConstraint,Index
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
-from sqlalchemy import LargeBinary
+from sqlalchemy import LargeBinary, select
 from sqlalchemy.dialects import mysql
 # MySQL needs explicit VARCHAR sizes. Other dialects keep their existing type.
 # Case/accent-sensitive comparisons preserve the local SQLite identity semantics.
 STRING = String().with_variant(mysql.VARCHAR(255, charset='utf8mb4', collation='utf8mb4_0900_bin'), 'mysql')
 REAL = Float().with_variant(mysql.DOUBLE(), 'mysql')
 from .settings import data_directory, database_url
-SCHEMA_REVISION = '0015'
+SCHEMA_REVISION = '0018'
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=data_directory()
@@ -112,7 +112,7 @@ class CatalogDraft(Base):
 class Mapping(Base):
     __tablename__='mappings'
     id=Column(STRING,primary_key=True,default=uid); name=Column(STRING,nullable=False)
-    warehouse=Column(STRING,ForeignKey('warehouses.code'),nullable=False)
+    warehouse=Column(STRING,ForeignKey('warehouses.code'),nullable=True)
     config=Column(JSON,nullable=False); creator=Column(STRING); created_at=Column(STRING,default=now)
 
 ACTIVE_RULE_INDEX=Index('uq_rules_active_scope',Rule.scope,Rule.scope_code,unique=True,sqlite_where=Rule.active.is_(True),postgresql_where=Rule.active.is_(True)).ddl_if(dialect=('sqlite','postgresql'))
@@ -146,7 +146,7 @@ class WorkflowMail(Base):
 
 class Snapshot(Base):
     __tablename__='snapshots'
-    id=Column(STRING,primary_key=True,default=uid); warehouse=Column(STRING,ForeignKey('warehouses.code'),nullable=False,index=True)
+    id=Column(STRING,primary_key=True,default=uid); warehouse=Column(STRING,ForeignKey('warehouses.code'),nullable=True,index=True)
     name=Column(STRING,nullable=False); as_of=Column(STRING,nullable=False); created_at=Column(STRING,default=now)
     net_mode=Column(STRING,nullable=False); basis=Column(Text,nullable=False); items=Column(JSON,nullable=False)
     source_id=Column(STRING); mapping_id=Column(STRING); creator=Column(STRING,nullable=False)
@@ -196,6 +196,23 @@ class Audit(Base):
     action=Column(STRING,nullable=False); warehouse=Column(STRING,index=True); batch_id=Column(STRING,index=True)
     version_id=Column(STRING); detail=Column(JSON,nullable=False); created_at=Column(STRING,default=now)
 
+
+class MaterialEvent(Base):
+    """One affected line of a committed business audit event."""
+    __tablename__ = 'material_events'
+    audit_id = Column(STRING, ForeignKey('audit.id'), primary_key=True)
+    row_id = Column(STRING, primary_key=True)
+    batch_id = Column(STRING, nullable=False)
+    version_id = Column(STRING, nullable=False)
+    material_key = Column(String(64), nullable=False)
+    code = Column(Text, nullable=False)
+    name = Column(Text, nullable=False)
+    operation = Column(String(12), nullable=False)
+    before = Column(JSON, nullable=False)
+    after = Column(JSON, nullable=False)
+    snapshot = Column(LargeBinary().with_variant(mysql.LONGBLOB(), 'mysql'))
+    __table_args__ = (Index('ix_material_event_lookup', 'batch_id', 'material_key'),)
+
 class Notification(Base):
     __tablename__='notifications'
     id=Column(STRING,primary_key=True,default=uid); user_id=Column(STRING,ForeignKey('users.id'),nullable=False,index=True)
@@ -218,10 +235,56 @@ class Idempotency(Base):
     key=Column(STRING,primary_key=True); digest=Column(STRING,nullable=False); response=Column(JSON,nullable=False)
     created_at=Column(STRING,default=now)
 
-def audit(db,user,action,warehouse=None,batch=None,version=None,**detail):
+def _plan_audit_time(db, batch_id):
+    # UUIDs cannot order two actions recorded on the same clock tick. Serialize the
+    # timestamp with the plan so another worker observes the same handoff boundary.
+    conn = db.connection()
+    latest = select(Audit.created_at).where(Audit.batch_id==batch_id).order_by(Audit.created_at.desc()).limit(1)
+    if conn.dialect.name == 'sqlite':
+        if not conn.connection.driver_connection.in_transaction:
+            conn.exec_driver_sql('BEGIN IMMEDIATE')
+    else:
+        conn.execute(select(Batch.id).where(Batch.id==batch_id).with_for_update()).first()
+        latest = latest.with_for_update()
+    last = conn.scalar(latest) or ''
+    for entry in db.new:
+        if isinstance(entry, Audit) and entry.batch_id==batch_id and entry.created_at:
+            last = max(last, entry.created_at)
+    stamp = datetime.now(timezone.utc)
+    if last:
+        previous = datetime.fromisoformat(last)
+        if previous.tzinfo is None:
+            previous = previous.replace(tzinfo=timezone.utc)
+        stamp = max(stamp, previous + timedelta(microseconds=1))
+    return stamp.isoformat(timespec='microseconds')
+
+
+def audit(db,user,action,warehouse=None,batch=None,version=None,*,material_rows=None,
+          material_before=None,material_after=None,include_unchanged=False,**detail):
     detail['request_id']=REQUEST_ID.get()
-    db.add(Audit(user_id=user.id,action=action,warehouse=warehouse,batch_id=batch,version_id=version,detail=detail))
+    capture = material_rows is not None or material_before is not None or material_after is not None
+    if batch or capture:
+        from .audit_identity import actor_name, role_at_write
+        detail['actor_name'] = actor_name(action, detail, user.name)
+        role = role_at_write(action, detail, user.roles)
+        if role:
+            detail['actor_role'] = role
+    if capture:
+        detail['material_trace'] = 1
+    entry=Audit(id=uid(),user_id=user.id,action=action,warehouse=warehouse,batch_id=batch,version_id=version,
+                detail=detail,created_at=_plan_audit_time(db,batch) if batch else now())
+    db.add(entry)
+    if capture:
+        from .material_capture import record_lines
+        record_lines(db,entry,material_rows,material_before,material_after,include_unchanged)
     logging.getLogger('uvicorn.error').info('audit request=%s batch=%s version=%s action=%s',REQUEST_ID.get(),batch or '-',version or '-',action)
+
+def begin_report_snapshot(db, *, queue_export=False):
+    # The SQLite driver in legacy mode does not start a transaction for SELECT.
+    # Pin the rows and history to the same snapshot while a reviewer can still edit.
+    connection = db.connection()
+    if connection.dialect.name == 'sqlite' and not connection.connection.driver_connection.in_transaction:
+        connection.exec_driver_sql('BEGIN IMMEDIATE' if queue_export else 'BEGIN')
 
 def init_db():
     if os.environ.get('PLAN_REVIEW_DEMO','0')=='1':
@@ -235,12 +298,10 @@ def init_db():
                 raise RuntimeError('数据库版本与应用不一致，请先完成迁移')
         # Offline SQL migrations defer the per-installation rule conversion until startup.
         with engine.begin() as conn:
-            from sqlalchemy import update
-            pending=conn.execute(update(Audit.__table__).where(Audit.id=='v3-1130-startup',
-                                 Audit.action=='待启用 1130').values(action='已启用 1130'))
-            if pending.rowcount:
-                from .standard_1130 import publish_v3_1130
-                publish_v3_1130(conn)
+            from .standard_1130 import complete_pending_1130
+            from .europe_default import apply_pending_reset
+            complete_pending_1130(conn)
+            apply_pending_reset(conn)
 
 @contextmanager
 def transaction():

@@ -1,6 +1,6 @@
 import {ReactNode, useLayoutEffect, useMemo, useRef, useState} from 'react'
 
-type Props = {rows:any[]; columns:number; children:(row:any)=>ReactNode}
+type Props = {rows:any[]; columns:number; inert:boolean; children:(row:any)=>ReactNode}
 const ESTIMATE = 48
 const OVERSCAN = 12
 
@@ -16,7 +16,7 @@ function rowAt(offsets:number[], position:number){
 
 // The same row renderer and checkboxes serve every page size. Row heights may
 // vary with material labels, review reasons, column widths and compact mode.
-export default function WindowedRows({rows,columns,children}:Props){
+export default function WindowedRows({rows,columns,inert,children}:Props){
   const body=useRef<HTMLTableSectionElement>(null)
   const heights=useRef(new Map<string,number>())
   const [revision,measure]=useState(0)
@@ -63,7 +63,7 @@ export default function WindowedRows({rows,columns,children}:Props){
   function spacer(height:number){
     return height>0?<tr aria-hidden="true" className="row-spacer"><td colSpan={columns} style={{height,padding:0,border:0,lineHeight:0}}/></tr>:null
   }
-  return <tbody ref={body}>
+  return <tbody ref={body} inert={inert}>
     {virtual&&spacer(offsets[first])}
     {rows.slice(first,last).map(children)}
     {virtual&&spacer(offsets[rows.length]-offsets[last])}

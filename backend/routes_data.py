@@ -8,7 +8,7 @@ import csv
 from io import StringIO
 from fastapi import APIRouter, Request, Depends, UploadFile, File, Form, HTTPException
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import select
+from sqlalchemy import select, func, or_
 from sqlalchemy.orm import defer
 from .db import *
 from .auth import role, scope
@@ -21,7 +21,8 @@ from .workbook_language import english_workbook
 from .periods import period_info
 from .rules import fingerprint, number, is_v3_1130, default_package, upgrade_to_v3_1130
 from . import services as svc
-from .markets import MARKET_NAMES, market_key
+from .markets import EUROPE, MARKET_NAMES, market_key
+from . import snapshot_scope
 
 router=APIRouter()
 
@@ -31,37 +32,51 @@ def import_role(kind):
 @router.get('/fields')
 def fields(ctx=Depends(context,scope="function")):return FIELDS
 
+@router.get('/snapshot-scopes')
+def snapshot_scopes(ctx=Depends(context,scope="function")):
+    db,user=ctx
+    can_read,can_write=snapshot_scope.shared_access(db,user)
+    return {'europe':can_read,'can_publish_europe':can_write and has_role(user,'REVIEWER')}
+
 @router.get('/snapshots')
 def snapshots(warehouse:str='',ctx=Depends(context,scope="function")):
     db,user=ctx
-    query=select(Snapshot).where(Snapshot.warehouse.in_(user.warehouses)).options(defer(Snapshot.items)).order_by(Snapshot.created_at.desc())
-    if warehouse:scope(user,warehouse);query=query.where(Snapshot.warehouse==warehouse)
-    return [{'id':s.id,'name':s.name,'warehouse':s.warehouse,'as_of':s.as_of,'rows':len(s.items),'net_mode':s.net_mode,'basis':s.basis,'created_at':s.created_at,'source_id':s.source_id} for s in db.scalars(query)]
+    length=func.json_length if db.get_bind().dialect.name=='mysql' else func.json_array_length
+    query=select(Snapshot,length(Snapshot.items)).where(snapshot_scope.visible(Snapshot.warehouse,db,user)).options(defer(Snapshot.items))
+    if warehouse:
+        snapshot_scope.authorize(db,user,warehouse)
+        allowed=Snapshot.warehouse==snapshot_scope.stored(warehouse)
+        if warehouse in snapshot_scope.european_codes(db):allowed=or_(allowed,Snapshot.warehouse.is_(None))
+        query=query.where(allowed)
+    query=query.order_by(Snapshot.warehouse.is_(None),Snapshot.as_of.desc(),Snapshot.created_at.desc(),Snapshot.id.desc())
+    return [{'id':s.id,'name':s.name,'warehouse':s.warehouse or EUROPE,'as_of':s.as_of,'rows':count,'net_mode':s.net_mode,'basis':s.basis,'created_at':s.created_at,'source_id':s.source_id} for s,count in db.execute(query)]
 
 @router.get('/snapshots/{snapshot_id}/materials')
 def materials(snapshot_id:str,q:str='',ctx=Depends(context,scope="function")):
-    db,user=ctx;s=db.get(Snapshot,snapshot_id);svc.demand(s is not None,'快照不存在',404);scope(user,s.warehouse)
+    db,user=ctx;s=db.get(Snapshot,snapshot_id);svc.demand(s is not None,'快照不存在',404);snapshot_scope.authorize(db,user,s.warehouse or EUROPE)
     return [{'material_code':i['material_code'],'material_name':i.get('material_name',''),'net_supply_before_plan':i.get('net_supply_before_plan'),
              'open_order_net_qty':i.get('open_order_net_qty'),'current_sales':i.get('current_sales'), 'shortage_qty':i.get('shortage_qty')} for i in s.items if q.casefold() in (i['material_code']+' '+(i.get('material_name') or '')).casefold()][:100]
 
 @router.get('/mappings')
 def mappings(ctx=Depends(context,scope="function")):
     db,user=ctx;role(user,'REVIEWER')
-    return [{'id':m.id,'name':m.name,'warehouse':m.warehouse,'config':m.config} for m in db.scalars(select(Mapping).where(Mapping.warehouse.in_(user.warehouses)))]
+    return [{'id':m.id,'name':m.name,'warehouse':m.warehouse or EUROPE,'config':m.config} for m in db.scalars(select(Mapping).where(snapshot_scope.visible(Mapping.warehouse,db,user)))]
 @router.post('/mappings')
 def create_mapping(data:dict,request:Request,ctx=Depends(context,scope="function")):
-    db,user=ctx;role(user,'REVIEWER');scope(user,data.get('warehouse'))
+    db,user=ctx;role(user,'REVIEWER');snapshot_scope.authorize(db,user,data.get('warehouse'),write=True)
     def do():
         svc.demand(data.get('name'),'请填写映射名称');config=data.get('config',{})
         svc.demand(set(config)<=set(FIELDS),'映射包含未知字段')
-        m=Mapping(id=uid(),name=data['name'],warehouse=data['warehouse'],config=config,creator=user.id);db.add(m)
+        m=Mapping(id=uid(),name=data['name'],warehouse=snapshot_scope.stored(data['warehouse']),config=config,creator=user.id);db.add(m)
         audit(db,user,'保存字段映射',m.warehouse,mapping_id=m.id,name=m.name)
         return {'id':m.id}
     return once(db,user,request,data,do)
 
 @router.post('/imports')
 async def upload(request:Request,file:UploadFile=File(...),warehouse:str=Form(...),kind:str=Form('standard'),net_mode:str=Form('NET_PROVIDED'),mapping:str=Form('{}'),sheet_name:str=Form(''),version_id:str=Form(''),ctx=Depends(context,scope="function")):
-    db,user=ctx;scope(user,warehouse)
+    db,user=ctx
+    if kind=='plan':scope(user,warehouse)
+    else:snapshot_scope.authorize(db,user,warehouse,write=True)
     role(user,import_role(kind))
     svc.demand(kind in ('v3','v2','legacy','standard','plan','inventory','transit','onorder','targets'),'不支持的数据类型')
     try:map_values=json.loads(mapping)
@@ -88,7 +103,7 @@ async def upload(request:Request,file:UploadFile=File(...),warehouse:str=Form(..
     return {'id':job_id,'state':'QUEUED'}
 
 def job_access(db,user,job_id):
-    j=db.get(Job,job_id);svc.demand(j is not None,'任务不存在',404);scope(user,j.warehouse)
+    j=db.get(Job,job_id);svc.demand(j is not None,'任务不存在',404);snapshot_scope.authorize(db,user,j.warehouse)
     published=j.kind=='import' and j.payload.get('kind')!='plan' and j.committed_id and db.get(Snapshot,j.committed_id)
     may_read_published=bool(published and has_role(user,'REVIEWER'))
     svc.demand(j.user_id==user.id or has_role(user,'ADMIN') or may_read_published,'没有该文件任务权限',403)
@@ -145,7 +160,8 @@ def download(job_id:str,ctx=Depends(context,scope="function")):
     else:file_id=j.payload['file_id'];filename=j.payload['filename']
     file=FILES/file_id;svc.demand(file.is_file(),'文件缺失，请联系管理员',404)
     if j.kind=='export' and j.payload.get('version_id'):
-        audit(db,user,'下载文件',j.warehouse,j.payload['batch_id'],j.payload['version_id'],job_id=j.id,rows=j.result['rows'],filtered=j.payload.get('filtered',False))
+        audit(db,user,'下载文件',j.warehouse,j.payload['batch_id'],j.payload['version_id'],job_id=j.id,rows=j.result['rows'],
+              filtered=j.payload.get('filtered',False),material_rows=j.payload.get('items'))
     else:
         audit(db,user,'下载文件',j.warehouse,job_id=j.id)
     return FileResponse(file,filename=filename)
@@ -184,8 +200,12 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
             rule=db.get(Rule,ver.rule_id)
             if full and result['items'] and result['items'][0].get('source_schema')=='V3-1130':
                 svc.demand(is_v3_1130(rule.package),'这是 1130 模板。请先在草稿中更换计算依据为 1130，再导入。')
+            released_codes={row['input']['material_code'].casefold() for _,row in svc.releases.release_rows(db,batch)}
+            pending_input=[item for item in result['items'] if item['material_code'].casefold() not in released_codes]
+            skipped=len(result['items'])-len(pending_input)
+            svc.demand(pending_input or not skipped,'文件中的物料均已放行，当前修改稿已保留')
             previous={row['input']['material_code']:row for row in ver.items}
-            for plan in result['items']:
+            for plan in pending_input:
                 old=previous.get(plan['material_code'],{})
                 imported_formulas = dict(plan.get('source_formulas') or {})
                 if full:
@@ -227,9 +247,11 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
             if full: ver.snapshot_id=None
             ver.items=rows;batch.updated_at=now();j.committed_id=ver.id;db.flush()
             svc.plan_undo.record(db,user,ver,undo_before,'导入计划')
-            audit(db,user,'确认计划导入',j.warehouse,batch.id,ver.id,job_id=j.id,rows=len(rows))
-            return {'version_id':ver.id,'revision':ver.revision}
+            audit(db,user,'确认计划导入',j.warehouse,batch.id,ver.id,job_id=j.id,rows=len(rows),mode=mode,
+                  material_before=undo_before.rows,material_after=rows)
+            return {'version_id':ver.id,'revision':ver.revision,'skipped_released':skipped}
         role(user,import_role(kind))
+        snapshot_scope.authorize(db,user,j.warehouse,write=True)
         svc.demand(data.get('name') and data.get('as_of') and data.get('basis'),'请填写快照名称、数据日期和净额口径说明')
         from datetime import date
         try:date.fromisoformat(data['as_of'])
@@ -238,7 +260,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
         mode='OPEN_PROVIDED' if items and items[0].get('source_schema')=='V3-1130' else result['net_mode']
         svc.demand(not (mode=='COMPONENTS' and data.get('demand_already_deducted')),'分项模式不能再次抵扣已扣过的需求')
         if kind in ('inventory','transit','onorder','targets'):
-            base=db.get(Snapshot,data.get('base_snapshot_id'));svc.demand(base is not None and base.warehouse==j.warehouse,'请选择同仓基础快照')
+            base=db.get(Snapshot,data.get('base_snapshot_id'));svc.demand(base is not None and base.warehouse==snapshot_scope.stored(j.warehouse),'请选择同仓基础快照')
             updates={i['material_code']:i for i in items};items=deepcopy(base.items)
             known={i['material_code'] for i in items};missing=set(updates)-known
             svc.demand(not missing,'基础快照未包含物料：'+'、'.join(sorted(missing)[:8]))
@@ -261,7 +283,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
         svc.demand(not (mode=='COMPONENTS' and data.get('demand_already_deducted')),'分项模式不能再次抵扣已扣过的需求')
         if data.get('mapping_id'):
             mapping_record=db.get(Mapping,data['mapping_id'])
-            svc.demand(mapping_record is not None and mapping_record.warehouse==j.warehouse,'映射不属于该仓库')
+            svc.demand(mapping_record is not None and mapping_record.warehouse==snapshot_scope.stored(j.warehouse),'映射不属于该仓库')
             svc.demand(mapping_record.config==j.payload.get('mapping'),'已保存映射与本次实际使用的映射不一致')
         if kind in ('standard','v3','v2','legacy'):
             active = svc.active_rule(db,j.warehouse,required=False)
@@ -289,7 +311,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
                 try:n=number(inp.get('net_supply_before_plan'))
                 except ValueError:n=None
                 svc.demand(n is not None,'审核前净额无效：'+inp['material_code'])
-        snap=Snapshot(id=uid(),warehouse=j.warehouse,name=data['name'],as_of=data['as_of'],net_mode=mode,basis=data['basis'],items=items,source_id=j.id,mapping_id=data.get('mapping_id'),creator=user.id,digest=fingerprint(items))
+        snap=Snapshot(id=uid(),warehouse=snapshot_scope.stored(j.warehouse),name=data['name'],as_of=data['as_of'],net_mode=mode,basis=data['basis'],items=items,source_id=j.id,mapping_id=data.get('mapping_id'),creator=user.id,digest=fingerprint(items))
         db.add(snap);j.committed_id=snap.id
         audit(db,user,'发布数据快照',j.warehouse,snapshot_id=snap.id,rows=len(items),net_mode=mode,basis=data['basis']);db.flush()
         return {'snapshot_id':snap.id,'rows':len(items)}
@@ -312,7 +334,7 @@ def template(kind:str='plan',version_id:str='',period:str='',ctx=Depends(context
                 svc.demand(period,'旧计划缺少标准周期，请选择模板月份')
         else:
             if warehouse:
-                scope(user,warehouse)
+                snapshot_scope.authorize(db,user,warehouse)
             code=warehouse or next(iter(user.warehouses),'')
             rule=svc.active_rule(db,code,required=False) if code else None
             package=rule.package if rule else upgrade_to_v3_1130(default_package('V3'))
@@ -334,7 +356,9 @@ def template(kind:str='plan',version_id:str='',period:str='',ctx=Depends(context
 
 @router.post('/exports')
 def export(data:dict,request:Request,ctx=Depends(context,scope="function")):
-    db,user=ctx;batch,ver=svc.version_access(db,user,data.get('version_id'))
+    db,user=ctx
+    begin_report_snapshot(db,queue_export=True)
+    batch,ver=svc.version_access(db,user,data.get('version_id'))
     from .table_query import COLUMNS, query_items
     def do():
         filtered=data.get('scope')=='filtered'
@@ -366,7 +390,12 @@ def export(data:dict,request:Request,ctx=Depends(context,scope="function")):
             job.payload['metadata']['复审负责人']=ver.reviewer_name
         from .exporting import execution_basis
         job.payload['execution'] = execution_basis(ver.state,ver.items,batch.current_id==ver.id)
+        # Keep the report as of the request even when its worker runs after another review.
+        cutoff = db.execute(select(Audit.created_at,Audit.id).where(Audit.batch_id==batch.id)
+                            .order_by(Audit.created_at.desc(),Audit.id.desc()).limit(1)).first()
+        job.payload['activity_until'] = list(cutoff) if cutoff else ['', '']
+        job.payload['activity_lang'] = 'en' if data.get('lang')=='en' else 'zh-CN'
         if ver.state=='PARTIALLY_APPROVED':
             job.payload['filename']='历史结案（旧规则）_'+job.payload['filename']
-        db.add(job);audit(db,user,'创建导出',batch.warehouse,batch.id,ver.id,job_id=job.id,rows=len(rows),filtered=filtered);return {'id':job.id}
+        db.add(job);audit(db,user,'创建导出',batch.warehouse,batch.id,ver.id,job_id=job.id,rows=len(rows),filtered=filtered,material_rows=rows);return {'id':job.id}
     return once(db,user,request,data,do)

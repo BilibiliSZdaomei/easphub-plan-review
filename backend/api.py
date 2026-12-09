@@ -1,6 +1,5 @@
 import mimetypes
 from contextlib import asynccontextmanager
-from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from collections import defaultdict
@@ -20,12 +19,15 @@ from .db import *
 from .auth import login, public_user, authenticate, hash_token, role, scope, password_change
 from .personas import SOURCE as AVATAR_SOURCE, REVISION as AVATAR_REVISION, PresetChoice, CustomChoice
 from .api_common import context, once
+from .audit_identity import action_role, actor_display, actor_name
 from .roles import has_role
 from .demo import seed_demo
 from .jobs import start_workers, FILES
 from .governance import apply_governance
 from . import services as svc
-from .table_query import query_items, table_item, COLUMNS
+from . import review_ledger, releases
+from .table_query import query_items, table_item, column_choices, review_group_progress, COLUMNS
+from .review_columns import review_columns
 from .adapters import MAX_ROWS
 from .exceptions import approval_status, confirmation
 from .settings import BASE_PATH, API_PREFIX, DEPLOY_ENV
@@ -46,7 +48,7 @@ async def lifespan(app):
         workers[0].set()
         for t in workers[1]:t.join(timeout=2)
 
-app=FastAPI(title='计划审核',version='2.4.0',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
+app=FastAPI(title='计划审核',version='2.5.0',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
 PREFIX=API_PREFIX
 
 @app.middleware('http')
@@ -93,7 +95,7 @@ async def business_error(request,exc):
 @app.get(PREFIX+'/health')
 def health():
     ready=readiness()
-    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.4.0','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
+    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.5.0','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
 
 @app.get('/health/live')
 def health_live():return {'status':'ok','app':'plan-review'}
@@ -190,20 +192,43 @@ def get_batch(batch_id:str,include_events:bool=True,ctx=Depends(context,scope="f
     result=svc.batch_json(db,batch)
     versions=select(Version.id,Version.seq,Version.state,Version.created_at,Version.submitted_at,Version.finalized_at)
     result['versions']=[dict(row) for row in db.execute(versions.where(Version.batch_id==batch.id).order_by(Version.seq.desc())).mappings()]
+    has_split=any(v['state']==releases.SPLIT for v in result['versions'])
+    result['released_count']=db.scalar(select(func.sum(Audit.detail['released_count'].as_integer())).where(
+        Audit.batch_id==batch.id,Audit.action=='退回修改')) or 0 if has_split else 0
+    counts=result['summary']
+    if batch.state=='APPROVED' and counts['total']==counts.get('review_approved',0)+counts.get('review_exception',0):
+        result['released_count']+=counts['total']
     events=select(Audit,User.name).outerjoin(User,User.id==Audit.user_id).where(Audit.batch_id==batch.id).order_by(Audit.created_at.desc(),Audit.id.desc())
     if not include_events:
         events=events.where(Audit.action=='退回修改').limit(1)
-    result['events']=[{'action':a.action,'detail':a.detail,'at':a.created_at,'actor':actor or '系统','version_id':a.version_id}
+    result['events']=[{'action':a.action,'detail':{k:v for k,v in a.detail.items() if k not in ('line_statuses','handoff_rows','handoff_notes')},'at':a.created_at,'actor':actor or '系统','version_id':a.version_id}
                       for a,actor in db.execute(events)] if include_events or batch.state=='RETURNED' else []
     return result
 
+@app.get(PREFIX+'/batches/{batch_id}/workflow')
+def batch_workflow(batch_id:str,ctx=Depends(context,scope="function")):
+    from .workflow_history import milestones
+    db,user=ctx
+    begin_report_snapshot(db)
+    batch=svc.batch_access(db,user,batch_id)
+    return {'items':milestones(db,batch)}
+
+@app.get(PREFIX+'/batches/{batch_id}/released.xlsx')
+def released_materials(batch_id:str,lang:str='zh',version_id:str='',ctx=Depends(context,scope="function")):
+    db,user=ctx
+    batch=svc.batch_access(db,user,batch_id)
+    workbook,seq=releases.packing_workbook(db,batch,lang,version_id)
+    suffix=f'V{seq}' if seq else 'All'
+    return Response(workbook,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition':f'attachment; filename="Released_{batch.number}_{suffix}.xlsx"','Cache-Control':'no-store'})
+
 @app.get(PREFIX+'/versions/{version_id}/activity')
-def version_activity(version_id:str,page:int=1,ctx=Depends(context,scope="function")):
+def version_activity(version_id:str,page:int=1,page_size:int=12,ctx=Depends(context,scope="function")):
     db,user=ctx
     batch,version=svc.version_access(db,user,version_id,lock=False)
     scope_filter=(Audit.batch_id==batch.id, Audit.version_id==version.id)
     total=db.scalar(select(func.count(Audit.id)).where(*scope_filter)) or 0
-    size=12
+    size=min(30,max(1,page_size))
     page=min(max(page,1),max(1,(total+size-1)//size))
     events=(select(Audit,User.name).outerjoin(User,User.id==Audit.user_id).where(*scope_filter)
             .order_by(Audit.created_at.desc(),Audit.id.desc()).offset((page-1)*size).limit(size))
@@ -212,32 +237,103 @@ def version_activity(version_id:str,page:int=1,ctx=Depends(context,scope="functi
         detail=event.detail or {}
         record={key:detail[key] for key in ('operation','reason','decision','rows','count','outcome','approved','rejected',
                 'reviewed_approved','reviewed_rejected','reviewed_exception','unreviewed','batch_approved','exception_approved',
-                'warning_rows','filtered','source_number','source_seq','material_codes','reviewer_name','from_reviewer_name') if key in detail}
+                'warning_rows','released_count','filtered','source_number','source_seq','material_codes','reviewer_name','from_reviewer_name','progress') if key in detail}
         if 'changes' in detail:record['count']=len(detail['changes'])
         if 'ids' in detail:record['selected_count']=len(detail['ids'])
         if detail.get('override'):record['reason']=detail['override'].get('reason')
-        items.append({'id':event.id,'action':event.action,'at':event.created_at,'actor':actor or '系统','detail':record})
+        name = actor_name(event.action, detail, actor)
+        role_code = action_role(event.action, detail)
+        items.append({'id':event.id,'action':event.action,'at':event.created_at,'actor':name,
+                      'actor_role':role_code,'actor_display':actor_display(name,role_code),'detail':record})
     return {'items':items,'total':total,'page':page,'page_size':size}
 
+@app.get(PREFIX+'/versions/{version_id}/review-ledger')
+def review_records(version_id:str,handoff:str='',q:str='',status:str='',page:int=1,ctx=Depends(context,scope="function")):
+    db,user=ctx
+    begin_report_snapshot(db)
+    batch,version=svc.version_access(db,user,version_id,lock=False)
+    return review_ledger.list_page(db,batch,version,handoff,q,status,page)
+
+@app.get(PREFIX+'/versions/{version_id}/material-trail')
+def material_activity(version_id:str,material_code:str='',handoff:str='',q:str='',page:int=1,event_id:str='',ctx=Depends(context,scope="function")):
+    from . import material_trail
+    db,user=ctx
+    begin_report_snapshot(db)
+    batch,version=svc.version_access(db,user,version_id,lock=False)
+    return material_trail.page(db,batch,version,material_code=material_code,handoff=handoff,page=page,q=q,event_id=event_id)
+
+@app.get(PREFIX+'/versions/{version_id}/material-trail.xlsx')
+def material_activity_workbook(version_id:str,material_code:str='',handoff:str='',lang:str='zh-CN',ctx=Depends(context,scope="function")):
+    from urllib.parse import quote
+    from . import material_trail
+    db,user=ctx
+    begin_report_snapshot(db)
+    batch,version=svc.version_access(db,user,version_id,lock=False)
+    content=material_trail.workbook(db,batch,version,material_code=material_code,handoff=handoff,lang=lang)
+    scope_label=('Handoff' if lang=='en' else '交接时点') if handoff else ('History' if lang=='en' else '操作记录')
+    code_suffix='-'+material_code[:64] if material_code else ''
+    name=f'{batch.number}-V{version.seq}-{scope_label}{code_suffix}.xlsx'
+    return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name,safe=''),'Cache-Control':'private, no-store'})
+
+@app.get(PREFIX+'/versions/{version_id}/review-head')
+def review_head(version_id:str,ctx=Depends(context,scope="function")):
+    db,user=ctx
+    # An already open review tab can detect a handoff without reloading thousands of rows.
+    row=db.execute(select(Version.revision,Batch.current_id).join(Batch,Batch.id==Version.batch_id)
+                   .where(Version.id==version_id,svc.visible_batch_filter(db,user))).first()
+    svc.demand(row is not None,'没有该计划的访问权限',403)
+    return {'revision':row.revision,'current_id':row.current_id}
+
+@app.get(PREFIX+'/versions/{version_id}/review-ledger.xlsx')
+def review_records_workbook(version_id:str,handoff:str='',lang:str='zh-CN',ctx=Depends(context,scope="function")):
+    from urllib.parse import quote
+    db,user=ctx
+    begin_report_snapshot(db)
+    batch,version=svc.version_access(db,user,version_id,lock=False)
+    content=review_ledger.workbook(db,batch,version,handoff,lang)
+    name=f'{batch.number}-V{version.seq}-'+('Handoff' if handoff else 'Review')+'-detail.xlsx'
+    return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name),'Cache-Control':'private, no-store'})
+
 @app.get(PREFIX+'/versions/{version_id}')
-def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:int=30,column_filters:str='{}',sort_key:str='',sort_direction:str='asc',include_batch_context:bool=False,table_view:bool=False,ctx=Depends(context,scope="function")):
+def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:int=30,column_filters:str='{}',sort_key:str='',sort_direction:str='asc',include_batch_context:bool=False,table_view:bool=False,include_column_options:bool=True,ctx=Depends(context,scope="function")):
     db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False)
-    facets={key:set() for key,_,kind in COLUMNS if kind=='enum'}
+    facets={key:set() for key,_,kind in COLUMNS if kind=='enum'} if include_column_options else {}
     rows=query_items(ver.items,q,filter,column_filters,sort_key,sort_direction,reviewing=has_role(user,'REVIEWER') and ver.state in ('SUBMITTED','IN_REVIEW'),version_state=ver.state,facets=facets)
+    groups={}
+    if ver.state in ('SUBMITTED','IN_REVIEW'):
+        candidates=ver.items
+        if q or column_filters not in ({},'{}',''):
+            candidates=rows if filter=='all' else query_items(ver.items,q,'all',column_filters,version_state=ver.state)
+        groups=review_group_progress(candidates)
     page_size=max(1,min(page_size,MAX_ROWS));page=max(page,1)
     rule=db.get(Rule,ver.rule_id);snap=db.get(Snapshot,ver.snapshot_id) if ver.snapshot_id else None;latest_rule=svc.active_rule(db,batch.warehouse)
     return {'id':ver.id,'seq':ver.seq,'revision':ver.revision,'state':ver.state,'batch_id':batch.id,'owner':batch.owner,
             **svc.assignment(db,batch,ver),
+            'last_handoff':next(iter(review_ledger.transfers(db,batch,ver,latest=True)),None) if ver.state!='DRAFT' or ver.reviewer_id else None,
             **svc.plan_undo.hints(db,user,batch,ver),
             **({'batch_current_id':batch.current_id,'batch_state':batch.state,'batch_updated_at':batch.updated_at} if include_batch_context else {}),
-            'items':[table_item(r,ver.state,table_view,rule.package) for r in rows[(page-1)*page_size:page*page_size]],'total':len(rows),'summary':svc.summary(ver.items),
-            'columns':[{'key':k,'label':label,'type':t} for k,label,t in COLUMNS],'column_options':{key:sorted(values) for key,values in facets.items()},
+            'items':[table_item(r,ver.state,table_view,rule.package) for r in rows[(page-1)*page_size:page*page_size]],'total':len(rows),'summary':svc.summary(ver.items),'review_groups':groups,
+            'columns':review_columns(db,batch,ver,rule,snap,FILES,COLUMNS),'column_options':{key:sorted(values) for key,values in facets.items()},
             'page':page,'page_size':page_size,'snapshot':{'id':snap.id,'name':snap.name,'as_of':snap.as_of,'basis':snap.basis,'net_mode':snap.net_mode} if snap else None,
             'rule':{'id':rule.id,'name':rule.name,'published_at':rule.published_at,'params':rule.package['params'],'model':rule.package.get('model','0804'),'v3_revision':rule.package.get('v3_revision'),'has_material_basis':bool(rule.package.get('master_data') or rule.package.get('target_policy'))},
             'latest_rule_id':latest_rule.id,'latest_rule_name':latest_rule.name}
 
 def filter_items(items,q='',filter='all'):
     return query_items(items,q,filter)
+
+@app.post(PREFIX+'/versions/{version_id}/table')
+def plan_table(version_id:str,column_filters:dict,q:str='',filter:str='all',page:int=1,page_size:int=30,sort_key:str='',sort_direction:str='asc',ctx=Depends(context,scope="function")):
+    # Checklist selections can contain thousands of material numbers. Keep them out of URLs.
+    return get_version(version_id,q,filter,page,page_size,column_filters,sort_key,sort_direction,
+                       include_batch_context=True,table_view=True,include_column_options=False,ctx=ctx)
+
+@app.post(PREFIX+'/versions/{version_id}/column-options/{column}')
+def plan_column_options(version_id:str,column:str,column_filters:dict,q:str='',filter:str='all',ctx=Depends(context,scope="function")):
+    db,user=ctx
+    _,version=svc.version_access(db,user,version_id,lock=False)
+    return {'options':column_choices(version.items,column,q,filter,column_filters,version.state)}
 
 @app.get(PREFIX+'/versions/{version_id}/material-basis')
 def material_basis(version_id:str,code:str,ctx=Depends(context,scope="function")):
@@ -259,6 +355,10 @@ def get_version_item(version_id:str,row_id:str,ctx=Depends(context,scope="functi
 def select_rows(version_id:str,q:str='',filter:str='all',column_filters:str='{}',sort_key:str='',sort_direction:str='asc',ctx=Depends(context,scope="function")):
     db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False)
     return {'ids':[r['id'] for r in query_items(ver.items,q,filter,column_filters,sort_key,sort_direction,reviewing=has_role(user,'REVIEWER') and ver.state in ('SUBMITTED','IN_REVIEW'),version_state=ver.state)]}
+
+@app.post(PREFIX+'/versions/{version_id}/selection')
+def plan_table_selection(version_id:str,column_filters:dict,q:str='',filter:str='all',sort_key:str='',sort_direction:str='asc',ctx=Depends(context,scope="function")):
+    return select_rows(version_id,q,filter,column_filters,sort_key,sort_direction,ctx)
 
 @app.post(PREFIX+'/versions/{version_id}/issue-preview')
 def preview_draft_issues(version_id:str,data:dict,ctx=Depends(context,scope="function")):
@@ -352,15 +452,10 @@ def copy_batch(batch_id:str,data:dict,request:Request,ctx=Depends(context,scope=
         svc.demand(v.batch_id==old.id,'请选择本计划的来源版本')
         if 'revision' in data:svc.demand(data['revision']==v.revision,'来源计划已更新，请重新打开后复制',409)
         new=svc.new_batch(db,user,{'warehouse':old.warehouse,'snapshot_id':v.snapshot_id,'title':data.get('title',old.title[:115]+' · 副本'),'period':data.get('period',old.period)},
-                          copied_from={'source_number':old.number,'source_seq':v.seq,'source_version_id':v.id})
+                          copied_from={'source_number':old.number,'source_seq':v.seq,'source_version_id':v.id},source_rows=v.items)
         nv=db.get(Version,new.current_id)
         if 'rule_id' in data:svc.demand(nv.rule_id==data['rule_id'],'生效标准已更新，请刷新计划后重试',409)
-        rule=db.get(Rule,nv.rule_id)
-        rows=[]
-        for old_row in v.items:
-            inp=deepcopy(old_row['input'])
-            rows.append({'id':uid(),'input':inp,'result':svc.plan_result(inp,rule,nv.snapshot_id),'decision':None})
-        nv.items=rows;db.flush();return svc.batch_json(db,new)
+        return svc.batch_json(db,new)
     return once(db,user,request,data,do_copy)
 
 @app.post(PREFIX+'/batches/{batch_id}/void')
@@ -371,7 +466,7 @@ def void_batch(batch_id:str,data:dict,request:Request,ctx=Depends(context,scope=
         reason=str(data.get('reason') or '').strip()
         svc.demand(len(reason)<=2000,'作废备注最多2000字')
         svc.plan_undo.forget(db,ver.id)
-        batch.state='VOID';ver.state='VOID';batch.updated_at=now();audit(db,user,'作废计划',batch.warehouse,batch.id,ver.id,reason=reason)
+        batch.state='VOID';ver.state='VOID';batch.updated_at=now();audit(db,user,'作废计划',batch.warehouse,batch.id,ver.id,reason=reason,material_rows=ver.items)
         return {'state':'VOID'}
     return once(db,user,request,data,do_void)
 

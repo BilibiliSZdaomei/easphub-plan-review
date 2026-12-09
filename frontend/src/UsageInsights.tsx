@@ -1,6 +1,7 @@
-import {useEffect,useId,useState,type CSSProperties,type ReactNode} from 'react'
-import {Activity,CalendarDays,ChartNoAxesColumn,Eye,MousePointer2,RefreshCw,Search,Users} from 'lucide-react'
-import {api} from './api'
+import {useId,useState,type CSSProperties,type ReactNode} from 'react'
+import {Activity,CalendarDays,ChartNoAxesColumn,Eye,MousePointer2,Search,Users} from 'lucide-react'
+import RefreshButton from './RefreshButton'
+import {useRefreshQuery} from './useRefreshQuery'
 import {getLanguage,tr,useLanguage} from './i18n'
 import {roleNames} from './roles'
 import {Busy,Notice} from './ui'
@@ -175,44 +176,24 @@ function HeatmapPanel({map,page,device,onPage,onDevice,failed}:{map:Heatmap|null
   </Panel>
 }
 
-type Stored={report:Report;path:string;period:Period}
 function ReportView({scope}:{scope:Scope}){
   useLanguage()
   const [period,setPeriod]=useState<Period>(7)
   const [page,setPage]=useState('all'),[device,setDevice]=useState('all')
-  const [refresh,setRefresh]=useState(0),[pending,setPending]=useState(false)
-  const [stored,setStored]=useState<Stored|null>(null),[error,setError]=useState('')
   const admin=scope==='admin'
   const path='/usage/insights?'+new URLSearchParams({scope:admin?'team':'me',days:String(period),page,device})
-  useEffect(()=>{
-    const refreshVisible=()=>{if(document.visibilityState==='visible')setRefresh(value=>value+1)}
-    const interval=window.setInterval(refreshVisible,60000)
-    document.addEventListener('visibilitychange',refreshVisible)
-    return ()=>{window.clearInterval(interval);document.removeEventListener('visibilitychange',refreshVisible)}
-  },[])
-  useEffect(()=>{
-    const controller=new AbortController()
-    setPending(true);setError('')
-    api<Report>(path,undefined,'GET',undefined,controller.signal).then(report=>{
-      if(!controller.signal.aborted)setStored({report,path,period})
-    }).catch((cause:unknown)=>{
-      if(controller.signal.aborted)return
-      if(cause instanceof Error&&'status' in cause&&(cause.status===401||cause.status===403))setStored(null)
-      setError(cause instanceof Error?cause.message:tr('统计读取失败','Could not load usage'))
-    }).finally(()=>{if(!controller.signal.aborted)setPending(false)})
-    return ()=>controller.abort()
-  },[path,period,refresh])
-  const data=stored?.period===period?stored.report:null
-  const showMap=stored?.path===path?stored.report.heatmap:null
+  const {pending,refresh,error,lastData,data:current}=useRefreshQuery<Report>(path,0,60000)
+  const data=lastData?.days===period?lastData:null
+  const showMap=current?.heatmap??null
   const range=period===1?tr('今天','Today'):tr('近 '+period+' 天','Last '+period+' days')
   return <div className="usage-insights" data-scope={scope}>
     <div className="page-heading usage-heading"><div><h1>{admin?tr('使用分析','Usage insights'):tr('我的使用情况','My usage')}</h1>
       <p>{admin?tr('授权范围内的成员','Members within your access'):tr('仅本人','Your activity only')} · {data?.trend.length?shortDate(data.trend[0].date)+(data.trend.length>1?' – '+shortDate(data.trend[data.trend.length-1].date):''):range} · UTC</p></div>
       <div className="usage-options"><div className="usage-switch" role="group" aria-label={tr('统计周期','Reporting period')}>
         {([1,7,30] as const).map(n=><button type="button" key={n} aria-pressed={n===period} onClick={()=>setPeriod(n)}>{n===1?tr('今天','Today'):tr('近 '+n+' 天',n+' days')}</button>)}
-      </div><button type="button" className="secondary compact" aria-label={tr('刷新统计','Refresh insights')} title={tr('刷新统计','Refresh insights')} onClick={()=>setRefresh(n=>n+1)} disabled={pending}><RefreshCw size={15}/></button></div>
+      </div><RefreshButton key={path} label={tr('刷新统计','Refresh insights')} pending={pending} size={15} onRefresh={refresh}/></div>
     </div>
-    {error&&<div className="usage-error"><Notice message={error} tone="error"/><button type="button" className="text-button" onClick={()=>setRefresh(n=>n+1)}>{tr('重试','Retry')}</button></div>}
+    {error&&<div className="usage-error"><Notice message={error} tone="error"/><button type="button" className="text-button" disabled={pending} onClick={()=>void refresh()}>{tr('重试','Retry')}</button></div>}
     {!data?(!error&&<Busy/>):<>
       <div className="usage-stats">
         {admin?<><Stat label={metricNames.active_users()} value={data.summary.active_users} icon={<Users size={17}/>}/>

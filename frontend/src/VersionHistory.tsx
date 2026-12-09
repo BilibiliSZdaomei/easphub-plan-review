@@ -1,17 +1,23 @@
 import {tr, systemText} from './i18n'
-import {useEffect,useRef,useState} from 'react'
-import {ChevronLeft,ChevronRight,RefreshCw,X} from 'lucide-react'
-import {api,labels,planStateLabel} from './api'
-import {Badge,Busy,Notice} from './ui'
+import {useLayoutEffect,useRef,useState} from 'react'
+import {ChevronLeft,ChevronRight} from 'lucide-react'
+import {labels,planStateLabel} from './api'
+import RefreshButton from './RefreshButton'
+import {useRefreshQuery} from './useRefreshQuery'
+import {Busy,Notice,Modal} from './ui'
+import type {ReviewProgress} from './ReviewLedger'
 import VersionChanges from './VersionChanges'
+import VersionSwimlane,{type WorkflowEvent} from './VersionSwimlane'
+import {recordedActor,type RecordedActorLabel} from './roles'
 
 type Version={id:string;seq:number;state:string}
-type EventDetail={operation?:string;outcome?:string;reviewed_approved?:number;reviewed_rejected?:number;unreviewed?:number;reason?:string;decision?:string;rows?:number;count?:number;approved?:number;rejected?:number;exception_approved?:number;batch_approved?:number;warning_rows?:number;selected_count?:number;filtered?:boolean;source_number?:string;source_seq?:number;material_codes?:string[]}
-type Activity={id:string;action:string;actor:string;at:string;detail:EventDetail}
+type EventDetail={released_count?:number;from_reviewer_name?:string;reviewer_name?:string;progress?:ReviewProgress;operation?:string;outcome?:string;reviewed_approved?:number;reviewed_rejected?:number;unreviewed?:number;reason?:string;decision?:string;rows?:number;count?:number;approved?:number;rejected?:number;exception_approved?:number;batch_approved?:number;warning_rows?:number;selected_count?:number;filtered?:boolean;source_number?:string;source_seq?:number;material_codes?:string[]}
+type Activity={id:string;action:string;actor:string;actor_display?:RecordedActorLabel;at:string;detail:EventDetail}
 type ActivityPage={items:Activity[];total:number;page:number;page_size:number}
 const timestamp=()=>new Intl.DateTimeFormat(tr('zh-CN','en-GB'),{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 
 function activityTitle(event:Activity){
+ if(event.action==='放行备料')return tr('放行备料','Released for ordering')
  if(event.detail.operation){
   if(event.action==='撤销明细操作')return systemText("撤销 · ")+systemText(event.detail.operation)
   if(event.action==='重做明细操作')return systemText("重做 · ")+systemText(event.detail.operation)
@@ -20,6 +26,11 @@ function activityTitle(event:Activity){
 }
 
 function eventSummary(detail:EventDetail,event:string,version:string){
+ if(event==='退回修改'&&detail.released_count)return tr(`放行 ${detail.released_count} 行，退回 ${detail.selected_count??0} 行`,`Released ${detail.released_count} lines and returned ${detail.selected_count??0}`)
+ if(event==='转交复审'){
+  const p=detail.progress
+  return [detail.from_reviewer_name,detail.reviewer_name].filter(Boolean).join(' → ')+(p?tr(` · 已审 ${p.reviewed}/${p.total}，待审 ${p.pending}`,` · ${p.reviewed}/${p.total} reviewed, ${p.pending} pending`):'')
+ }
  if(event==='撤销明细操作'||event==='重做明细操作')return detail.count?systemText("涉及 ")+detail.count+systemText(" 行"):''
  if(detail.outcome==='REJECTED')return [systemText("整单不批准"),detail.rejected+systemText(" 行均不执行"),detail.unreviewed ? detail.unreviewed+systemText(" 行未审") : ''].filter(Boolean).join(' · ')
  if(detail.outcome==='APPROVED')return [systemText("整单通过"),detail.approved+systemText(" 行"),detail.exception_approved ? systemText("含例外批准 ")+detail.exception_approved+systemText(" 行") : ''].filter(Boolean).join(' · ')
@@ -37,42 +48,70 @@ function eventSummary(detail:EventDetail,event:string,version:string){
  return ''
 }
 
-export default function VersionHistory({versions,selected,current,revision,busy,onSelect,onClose}:{
- versions:Version[];selected:Version;current:string;revision:number;busy:boolean
+type HistoryMode='flow'|'activity'|'compare'
+
+export default function VersionHistory({batchId,versions,selected,current,revision,busy,onSelect,onClose}:{
+ batchId:string;versions:Version[];selected:Version;current:string;revision:number;busy:boolean
  onSelect:(id:string)=>void;onClose:()=>void
 }){
- const [page,setPage]=useState(1),[attempt,setAttempt]=useState(0)
- const [activity,setActivity]=useState<ActivityPage|null>(null),[error,setError]=useState('')
- const [diff,setDiff]=useState<any>(null),[diffError,setDiffError]=useState(''),[comparing,setComparing]=useState(false)
- const comparison=useRef(0)
- useEffect(()=>{
-  let active=true
-  setActivity(null);setError('')
-  api<ActivityPage>('/versions/'+selected.id+'/activity?page='+page)
-   .then(result=>{if(active)setActivity(result)}).catch(e=>{if(active)setError(e.message)})
-  return()=>{active=false}
- },[selected.id,revision,page,attempt])
- useEffect(()=>()=>{comparison.current++},[])
- async function compare(other:Version){
-  const seq=++comparison.current
-  const [older,newer]=selected.seq<other.seq?[selected,other]:[other,selected]
-  setComparing(true);setDiff(null);setDiffError('')
-  try{const result=await api('/versions/'+newer.id+'/diff?against='+older.id);if(seq===comparison.current)setDiff(result)}
-  catch(e:any){if(seq===comparison.current)setDiffError(e.message)}
-  finally{if(seq===comparison.current)setComparing(false)}
+ const [mode,setMode]=useState<HistoryMode>('flow')
+ const [inspected,setInspected]=useState(selected.id),[flowVersion,setFlowVersion]=useState('')
+ const [page,setPage]=useState(1),[against,setAgainst]=useState('')
+ const scroll=useRef<HTMLDivElement>(null)
+ const version=versions.find(v=>v.id===inspected)||selected
+ const alternatives=versions.filter(v=>v.id!==version.id)
+ const other=alternatives.find(v=>v.id===against)??alternatives.find(v=>v.seq<version.seq)??alternatives[0]
+ let path='/batches/'+batchId+'/workflow'
+ if(mode==='activity')path='/versions/'+version.id+'/activity?page_size=6&page='+page
+ if(mode==='compare'&&other){
+   const [older,newer]=other.seq<version.seq?[other,version]:[version,other]
+   path='/versions/'+newer.id+'/diff?against='+older.id
  }
- const pages=activity?Math.ceil(activity.total/activity.page_size):0
- return <section className="panel history-panel"><div className="panel-heading"><h2>{systemText("版本记录")}</h2><button className="icon-button" aria-label={systemText("关闭版本记录")} onClick={onClose}><X size={18}/></button></div>
-  <div className="history-grid"><div className="version-list">{versions.map(v=><div className={v.id===selected.id?'selected':''} key={v.id}>
-   <button type="button" aria-current={v.id===selected.id?'true':undefined} disabled={busy} onClick={()=>onSelect(v.id)}><strong>{tr(`第 ${v.seq} 版`, `Version ${v.seq}`)}</strong><Badge value={v.state} label={planStateLabel(v.state)}/>{v.id===current&&<small>{systemText("最新版")}</small>}</button>
-   {v.id!==selected.id&&<button className="text-button" disabled={busy||comparing} onClick={()=>compare(v)}>{tr(`与第 ${selected.seq} 版对比`, `Compare with version ${selected.seq}`)}</button>}
-  </div>)}</div>
-  <div className="version-activity"><div className="panel-heading"><h3>{tr(`第 ${selected.seq} 版动态`, `Version ${selected.seq} activity`)}</h3><button aria-label={systemText("刷新版本动态")} className="icon-button" onClick={()=>setAttempt(attempt+1)}><RefreshCw size={15}/></button></div>
-   {error?<Notice message={error} tone="error"/>:!activity?<Busy/>:activity.total===0?<p className="muted">{systemText("本版暂无操作记录")}</p>:<div className="event-list">{activity.items.map(e=><div key={e.id}><i/><span><strong>{activityTitle(e)}</strong>{eventSummary(e.detail,e.action,selected.state)&&<p>{eventSummary(e.detail,e.action,selected.state)}</p>}{e.detail.reason&&<p>{e.detail.reason}</p>}
-    {!!e.detail.material_codes?.length&&<details><summary>{systemText("指定物料 ·")} {e.detail.material_codes.length} {systemText("行")}</summary><p>{e.detail.material_codes.join('、')}</p></details>}
-    <small>{e.actor} · {timestamp().format(new Date(e.at))}</small></span></div>)}</div>}
-   {activity&&pages>1&&<div className="table-footer"><span>{systemText("共")} {activity.total} {systemText("条")}</span><span className="spacer"/><button className="icon-button" aria-label={systemText("上一页版本动态")} disabled={activity.page<=1} onClick={()=>setPage(activity.page-1)}><ChevronLeft size={15}/></button><span>{activity.page} / {pages}</span><button className="icon-button" aria-label={systemText("下一页版本动态")} disabled={activity.page>=pages} onClick={()=>setPage(activity.page+1)}><ChevronRight size={15}/></button></div>}
-  </div></div>
-  {comparing&&<Busy text={systemText("正在比较版本…")}/>}{diffError&&<Notice message={diffError} tone="error"/>}{diff&&<VersionChanges diff={diff}/>}
- </section>
+ const {data,error,pending,refresh}=useRefreshQuery<any>(path,revision)
+ useLayoutEffect(()=>{
+   if(scroll.current){scroll.current.scrollTop=0;scroll.current.scrollLeft=0}
+ },[path,flowVersion])
+ const activity:ActivityPage|undefined=mode==='activity'?data:undefined
+ const events:WorkflowEvent[]=mode==='flow'?(data?.items??[]):[]
+ const visibleEvents=flowVersion?events.filter(e=>e.version_id===flowVersion):events
+ const pages=activity?Math.max(1,Math.ceil(activity.total/activity.page_size)):1
+ const openVersion=mode==='flow'?flowVersion:version.id
+ const versionTitle=(v:Version)=>tr(`第 ${v.seq} 版`,`Version ${v.seq}`)+' · '+planStateLabel(v.state)+(v.id===current?' · '+systemText('最新版'):'')
+ const modes:{key:HistoryMode;label:string}[]=[{key:'flow',label:tr('流转图','Workflow')},{key:'activity',label:tr('操作明细','Activity log')}]
+ if(versions.length>1)modes.push({key:'compare',label:tr('版本对比','Compare versions')})
+ function browse(id:string){
+   if(mode==='flow')setFlowVersion(id)
+   if(id){setInspected(id);setPage(1)}
+ }
+ return <Modal title={systemText('版本记录')} wide onClose={onClose}><div className="record-workspace history-workspace">
+  <div className="history-toolbar">
+   <div className="history-modes" role="group" aria-label={tr('记录视图','History view')}>
+    {modes.map(m=><button type="button" key={m.key} aria-pressed={mode===m.key} onClick={()=>setMode(m.key)}>{m.label}</button>)}
+   </div>
+   <div className="record-toolbar history-scope">
+    <select aria-label={tr('浏览版本','Browse version')} value={mode==='flow'?flowVersion:inspected} onChange={e=>browse(e.target.value)}>
+     {mode==='flow'&&<option value="">{tr('全部版本','All versions')}</option>}
+     {versions.map(v=><option value={v.id} key={v.id}>{versionTitle(v)}</option>)}
+    </select>
+    {mode==='compare'&&other&&<select aria-label={tr('对比版本','Compare version')} value={other.id} onChange={e=>setAgainst(e.target.value)}>
+     {alternatives.map(v=><option key={v.id} value={v.id}>{tr(`与第 ${v.seq} 版对比`,`Compare with version ${v.seq}`)}</option>)}
+    </select>}
+    <RefreshButton key={path} className="icon-button" size={15} label={tr('刷新记录','Refresh history')} pending={pending} onRefresh={refresh}/>
+   </div>
+  </div>
+  <div className="record-scroll" aria-busy={pending} ref={scroll}>
+   {error&&<Notice message={error} tone="error"/>}
+   {!data?(!error&&<Busy/>):mode==='flow'?<VersionSwimlane events={visibleEvents}/>:mode==='compare'?<VersionChanges diff={data}/>:activity?.items.length?activity.items.map(e=>{
+    const summary=eventSummary(e.detail,e.action,version.state)
+    return <article className="compact-event" key={e.id}><strong>{activityTitle(e)}</strong><small>{recordedActor(e.actor,e.actor_display)}</small><time dateTime={e.at}>{timestamp().format(new Date(e.at))}</time>
+     {summary&&<p>{summary}</p>}{(e.detail.reason||!!e.detail.material_codes?.length)&&<details><summary>{tr('备注和涉及物料','Notes and materials')}</summary>
+      {e.detail.reason&&<p>{e.detail.reason}</p>}{!!e.detail.material_codes?.length&&<p>{e.detail.material_codes.join('、')}</p>}</details>}</article>
+   }):<p className="muted">{systemText('本版暂无操作记录')}</p>}
+  </div>
+  {(activity||(openVersion&&openVersion!==selected.id))&&<div className="record-pager">
+   <span>{activity?tr(`共 ${activity.total} 条`,`${activity.total} events`):''}</span>
+   {openVersion&&openVersion!==selected.id&&<button className="text-button" disabled={busy} onClick={()=>onSelect(openVersion)}>{tr('查看此版计划','Open this version')}</button>}
+   {activity&&<><button className="icon-button" disabled={page<=1} aria-label={systemText('上一页版本动态')} onClick={()=>setPage(page-1)}><ChevronLeft size={15}/></button><span>{activity.page} / {pages}</span><button className="icon-button" disabled={activity.page>=pages} aria-label={systemText('下一页版本动态')} onClick={()=>setPage(activity.page+1)}><ChevronRight size={15}/></button></>}
+  </div>}
+ </div></Modal>
 }

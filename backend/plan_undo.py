@@ -119,8 +119,14 @@ def move_entry(db, user, version_id, data, source, target, action):
     affected = apply_entry(version, entry)
     label = entry.label
     revision_key = 'undo_revision' if source is PlanUndo else 'redo_revision'
+    review_detail = {}
+    if label == '复审决定':
+        from .review_ledger import status_groups
+        review_detail = {'actor_name':user.name,'line_statuses':status_groups(version.items,affected)}
     audit(db, user, action+'明细操作', batch.warehouse, batch.id, version.id, operation=label,
-          count=entry.row_count, **{revision_key: entry.revision})
+          count=entry.row_count, material_before=before.rows, material_after=version.items,
+          include_unchanged=before.basis != {'rule_id':version.rule_id,'snapshot_id':version.snapshot_id},
+          **{revision_key: entry.revision}, **review_detail)
     batch.updated_at = now()
     db.delete(entry)
     db.flush()

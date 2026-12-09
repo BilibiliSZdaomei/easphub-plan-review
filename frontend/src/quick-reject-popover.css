@@ -1,0 +1,45 @@
+.quick-reject-popover {
+  position: fixed;
+  z-index: 65;
+  left: 0;
+  top: 0;
+  width: 320px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--ea-border);
+  border-radius: 12px;
+  background: var(--ea-base);
+  color: var(--ea-ink);
+  box-shadow: var(--ea-shadow-pop);
+}
+.quick-reject-popover > header, .quick-reject-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.quick-reject-popover > header { justify-content: space-between; }
+.quick-reject-popover > header strong { font-size: 14px; }
+.quick-reject-popover > header span {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  text-align: end;
+  color: var(--ea-secondary);
+}
+.quick-reject-footer { justify-content: flex-end; }
+.quick-reject-footer .primary {
+  background: var(--ea-danger);
+  color: var(--ea-base);
+}
+@media (hover: hover) {
+  .quick-reject-footer .primary:enabled:hover { background: color-mix(in srgb, var(--ea-danger) 87%, var(--ea-ink)); }
+}
+.quick-reject-popover .quick-reject-footer button.primary:enabled:active {
+  background: color-mix(in srgb, var(--ea-danger) 80%, var(--ea-ink));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .quick-reject-popover { animation: quick-reject-in 110ms ease-out; }
+  @keyframes quick-reject-in { from { opacity: 0; } }
+}

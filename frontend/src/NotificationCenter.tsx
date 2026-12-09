@@ -1,10 +1,11 @@
 import MailDeliveryStatus from './MailDeliveryStatus'
 import {systemText,tr,warehouseName,getLanguage} from './i18n'
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {ArrowRight,Bell,Check,CheckCheck,ChevronLeft,ChevronRight,RefreshCw} from 'lucide-react'
+import {ArrowRight,Bell,Check,CheckCheck,ChevronLeft,ChevronRight} from 'lucide-react'
+import RefreshButton,{type RefreshResult} from './RefreshButton'
 import {api,date,planStateLabel} from './api'
 import WarehouseLabel,{WarehouseSelect} from './WarehouseLabel'
-import {Empty,Notice} from './ui'
+import {Busy,Empty,Notice} from './ui'
 import './notification-center.css'
 
 type Kind = 'SUBMITTED'|'TRANSFERRED'|'RETURNED'|'CLAIMED'|'FINALIZED'|'REMINDER'|'GENERAL'
@@ -25,6 +26,8 @@ function detail(n:InboxItem){
   if(n.kind==='SUBMITTED' && text==='已提交，等待复审')return 'Submitted and awaiting review.'
   if(n.kind==='CLAIMED' && text.endsWith(' 已领取「'+n.title+'」的复审'))return text.slice(0,-(' 已领取「'+n.title+'」的复审').length)+' claimed this plan for review.'
   if(n.kind==='TRANSFERRED' && text.endsWith(' 将「'+n.title+'」转交给你复审'))return text.slice(0,-(' 将「'+n.title+'」转交给你复审').length)+' transferred this review to you.'
+  const release=/^已放行 (\d+) 行备料，(\d+) 行退回修改$/.exec(text)
+  if(release)return `${release[1]} lines released for ordering, ${release[2]} returned for revision.`
   const returned=/^已整单退回(?:，(\d+) 行需修改)?$/.exec(text)
   if(returned)return returned[1]?'Plan returned. Lines to revise: '+returned[1]+'.':'Plan returned for changes.'
   const approved=/^已通过终审，核准 (\d+) 行$/.exec(text)
@@ -48,23 +51,28 @@ export function NotificationPreview({data,onOpen,onAll}:{data:InboxPage|null;onO
 
 export default function NotificationCenter({filters,onFilter,warehouses,onOpen,onChanged,admin}:{
  admin:boolean;
- filters:InboxFilters;onFilter:(f:InboxFilters)=>void;warehouses:{code:string;name:string}[];onOpen:(n:InboxItem)=>Promise<void>;onChanged:()=>void
+ filters:InboxFilters;onFilter:(f:InboxFilters)=>void;warehouses:{code:string;name:string}[];onOpen:(n:InboxItem)=>Promise<void>;onChanged:()=>Promise<RefreshResult>
 }){
  const [data,setData]=useState<InboxPage|null>(null),[error,setError]=useState(''),[loading,setLoading]=useState(true),[writing,setWriting]=useState(false)
- const seq=useRef(0),writeLock=useRef(false)
+ const seq=useRef(0),writeLock=useRef(false),reading=useRef(false)
  const {tab,kind,warehouse,page}=filters
- const load=useCallback(async(quiet=false)=>{
+ const load=useCallback(async(quiet=false):Promise<RefreshResult>=>{
   const request=++seq.current
+  reading.current=true
   if(!quiet)setLoading(true)
   try{
    const r=await api<InboxPage>('/notification-inbox?'+new URLSearchParams({tab,kind,warehouse,page:String(page)}))
-   if(request===seq.current){setData(r);setError('')}
-  }catch(e:any){if(request===seq.current){setData(null);setError(e.message)}}
-  finally{if(request===seq.current)setLoading(false)}
+   if(request!==seq.current)return 'superseded'
+   setData(r);setError('');return 'success'
+  }catch(e:any){
+   if(request!==seq.current)return 'superseded'
+   if(e.status===401||e.status===403)setData(null)
+   setError(e.message);return 'error'
+  }finally{if(request===seq.current){reading.current=false;setLoading(false)}}
  },[tab,kind,warehouse,page])
  useEffect(()=>{
   setData(null);load()
-  const refresh=()=>{if(document.visibilityState==='visible'&&!writeLock.current)load(true)}
+  const refresh=()=>{if(document.visibilityState==='visible'&&!writeLock.current&&!reading.current)load(true)}
   const timer=window.setInterval(refresh,30000)
   document.addEventListener('visibilitychange',refresh)
   return ()=>{seq.current++;clearInterval(timer);document.removeEventListener('visibilitychange',refresh)}
@@ -83,7 +91,10 @@ export default function NotificationCenter({filters,onFilter,warehouses,onOpen,o
  const currentPage=data?.page??1
  const unreadOnView=!!data?.unread_in_filter
  return <section className="inbox-center"><div className="page-heading"><h1>{systemText("通知中心")}</h1>
-  <button className="secondary compact" aria-label={systemText("刷新通知")} disabled={loading||writing} onClick={()=>{load();onChanged()}}><RefreshCw size={16}/></button></div>
+  <RefreshButton label={systemText("刷新通知")} pending={loading} disabled={writing} onRefresh={async()=>{
+    const [result,preview]=await Promise.all([load(),onChanged()])
+    return result==='success'&&preview==='error'?'error':result
+  }}/></div>
   {admin&&<MailDeliveryStatus/>}
   <div className="panel"><div className="inbox-controls"><div className="inbox-tabs" aria-label={systemText("通知范围")}>
    {tabs.map(([id,name])=><button type="button" key={id} aria-pressed={id===tab} disabled={writing} onClick={()=>filter({tab:id})}>{systemText(name)}{data&&<span>{data.counts[id]}</span>}</button>)}</div>
@@ -98,7 +109,7 @@ export default function NotificationCenter({filters,onFilter,warehouses,onOpen,o
     <div className="inbox-actions"><span className="inbox-plan-state">{n.action==='CLAIM'?systemText("待领取"):n.state==='IN_REVIEW'&&n.reviewer_name?tr(n.reviewer_name+' 复审中','In review · '+n.reviewer_name):planStateLabel(n.state)}</span>
       <button className="text-button" id={'notice-'+n.id} onClick={()=>onOpen(n)}>{n.action?systemText(actions[n.action]):systemText("查看计划")}<ArrowRight size={14}/></button>
       {!n.seen&&<button className="inbox-mark" disabled={writing} onClick={()=>mark(n)} aria-label={tr('标为已读 '+n.title,'Mark as read: '+n.title)} title={systemText("标为已读")}><Check size={15}/></button>}</div>
-    </li>)}</ul>:!error&&<Empty title={loading?systemText("正在读取通知…"):tab==='action'?systemText("暂无待处理通知"):tab==='unread'?systemText("暂无未读通知"):systemText("暂无通知")}/>}
+    </li>)}</ul>:!error&&(loading?<Busy text="正在读取通知…"/>:<Empty title={tab==='action'?systemText("暂无待处理通知"):tab==='unread'?systemText("暂无未读通知"):systemText("暂无通知")}/>)}
    {!!data?.total&&<div className="table-footer"><span>{systemText("共")} {data.total} {systemText("条")}</span><span className="spacer"/><button className="icon-button" disabled={loading||writing||currentPage===1} aria-label={systemText("上一页通知")} onClick={()=>filter({page:currentPage-1})}><ChevronLeft size={16}/></button><span>{currentPage} / {last}</span><button className="icon-button" disabled={loading||writing||currentPage>=last} aria-label={systemText("下一页通知")} onClick={()=>filter({page:currentPage+1})}><ChevronRight size={16}/></button></div>}
   </div>
  </section>

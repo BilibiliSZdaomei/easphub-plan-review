@@ -30,41 +30,44 @@ async function readFile(file:File){
 }
 
 export default function BulkAccounts({warehouses,roles,onClose,onDone}:Props){
- const [rows,setRows]=useState<AccountRow[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const [rows,setRows]=useState<AccountRow[]>([]),[error,setError]=useState('')
+ const [pending,setPending]=useState<'preview'|'create'|null>(null)
+ const busy=pending!==null
  const source=useRef(''),operation=useRef(''),fileInput=useRef<HTMLInputElement>(null)
  const close=useFormExit(!!source.current,busy,onClose)
  const invalid=rows.filter(r=>r.issues.length).length
  async function preview(load:()=>Promise<string>){
   if(busy)return
-  setBusy(true);setError('');setRows([]);source.current='';operation.current=''
+  setPending('preview');setError('');setRows([]);source.current='';operation.current=''
   try{
    const table=await load()
    const response=await api<{rows:AccountRow[]}>('/users/bulk/preview',{table})
    setRows(response.rows)
+   if(!response.rows.length){setError(tr('没有读到账号，请检查表头和数据行。','No accounts found. Check the header and data rows.'));return}
    if(response.rows.every(row=>!row.issues.length)){
     source.current=table
     operation.current=crypto.randomUUID()
    }
-  }catch(e:any){setError(e.message)}finally{setBusy(false)}
+  }catch(e:any){setError(e.message)}finally{setPending(null)}
  }
  async function create(){
   if(!source.current||invalid||busy)return
-  setBusy(true);setError('')
+  setPending('create');setError('')
   try{
    const result=await api<{created:number}>('/users/bulk',{table:source.current},'POST',operation.current)
    source.current='';onDone(result.created)
   }catch(e:any){
    if(Array.isArray(e.detail?.rows)){setRows(e.detail.rows);source.current=''}
    setError(e.message)
-  }finally{setBusy(false)}
+  }finally{setPending(null)}
  }
- return <Modal wide title={systemText("批量创建账号")} onClose={close}><div className="modal-body" data-usage-private>
+ return <Modal wide title={systemText("批量创建账号")} onClose={close} closeDisabled={busy}><div className="modal-body" data-usage-private>
   {error&&<Notice message={error} tone="error"/>}
   <label>{systemText("粘贴 Excel 单元格")}<textarea aria-label={systemText("粘贴 Excel 单元格")} rows={2} value="" readOnly disabled={busy} spellCheck={false}
     placeholder={tr(header.join('　/　'),englishHeader.join(' / '))} onPaste={e=>{e.preventDefault();const text=e.clipboardData.getData('text/plain');void preview(async()=>text)}}/>
   </label>
   <div className="actions">
-   <button type="button" className="secondary" disabled={busy} onClick={()=>fileInput.current?.click()}><FileUp size={15}/>{systemText("选择 CSV / TSV")}</button>
+   <button type="button" className="secondary" disabled={busy} aria-busy={pending==='preview'} onClick={()=>fileInput.current?.click()}><FileUp size={15}/>{pending==='preview'?tr('正在校验账号…','Checking accounts…'):systemText("选择 CSV / TSV")}</button>
    <input ref={fileInput} type="file" accept=".csv,.tsv,.txt" hidden onChange={e=>{
     const file=e.currentTarget.files?.[0];e.currentTarget.value=''
     if(file)void preview(()=>readFile(file))
@@ -85,8 +88,8 @@ export default function BulkAccounts({warehouses,roles,onClose,onDone}:Props){
     </tr>)}</tbody></table></div>
   </section>}
   <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>{systemText("取消")}</button>
-   <button type="button" className="primary" disabled={busy||!rows.length||invalid>0||!source.current} onClick={create}>
-    {busy?systemText("正在处理…"):rows.length&&!invalid?tr('创建 '+rows.length+' 个账号','Create accounts ('+rows.length+')'):systemText("创建账号")}
+   <button type="button" className="primary" disabled={busy||!rows.length||invalid>0||!source.current} aria-busy={pending==='create'} onClick={create}>
+    {pending==='create'?tr('正在创建账号…','Creating accounts…'):rows.length&&!invalid?tr('创建 '+rows.length+' 个账号','Create accounts ('+rows.length+')'):systemText("创建账号")}
    </button>
   </div>
  </div></Modal>

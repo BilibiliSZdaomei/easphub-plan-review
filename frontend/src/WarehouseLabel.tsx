@@ -1,4 +1,4 @@
-import {warehouseName} from './i18n'
+import {warehouseName,tr} from './i18n'
 import {createContext,useContext,type SelectHTMLAttributes} from 'react'
 import './warehouse-label.css'
 
@@ -20,7 +20,7 @@ function flagUrl(market?:string){
 
 export default function WarehouseLabel({code,name,market}:{code?:string;name?:string;market?:string}){
  const warehouse=useContext(WarehouseCatalog).find(w=>w.code===code)
- const label=warehouseName(name||warehouse?.name||code||'—')
+ const label=code==='EUROPE'?tr('全欧通用','All Europe'):warehouseName(name||warehouse?.name||code||'—')
  const flag=flagUrl(market||warehouse?.market)
  return <span className="warehouse-label">{flag&&<img className="warehouse-flag" src={flag} alt="" width="20" height="15"/>}{label}</span>
 }

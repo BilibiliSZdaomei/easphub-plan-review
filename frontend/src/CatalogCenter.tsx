@@ -6,6 +6,7 @@ import {Busy, Empty, Modal, Notice} from './ui'
 import {usesOpenOrders} from './stockBasis'
 import WarehouseLabel, {WarehouseCatalog} from './WarehouseLabel'
 import RemovalDialog from './RemovalDialog'
+import ReviewPendingLabel from './ReviewPendingLabel'
 import {kinds,listName,columnLabel as label,endpoint,type Kind,type Counts,type Values,type Entry} from './catalogFields'
 import {CatalogRows,emptyPosition,type ListPosition} from './CatalogRows'
 import {CatalogChanges,type ChangeCounts,type ChangeGroups} from './CatalogChanges'
@@ -20,7 +21,7 @@ type Impact = {revision:number;rows:number;changed:number;warehouses:string[];ca
   examples:{material_code:string;material_name:string;before:string;after:string}[]}
 type Dialog = {action:'edit';row?:Entry} | {action:'delete';row:Entry} | {action:'import'} | {action:'publish'}
 const size = 50
-const status = (r:Rule) => r.staleDraft?tr('过期草稿','Outdated draft'):r.state==='DRAFT'?systemText('草稿'):r.active?systemText('当前使用'):systemText('历史版本')
+const status = (r:Rule) => r.staleDraft?tr('过期草稿','Outdated draft'):r.state==='DRAFT'?systemText('草稿'):r.active?systemText('当前使用'):r.state==='DISABLED'?tr('已禁用','Disabled'):systemText('历史版本')
 const stateRank = (r:Rule) => r.active&&r.state==='PUBLISHED'?0:r.state==='DRAFT'?1:2
 
 export default function CatalogCenter({notify,onDirty}:{notify:(value:string)=>void;onDirty:(value:boolean)=>void}){
@@ -39,7 +40,7 @@ export default function CatalogCenter({notify,onDirty}:{notify:(value:string)=>v
     setError('')
     api<{items:Rule[]}>('/rules',undefined,'GET',undefined,request.signal).then(result=>{
       const activeIds=new Set(result.items.filter(r=>r.active&&r.state==='PUBLISHED').map(r=>r.id))
-      const visible=result.items.filter(r=>usesOpenOrders(r.package)&&(r.state==='PUBLISHED'||r.catalog_draft))
+      const visible=result.items.filter(r=>usesOpenOrders(r.package)&&(r.state==='PUBLISHED'||(r.state==='DISABLED'&&r.published_at)||(r.state==='DRAFT'&&r.catalog_draft)))
         .map(r=>({...r,staleDraft:r.catalog_draft&&!activeIds.has(r.catalog_source_id||'')})).sort((a,b)=>stateRank(a)-stateRank(b))
       setRules(visible)
       const returned=returnScope.current
@@ -139,7 +140,8 @@ function ListTable({rule,kind,position,notify,onDirty,onChange,onStale,published
   const [query,setQuery]=useState(position.query),[page,setPage]=useState(position.page),[counter,setCounter]=useState(0)
   const [data,setData]=useState<Page|null>(null),[error,setError]=useState(''),[dialog,setDialog]=useState<Dialog|null>(null)
   const [clear,setClear]=useState<Page|null>(null)
-  const [downloading,setDownloading]=useState(false)
+  const [downloading,setDownloading]=useState<'all'|'filtered'|null>(null)
+  const [exportIssue,setExportIssue]=useState<'error'|'changed'|null>(null)
   const writable=rule.catalog_draft&&rule.state==='DRAFT'&&rule.can_edit_scope&&!rule.staleDraft
   useEffect(()=>{
     const task=new AbortController()
@@ -165,13 +167,13 @@ function ListTable({rule,kind,position,notify,onDirty,onChange,onStale,published
   }
   async function download(filtered:boolean){
     if(!data||downloading)return
-    setDownloading(true)
+    setDownloading(filtered?'filtered':'all');setExportIssue(null)
     const params=new URLSearchParams({revision:String(data.revision)})
     if(filtered)params.set('q',query.trim())
     try{
       const response=await fetch(BASE+endpoint(rule.id,kind)+'/export.xlsx?'+params,{credentials:'same-origin'})
       if(response.status===409){
-        reload();notify(tr('清单已更新，请核对条数后重新导出','The list has changed. Check the row counts and export again.'));return
+        setExportIssue('changed');reload();return
       }
       if(!response.ok)throw new Error()
       const url=URL.createObjectURL(await response.blob())
@@ -179,15 +181,15 @@ function ListTable({rule,kind,position,notify,onDirty,onChange,onStale,published
       link.href=url;link.download=listName(kind)+(filtered?tr('-搜索结果','-search-results'):'')+'.xlsx'
       document.body.append(link);link.click();link.remove()
       window.setTimeout(()=>URL.revokeObjectURL(url),1000)
-    }catch{notify(tr('导出失败，请重试','Export failed. Please try again.'))}
-    finally{setDownloading(false)}
+    }catch{setExportIssue('error')}
+    finally{setDownloading(null)}
   }
   const last=Math.max(1,Math.ceil((data?.matched||0)/size))
   return <>
     <div className="catalog-toolbar">
       <label className="search"><Search size={16}/><input aria-label={tr('搜索清单','Search this list')} placeholder={tr('搜索清单','Search this list')} maxLength={200} value={query} onChange={e=>navigate(e.target.value,1)}/></label>
-      <button type="button" className="text-button" disabled={!data||downloading} onClick={()=>download(false)}><Download size={15}/>{tr('下载整表','Download entire list')}{data&&' ('+data.total+')'}</button>
-      {query.trim()&&<button type="button" className="text-button" disabled={!data||downloading} onClick={()=>download(true)}><Download size={15}/>{tr('导出搜索结果','Export search results')}{data&&' ('+data.matched+')'}</button>}
+      <button type="button" className="text-button" disabled={!data||!!downloading} aria-busy={downloading==='all'||undefined} onClick={()=>download(false)}><ReviewPendingLabel busy={downloading==='all'} waiting={tr('正在下载…','Downloading…')}><Download size={15}/>{tr('下载整表','Download entire list')}{data&&' ('+data.total+')'}</ReviewPendingLabel></button>
+      {query.trim()&&<button type="button" className="text-button" disabled={!data||!!downloading} aria-busy={downloading==='filtered'||undefined} onClick={()=>download(true)}><ReviewPendingLabel busy={downloading==='filtered'} waiting={tr('正在导出…','Exporting…')}><Download size={15}/>{tr('导出搜索结果','Export search results')}{data&&' ('+data.matched+')'}</ReviewPendingLabel></button>}
       {writable&&<>
         <button className="text-button removal-link" disabled={!data?.total} onClick={()=>setClear(data)}>{tr('清空清单','Clear list')}</button>
         <button className="secondary compact" disabled={!data} onClick={()=>setDialog({action:'import'})}><Upload size={15}/>{tr('批量导入','Import list')}</button>
@@ -195,6 +197,7 @@ function ListTable({rule,kind,position,notify,onDirty,onChange,onStale,published
         <button className="primary compact" disabled={!data} onClick={()=>setDialog({action:'publish'})}>{tr('预览并发布','Preview and publish')}</button>
       </>}
     </div>
+    {exportIssue&&<Notice tone={exportIssue==='error'?'error':'warn'} message={exportIssue==='error'?tr('导出失败，请重试','Export failed. Please try again.'):tr('清单已更新，请核对条数后重新导出','The list has changed. Check the row counts and export again.')}/>}
     {error?<><Notice tone="error" message={error}/><button className="text-button" onClick={reload}>{tr('重新加载','Reload')}</button></>:!data?<Busy/>:
     data.rows.length?<CatalogRows columns={data.columns} rows={data.rows} position={position} actions={writable?row=><>
       <button className="icon-button" title={systemText('编辑')} aria-label={systemText('编辑')} onClick={()=>setDialog({action:'edit',row})}><Pencil size={15}/></button>
@@ -272,7 +275,7 @@ function ChangeDialog({dialog,rule,kind,data,close,refresh,saved,published,onDir
   const title=dialog.action==='publish'?tr('发布分类清单','Publish classification lists'):dialog.action==='import'?tr('批量导入','Import list'):dialog.action==='edit'?(dialog.row?systemText('编辑'):tr('添加记录','Add row')):tr('删除记录','Delete row')
   const confirm=dialog.action==='publish'?tr('确认发布','Publish lists'):dialog.action==='delete'?tr('删除','Delete'):dialog.action==='edit'?tr('保存','Save'):preview?tr('应用到草稿','Apply to draft'):tr('预览导入','Preview import')
   const ready=dialog.action==='edit'?dirty:dialog.action==='import'?!!file:dialog.action==='publish'?impact?.can_publish:true
-  return <Modal title={dialog.action==='publish'?title:listName(kind)+' · '+title} onClose={quit} wide={dialog.action!=='delete'}>
+  return <Modal title={dialog.action==='publish'?title:listName(kind)+' · '+title} closeDisabled={busy} onClose={quit} wide={dialog.action!=='delete'}>
     <form className="modal-body" onSubmit={submit}>
       {dialog.action==='edit'&&<div className="catalog-edit-fields">{data.columns.map(c=><label key={c}>{label(c)}
         {typeof original[c]==='boolean'?<select disabled={busy} value={String(values[c]??'')} onChange={e=>{const value=e.target.value;setValues(prev=>({...prev,[c]:value===''?null:value==='true'}))}}>

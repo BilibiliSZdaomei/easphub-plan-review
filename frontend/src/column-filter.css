@@ -14,6 +14,16 @@
 .column-filter-menu .filter-check {display:flex; flex-direction:row; align-items:center; gap:8px; padding:6px 3px; margin:0; cursor:pointer; font-size:13px; font-weight:400}
 .column-filter-menu .filter-check:hover {background:var(--ea-subtle)}
 .column-filter-menu .select-values {padding-bottom:9px; border-bottom:1px solid var(--ea-line)}
+.filter-modes {display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--ea-subtle);}
+.filter-modes button {flex:1;padding:4px 6px;border-radius:5px;font-size:12px;color:var(--ea-secondary);}
+.filter-modes button[aria-pressed=true] {background:var(--ea-base);color:var(--ea-action);box-shadow:0 1px 3px #0002;}
+.filter-choices .filter-check span {min-width:0;overflow-wrap:anywhere;}
+.filter-choices .filter-check small {margin-inline-start:auto;color:var(--ea-muted);font-variant-numeric:tabular-nums;}
+.filter-sort,.filter-join {display:flex;align-items:center;gap:10px;}
+.filter-sort button {padding:2px 6px;color:var(--ea-secondary);font-size:12px;}
+.filter-sort button:hover,.filter-sort button[aria-pressed="true"] {color:var(--ea-action);background:var(--ea-subtle);}
+.filter-condition {display:grid;gap:6px;}
+.filter-join select {flex:0 1 100px;}
 .column-filter-actions {border-top:1px solid var(--ea-line);padding-top:10px}
 .page-capacity {display:flex;align-items:center;gap:6px}
 .page-capacity select {min-height:30px;padding-block:3px}

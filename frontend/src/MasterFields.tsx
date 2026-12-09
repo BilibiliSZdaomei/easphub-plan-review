@@ -1,6 +1,7 @@
 import {systemText, tr} from './i18n'
 import {useEffect, useRef, useState, type FormEvent} from 'react'
 import {api, BASE} from './api'
+import FileDownloadLink from './FileDownloadLink'
 import {Modal, Notice} from './ui'
 
 type MasterRow = Record<string,string|boolean>
@@ -66,7 +67,7 @@ function ImportMaster({warehouse,items,onClose,onApply}:{warehouse:string;items:
   const keys=Object.keys(rows||{}),updated=keys.filter(k=>Object.hasOwn(items,k)).length
   return <Modal title={systemText("导入物料主数据")} onClose={onClose}><div className="modal-body">
     <label>{systemText("V3 审核表或主数据模板")}<input type="file" disabled={busy} accept=".xlsx,.csv" onChange={e=>void read(e.target.files?.[0])}/></label>
-    <a className="text-button" href={BASE+'/rules/master-template?lang='+tr('zh','en')}>{systemText("下载空白主数据模板")}</a>
+    <FileDownloadLink className="text-button" filename="material-master.csv" href={BASE+'/rules/master-template?lang='+tr('zh','en')}>{systemText("下载空白主数据模板")}</FileDownloadLink>
     {busy&&<p role="status">{systemText("正在检查物料…")}</p>}{error&&<Notice tone="error" message={error}/>}
     {rows&&<p role="status">{tr(`新增 ${keys.length-updated} 项，更新 ${updated} 项。空白字段保留原值。`,`New: ${keys.length-updated}. Updated: ${updated}. Blank fields keep existing values.`)}</p>}
     <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>{systemText("取消")}</button><button type="button" className="primary" disabled={!rows||busy} onClick={()=>rows&&onApply(rows)}>{systemText("应用到草稿")}</button></div>

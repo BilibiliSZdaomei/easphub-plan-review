@@ -1,4 +1,7 @@
 {
+  "仅可禁用当前生效的标准": "Only an active standard can be disabled.",
+  "请先发布替代的全欧默认标准": "Publish a replacement Europe-wide default first.",
+  "禁用后有仓库缺少可用标准，请先发布上级标准": "Publish a fallback standard first. At least one warehouse would otherwise have no applicable standard.",
   "文件超过20MiB，请分批处理": "The file exceeds 20 MiB. Split it into smaller files.",
   "审核原表须使用已提供净额": "Use the net supply provided in the original review workbook.",
   "请选择明确的净供给口径": "Select how net supply is calculated.",

@@ -62,6 +62,9 @@ def export_layout_reference(db, version, warehouse, snapshot):
             return {}
     else:
         return {}
+    if snapshot and snapshot.warehouse is None and job_id==snapshot.source_id:
+        from .markets import EUROPE
+        warehouse=EUROPE
     job = db.execute(select(Job.payload, Job.result['file_hash'].as_string()).where(
         Job.id == job_id, Job.warehouse == warehouse, Job.kind == 'import', Job.committed_id.is_not(None))).first()
     if not job or (digest and digest != job[1]):

@@ -1,4 +1,4 @@
-# 服务器 Agent 部署 v2.4.0
+# 服务器 Agent 部署 v2.5.0
 
 适用 Linux x86-64。服务器需已有 Docker Engine、Docker Compose v2 和 flock。以下命令在 Bash 中运行。
 
@@ -10,11 +10,11 @@
 set -euo pipefail
 umask 077
 mkdir -p "$HOME/plan-review-releases"
-cd "$(mktemp -d "$HOME/plan-review-releases/v2.4.0.XXXXXXXX")"
-gh release download v2.4.0 --repo BilibiliSZdaomei/easphub-plan-review \
-  --pattern 'EASPhub-Plan-Review-v2.4.0-linux-amd64.tar.gz' --pattern SHA256SUMS.txt
+cd "$(mktemp -d "$HOME/plan-review-releases/v2.5.0.XXXXXXXX")"
+gh release download v2.5.0 --repo BilibiliSZdaomei/easphub-plan-review \
+  --pattern 'EASPhub-Plan-Review-v2.5.0-linux-amd64.tar.gz' --pattern SHA256SUMS.txt
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.4.0-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.5.0-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 ```
 
@@ -30,7 +30,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 **新实例沿用已有登录。** 通过已授权的 GitHub CLI 和 OpenSSL，在本机产生一次性收件密钥。GitHub 身份需要本仓库的 Actions 读写权限；GitHub 细粒度令牌请仅授予此仓库，下载发行包另需 Contents 读权限。领取目录须尚不存在。离线服务器可由有权限的运维在联网电脑领取，再通过公司批准的渠道交付这两个文件。
 
 ```bash
-config_dir="$HOME/plan-review-accounts-v2.4.0"
+config_dir="$HOME/plan-review-accounts-v2.5.0"
 bash fetch-accounts.sh "$config_dir"
 sudo sh server.sh install "$config_dir/accounts.easphub" "$config_dir/accounts.key"
 sudo sh server.sh status

@@ -4,7 +4,7 @@ from sqlalchemy import and_, func, or_, select
 from .db import Audit, Batch, Version
 from .roles import has_role
 
-REVIEWED_STATES = ('IN_REVIEW', 'RETURNED', 'APPROVED', 'PARTIALLY_APPROVED', 'REJECTED')
+REVIEWED_STATES = ('IN_REVIEW', 'RETURNED', 'APPROVED', 'PARTIALLY_APPROVED', 'RELEASED_WITH_RETURNS', 'REJECTED')
 REVIEW_ACTIONS = ('领取复审', '转交复审', '保存行复审', '退回修改', '完成终审')
 
 

@@ -33,7 +33,7 @@ export function planMessage(message: string): string {
   return systemMessage(message)
 }
 
-const enumColumns = new Set(['status','decision','delay_replenishment','is_key_model','override'])
+const enumColumns = new Set(['status','decision','delay_replenishment','is_key_model','override','quantity_status','maintenance','small','adjusted_decision'])
 const sizeFlags = new Set(['高单价大体积','高单价','大体积','大金额','高金额','高价值','大金额、大体积','高单价、大体积'])
 export function tableDisplay(key:string, value:unknown):string {
   const text = String(value ?? '')

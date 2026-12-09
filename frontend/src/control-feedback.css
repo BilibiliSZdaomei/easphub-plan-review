@@ -1,0 +1,97 @@
+:root {
+  --ea-control-press:inset 0 0 0 100vmax color-mix(in srgb,currentColor 15%,transparent);
+}
+/* Cover utility buttons, tabs, disclosures and download links, including
+   controls mounted in a dialog. Native editing, dragging and resizing keep
+   their own gestures. The inset treatment never changes size or hit area. */
+:is(button, a[href], summary, [role="button"], input[type="submit"], input[type="button"]):not(:disabled,[aria-disabled="true"],[draggable="true"],.ea-nav-backdrop):active,
+[data-control-activated] {
+  box-shadow:var(--ea-control-press);
+}
+.check-row:has(input:enabled):active,.filter-check:has(input:enabled):active {background-color:var(--ea-pressed);}
+.upload-area:has(input[type=file]:focus-visible) {outline:2px solid var(--ea-action);outline-offset:2px;}
+button:is(.primary, .secondary, .icon-button, .text-button),
+.main-nav nav > button,
+.main-nav .management :is(summary, .dropdown button) {
+  transition: background-color 120ms var(--ea-ease), color 120ms var(--ea-ease),
+              border-color 120ms var(--ea-ease), scale 100ms var(--ea-ease);
+}
+
+.main-nav nav > button.active:hover {
+  background-color: var(--ea-selection);
+}
+.main-nav nav button[aria-current="page"] { position:relative; }
+.main-nav nav button[aria-current="page"]::before {
+  content:''; position:absolute; inset-inline-start:1px; inset-block:24%;
+  width:3px; border-radius:4px; background:var(--ea-action); pointer-events:none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .main-nav nav button[aria-current="page"]::before { animation:nav-mark-in 150ms var(--ea-ease); }
+  @keyframes nav-mark-in { from { opacity:.3; scale:1 .55; } }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :where(button, summary, a[href], [role="button"]):where(:not(:disabled,[aria-disabled="true"],[draggable="true"],.ea-nav-backdrop)):hover {
+    background-color:var(--ea-hover);
+  }
+  :is(.text-button, .back-link, .row-link, .material-link):not(:disabled,[aria-disabled="true"]):hover {
+    text-decoration: underline;
+    text-underline-offset: .19em;
+  }
+
+  .filter-tabs button:not(.active):enabled:hover {
+    color: var(--ea-action);
+    background-color: var(--ea-hover);
+    border-radius: 6px;
+  }
+
+  .layout-table tbody tr:not(.selected):hover {
+    --row-bg: color-mix(in srgb, var(--ea-action) 7%, var(--row-rest));
+  }
+}
+
+.layout-table tbody tr:not(.selected):focus-within:has(:focus-visible) {
+  --row-bg: color-mix(in srgb, var(--ea-action) 7%, var(--row-rest));
+}
+
+button:is(.primary, .secondary, .icon-button):enabled:active {
+  scale: .975;
+  transition-duration: 55ms;
+}
+button.primary:not(.removal-confirm, .reject-entire-plan):enabled:active {
+  background-color: var(--ea-action-pressed);
+}
+button:is(.secondary, .icon-button):enabled:active,
+.main-nav nav > button:not(.active):enabled:active,
+.main-nav .management summary:active,
+.main-nav .management .dropdown button:not([aria-current="page"]):enabled:active {
+  background-color: var(--ea-pressed);
+}
+.layout-table .plan-quantity button:enabled:active {
+  background-color: color-mix(in srgb, var(--freight-ink) 16%, var(--ea-base));
+}
+
+:is(button, a[href], summary):focus-visible {
+  outline: 2px solid var(--ea-action);
+  outline-offset: 2px;
+}
+.layout-table :is(.plan-quantity button, .column-tools button):focus-visible {
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:is(.primary, .secondary, .icon-button, .text-button),
+  .main-nav nav > button,
+  .main-nav .management :is(summary, .dropdown button) {
+    transition: none;
+  }
+  button:is(.primary, .secondary, .icon-button):enabled:active {
+    scale: none;
+  }
+  .platform-back:active {transform:none;}
+}
+
+@media (forced-colors: active) {
+  :is(button, a[href], summary):focus-visible { outline-color: Highlight; }
+  [data-control-activated] {outline:2px solid Highlight;outline-offset:-2px;}
+}

@@ -1,7 +1,9 @@
 import {createRoot} from 'react-dom/client'
 import App from './App'
+import {installControlFeedback} from './controlFeedback'
 import './styles.css'
 import './review-table-layout.css'
+import './control-feedback.css'
 function initialTheme(): 'light'|'dark' {
  const query = new URLSearchParams(location.search).get('mode')
  if(query==='light'||query==='dark')return query
@@ -14,4 +16,6 @@ function initialTheme(): 'light'|'dark' {
 }
 
 document.documentElement.dataset.eaMode=initialTheme()
+const removeControlFeedback=installControlFeedback()
+import.meta.hot?.dispose(removeControlFeedback)
 createRoot(document.getElementById('root')!).render(<App/>);

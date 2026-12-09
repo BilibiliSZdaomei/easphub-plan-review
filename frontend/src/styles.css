@@ -464,7 +464,11 @@ body { min-width: 320px; }
 .main-nav nav > button.active { color: var(--ea-action); background: var(--ea-selection); font-weight: 600; }
 .main-nav nav > button.active svg { color: inherit; }
 .main-nav nav > button:hover, .main-nav .management summary:hover, .dropdown button:hover { background: var(--ea-hover); }
-.main-nav .management summary > svg:last-child { margin-left: auto; }
+.main-nav .management summary > svg:last-child { margin-left: auto; transform:rotate(-90deg); }
+.main-nav .management[open] summary > svg:last-child { transform:rotate(0deg); }
+@media (prefers-reduced-motion: no-preference) {
+  .main-nav .management summary > svg:last-child { transition:transform .16s var(--ea-ease,ease-out); }
+}
 .main-nav .management[open] .dropdown { position: static; width: 100%; margin: 3px 0 7px; border: 0; background: transparent; box-shadow: none; }
 .main-nav .management .dropdown button { min-height: 38px; padding-left: 18px; color: var(--ea-secondary); }
 .nav-right { width: 100%; margin: auto 0 0; padding: 16px 8px 2px; gap: 10px; border-top: 1px solid var(--ea-line); }
@@ -944,5 +948,6 @@ td small span, .plan-table .material-col small span { color: var(--ea-muted); }
 
 .language-switch { display:inline-flex; align-items:center; justify-content:center; gap:6px; flex-shrink:0; min-height:32px; padding:4px 10px; border:1px solid var(--line,#d1d5db); border-radius:18px; background:transparent; color:inherit; font:inherit; font-size:13px; font-weight:550; cursor:pointer }
 .language-switch:hover { background:rgba(120,130,145,.12) }
+.ea-topbar .language-switch,.sign-in__tools .language-switch { inline-size:84px; }
 .language-switch:focus-visible { outline:2px solid #427aca; outline-offset:2px }
 :lang(en) .stats-strip em { margin-inline-start:.35em }

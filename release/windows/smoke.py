@@ -90,7 +90,7 @@ def smoke(archive, workdir):
                     raise TimeoutError('Desktop health endpoint did not become ready')
                 assert health['version'] == versions['version'] and not health['demo'] and health['database']=='sqlite'
                 ui_manifest = json.loads((app/'frontend'/'dist'/'app-build.json').read_text(encoding='utf-8'))
-                assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == 28
+                assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == 53
                 page = fetch('').decode()
                 assets = re.findall(r'(?:src|href)="(/plan-review/[^"]+)"',page)
                 assert len(assets)>=2
@@ -138,7 +138,7 @@ def smoke(archive, workdir):
                 fetch('api/v1/sessions/current',headers={'X-CSRF-Token':session['csrf']},method='DELETE')
                 with sqlite3.connect((data/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
                     assert db.execute('SELECT count(*) FROM users').fetchone()[0] == 1
-                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0015',)
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0018',)
                     assert db.execute('SELECT count(*) FROM workflow_mail').fetchone() == (0,)
                     assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v3_revision') FROM rules WHERE active=1").fetchall() == [('V3', '2026-11-30')]
             finally:
@@ -174,7 +174,7 @@ def smoke(archive, workdir):
     assert account_rows(data) == account_rows(recovered)
     print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
-                      'template_and_assets':'plan,v2,v3-1130,standard,v3-en','schema':'0015','fresh_rule':'V3-1130',
+                      'template_and_assets':'plan,v2,v3-1130,standard,v3-en','schema':'0018','fresh_rule':'V3-1130',
                       'admin_usage': True,'smtp_status': True,'account_restore':'two imports matched original',
                       'port':port,'size':archive.stat().st_size,
                       'sha256':sha256(archive.read_bytes()).hexdigest()}))
