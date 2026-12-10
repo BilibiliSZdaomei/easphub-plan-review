@@ -15,7 +15,7 @@ from sqlalchemy.dialects import mysql
 STRING = String().with_variant(mysql.VARCHAR(255, charset='utf8mb4', collation='utf8mb4_0900_bin'), 'mysql')
 REAL = Float().with_variant(mysql.DOUBLE(), 'mysql')
 from .settings import data_directory, database_url
-SCHEMA_REVISION = '0018'
+SCHEMA_REVISION = '0019'
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=data_directory()
@@ -168,9 +168,33 @@ class Version(Base):
     reviewer_id=Column(STRING,nullable=True)
     reviewer_name=Column(STRING,nullable=True)
     rule_id=Column(STRING,ForeignKey('rules.id'),nullable=False); items=Column(JSON,nullable=False)
+    row_counts=Column(JSON(none_as_null=True))
     created_at=Column(STRING,default=now); submitted_at=Column(STRING); finalized_at=Column(STRING)
     __table_args__=(UniqueConstraint('batch_id','seq'),)
     __mapper_args__={'version_id_col':revision}
+
+@event.listens_for(Version, 'before_insert')
+@event.listens_for(Version, 'before_update')
+def store_row_counts(mapper, connection, version):
+    from sqlalchemy import inspect
+    if inspect(version).attrs['items'].history.has_changes():
+        from .services import summary
+        from sqlalchemy.orm.attributes import flag_modified
+        version.row_counts = summary(version.items)
+        # A legacy returned draft can already have these counts projected in memory.
+        flag_modified(version,'row_counts')
+
+
+def backfill_row_counts(connection):
+    """Upgrade previous installations one version at a time, including offline migrations."""
+    from .services import summary
+    table = Version.__table__
+    missing = table.c.row_counts.is_(None)
+    while ids := connection.scalars(select(table.c.id).where(missing).limit(64)).all():
+        for version_id in ids:
+            items = connection.scalar(select(table.c['items']).where(table.c.id == version_id))
+            connection.execute(table.update().where(table.c.id == version_id, missing).values(row_counts=summary(items)))
+
 
 class PlanHistoryEntry(Base):
     __abstract__ = True
@@ -302,6 +326,7 @@ def init_db():
             from .europe_default import apply_pending_reset
             complete_pending_1130(conn)
             apply_pending_reset(conn)
+            backfill_row_counts(conn)
 
 @contextmanager
 def transaction():

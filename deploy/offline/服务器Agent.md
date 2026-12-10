@@ -1,4 +1,4 @@
-# 服务器 Agent 部署 v2.5.0
+# 服务器 Agent 部署 v2.5.1
 
 适用 Linux x86-64。服务器需已有 Docker Engine、Docker Compose v2 和 flock。以下命令在 Bash 中运行。
 
@@ -10,11 +10,11 @@
 set -euo pipefail
 umask 077
 mkdir -p "$HOME/plan-review-releases"
-cd "$(mktemp -d "$HOME/plan-review-releases/v2.5.0.XXXXXXXX")"
-gh release download v2.5.0 --repo BilibiliSZdaomei/easphub-plan-review \
-  --pattern 'EASPhub-Plan-Review-v2.5.0-linux-amd64.tar.gz' --pattern SHA256SUMS.txt
+cd "$(mktemp -d "$HOME/plan-review-releases/v2.5.1.XXXXXXXX")"
+gh release download v2.5.1 --repo BilibiliSZdaomei/easphub-plan-review \
+  --pattern 'EASPhub-Plan-Review-v2.5.1-linux-amd64.tar.gz' --pattern SHA256SUMS.txt
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.5.0-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.5.1-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 ```
 
@@ -30,7 +30,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 **新实例沿用已有登录。** 通过已授权的 GitHub CLI 和 OpenSSL，在本机产生一次性收件密钥。GitHub 身份需要本仓库的 Actions 读写权限；GitHub 细粒度令牌请仅授予此仓库，下载发行包另需 Contents 读权限。领取目录须尚不存在。离线服务器可由有权限的运维在联网电脑领取，再通过公司批准的渠道交付这两个文件。
 
 ```bash
-config_dir="$HOME/plan-review-accounts-v2.5.0"
+config_dir="$HOME/plan-review-accounts-v2.5.1"
 bash fetch-accounts.sh "$config_dir"
 sudo sh server.sh install "$config_dir/accounts.easphub" "$config_dir/accounts.key"
 sudo sh server.sh status
@@ -51,7 +51,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-catalogs /实�
 
 ## 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.5.1`。如调整过端口，请使用原实例的端口。
 2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可进入 **管理 → 使用分析**，计划员和复审员看不到使用分析。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 

@@ -2,7 +2,6 @@ import {createRoot} from 'react-dom/client'
 import App from './App'
 import {installControlFeedback} from './controlFeedback'
 import './styles.css'
-import './review-table-layout.css'
 import './control-feedback.css'
 function initialTheme(): 'light'|'dark' {
  const query = new URLSearchParams(location.search).get('mode')

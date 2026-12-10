@@ -35,6 +35,8 @@ export default function RefreshButton({label,onRefresh,pending=false,disabled=fa
     if(disabled||pending||running.current)return
     const id=++generation.current
     running.current=true;setPhase('pending')
+    rotation.current?.cancel()
+    rotation.current=null
     if(!document.hidden&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
       rotation.current=glyph.current?.animate?.(
         [{transform:'rotate(0turn)'},{transform:'rotate(1turn)'}],
@@ -49,17 +51,17 @@ export default function RefreshButton({label,onRefresh,pending=false,disabled=fa
     }
     if(id!==generation.current)return
     const turn=rotation.current
-    if(turn&&result!=='superseded'){
-      // Land upright at the next full turn, even for a cached response.
-      const elapsed=Number(turn.currentTime??0)
-      turn.effect?.updateTiming({iterations:Math.max(1,Math.ceil(elapsed/turnMs))})
-      await turn.finished.catch(()=>{}) // The tab can close or the motion preference can change.
-    }
-    if(id!==generation.current)return
-    turn?.cancel()
-    rotation.current=null
     running.current=false
     setPhase(result==='superseded'?'idle':result)
+    if(turn&&result==='success'){
+      // The glyph can finish its turn while the refreshed controls are already usable.
+      const elapsed=Number(turn.currentTime??0)
+      turn.effect?.updateTiming({iterations:Math.max(1,Math.ceil(elapsed/turnMs))})
+      void turn.finished.then(()=>{if(rotation.current===turn){turn.cancel();rotation.current=null}},()=>{})
+    }else{
+      turn?.cancel()
+      rotation.current=null
+    }
   }
   const state=pending?'pending':phase
   const Icon=state==='error'?TriangleAlert:RefreshCw

@@ -7,6 +7,7 @@ from datetime import datetime
 from collections import Counter
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import defer
 from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 from .db import Batch, Version, Rule, Snapshot, User, Notification, NotificationEvent,Warehouse, audit, uid, now
 from .auth import role, scope
@@ -89,6 +90,7 @@ def reopen_legacy_rejections(batch, version):
             row.update(previous_decision=decision,decision=None,return_requested=True,return_reason=decision.get('reason') or '')
     # Project the editable draft on read. The next saved edit or submission persists it.
     set_committed_value(version,'items',rows)
+    set_committed_value(version,'row_counts',summary(rows))
 
 
 def version_access(db,user,version_id,lock=True):
@@ -128,15 +130,23 @@ def summary(items):
         if 'AIR' in r['manual_flags']: c['air']+=1
     return dict(c)
 
+def version_counts(version):
+    return version.row_counts if version.row_counts is not None else summary(version.items)
+
 def batch_json(db,batch):
-    version=db.get(Version,batch.current_id)
-    reopen_legacy_rejections(batch,version)
-    owner=db.get(User,batch.owner)
-    warehouse=db.get(Warehouse,batch.warehouse)
-    return {'id':batch.id,'number':batch.number,'title':batch.title,'warehouse':batch.warehouse,'warehouse_name':warehouse.name,
-            'period':batch.period,'period_info':period_info(batch.period,strict=False),'owner':batch.owner,'owner_name':owner.name,'state':batch.state,'current_id':batch.current_id,
-            **assignment(db,batch,version),
-            'version':version.seq,'revision':version.revision,'summary':summary(version.items),'created_at':batch.created_at,'updated_at':batch.updated_at}
+    version=db.get(Version,batch.current_id,options=[defer(Version.items)])
+    return batch_summary(batch,version,db.get(User,batch.owner).name,db.get(Warehouse,batch.warehouse).name,
+                         assignment(db,batch,version))
+
+def batch_summary(batch,version,owner_name,warehouse_name,reviewer):
+    counts=version_counts(version)
+    if batch.state=='RETURNED' and (counts.get('rejected') or counts.get('return_marked')):
+        reopen_legacy_rejections(batch,version)
+        counts=version_counts(version)
+    return {'id':batch.id,'number':batch.number,'title':batch.title,'warehouse':batch.warehouse,'warehouse_name':warehouse_name,
+            'period':batch.period,'period_info':period_info(batch.period,strict=False),'owner':batch.owner,'owner_name':owner_name,'state':batch.state,'current_id':batch.current_id,
+            **reviewer,
+            'version':version.seq,'revision':version.revision,'summary':counts,'created_at':batch.created_at,'updated_at':batch.updated_at}
 
 def notify(db,batch,text,reviewers=False,recipient=None,*,kind='GENERAL'):
     event=NotificationEvent(id=uid(),created_at=now(),payload={'warehouse':batch.warehouse,'batch_id':batch.id,'owner':batch.owner,'text':text,'reviewers':reviewers,'recipient':recipient,
@@ -401,8 +411,12 @@ ACTIVE_REVIEW_STATES = ('SUBMITTED','IN_REVIEW')
 
 
 def assignment(db,batch,ver):
+    reviewer=db.get(User,ver.reviewer_id) if ver.reviewer_id and ver.state in ACTIVE_REVIEW_STATES else None
+    return effective_assignment(batch,ver,reviewer)
+
+def effective_assignment(batch,ver,reviewer):
     # A disabled reviewer or a removed warehouse permission must not strand an active plan.
-    if ver.reviewer_id and ver.state in ACTIVE_REVIEW_STATES and not eligible_reviewer(db.get(User,ver.reviewer_id),batch):
+    if ver.reviewer_id and ver.state in ACTIVE_REVIEW_STATES and not eligible_reviewer(reviewer,batch):
         return {'reviewer_id':None,'reviewer_name':None}
     return {'reviewer_id':ver.reviewer_id,'reviewer_name':ver.reviewer_name}
 
@@ -448,8 +462,8 @@ def transfer(db,user,version_id,data):
     return {'revision':ver.revision,'reviewer_id':target.id,'reviewer_name':target.name}
 
 
-def review(db,user,version_id,data):
-    batch,ver=review_access(db,user,version_id,data.get('revision'))
+def review(db,user,version_id,data,*,access=None):
+    batch,ver=access or review_access(db,user,version_id,data.get('revision'))
     undo_before=plan_undo.capture(ver)
     ids=set(data.get('ids',[]));demand(ids,'请选择复审记录')
     demand(ids <= {r['id'] for r in ver.items},'所选记录不属于当前版本')
@@ -463,9 +477,9 @@ def review(db,user,version_id,data):
     reason_code=canonical_reason(data.get('reason_code'))
     demand(not reason_code or (isinstance(reason_code,str) and reason_code in REASON_LABELS),'无效的复审原因类别')
     only_pending = len(ids)>1 or data.get('only_pending') is True
-    rows=deepcopy(ver.items);processed=[];preserved=0;exceptions=0
+    rows=list(ver.items);processed=[];before_changes=[];after_changes=[];preserved=0;exceptions=0
     reviewed_at=now()
-    for row in rows:
+    for index,row in enumerate(rows):
         if row['id'] not in ids: continue
         if only_pending and row.get('decision'):
             preserved+=1
@@ -480,17 +494,19 @@ def review(db,user,version_id,data):
             preserved+=1
             continue
         exceptions+=outcome=='EXCEPTION_APPROVED'
-        row['decision']={**decision,'reviewed_at':reviewed_at}
+        before_changes.append(row)
+        rows[index]={**row,'decision':{**decision,'reviewed_at':reviewed_at}}
+        after_changes.append(rows[index])
         processed.append(row['id'])
     if processed:
         ver.items=rows;ver.state='IN_REVIEW';batch.state='IN_REVIEW';batch.updated_at=now()
         audit(db,user,'保存行复审',batch.warehouse,batch.id,ver.id,ids=processed,count=len(processed),
-              material_before=undo_before.rows,material_after=rows,
+              material_before=before_changes,material_after=after_changes,
               decision='APPROVED' if approve else 'REJECTED',exception_approved=exceptions,reason=reason,
-              actor_name=user.name,line_statuses=status_groups(rows,processed))
+              actor_name=user.name,line_statuses=status_groups(after_changes,processed))
         db.flush()
         plan_undo.record(db,user,ver,undo_before,"复审决定")
-    return {'count':len(processed),'exception_count':exceptions,'preserved':preserved,'skipped':[],'revision':ver.revision,'summary':summary(rows)}
+    return {'count':len(processed),'exception_count':exceptions,'preserved':preserved,'skipped':[],'revision':ver.revision,'summary':version_counts(ver)}
 
 def finalize(db,user,version_id,data):
     batch,ver=review_access(db,user,version_id,data.get('revision'))

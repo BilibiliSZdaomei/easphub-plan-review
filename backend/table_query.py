@@ -239,11 +239,12 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
     if sort_direction not in ('asc','desc'):raise HTTPException(422,'排序方向无效')
     group,_,review_filter=filter.partition('/')
     if review_filter and review_filter not in ('pending','reviewed'):raise HTTPException(422,'复审进度筛选无效')
+    search=q.casefold()
     rows=[]
     for row in items:
         r=row['result'];i=effective_input(row)
         if review_filter and bool(row.get('decision'))!=(review_filter=='reviewed'):continue
-        if q.casefold() not in (i['material_code']+' '+str(i.get('material_name') or '')).casefold():continue
+        if search and search not in (i['material_code']+' '+str(i.get('material_name') or '')).casefold():continue
         if group in ('delay','turnover','attention','pending','reviewed','returned','return_marked','rejected','WITHIN','BELOW','ABOVE','VERIFY','MANUAL','EXEMPT') and group not in review_group_keys(row):continue
         if group=='unexplained' and not submission_issues(i,r):continue
         if filter=='air' and 'AIR' not in r['manual_flags']:continue

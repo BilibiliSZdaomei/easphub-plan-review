@@ -51,16 +51,17 @@ def exercise_migration(dialect):
     assert 'plan_undo' in inspect(engine).get_table_names() and 'plan_redo' not in inspect(engine).get_table_names()
     with SessionLocal.begin() as db:
         batch=db.scalar(select(Batch).where(Batch.number=='PR-DEMO-UK_MAIN'))
-        version=db.get(Version,batch.current_id)
+        # Populate the 0009 row using only columns that existed at that revision.
+        version=db.execute(select(Version.id,Version.rule_id,Version.items,Version.revision)
+                           .where(Version.id==batch.current_id)).one()
         version_id=version.id
         owner_id=batch.owner
         before=deepcopy(version.items)
         after=deepcopy(before)
         after[0]['input']['sea_plan_qty']='139'
         after[0]['result']=calculate(after[0]['input'],db.get(Rule,version.rule_id).package)
-        version.items=after
-        db.flush()
-        old_rev=version.revision
+        old_rev=version.revision+1
+        db.execute(Version.__table__.update().where(Version.id==version_id).values(items=after,revision=old_rev))
         # Original 0009 wire format: only the inverse, no precomputed redo payload.
         inverse={'changed':{before[0]['id']:[{'input':before[0]['input'],'result':before[0]['result']},[]]},
                  'removed':[],'created':[],'basis':{},'order':None}
@@ -114,6 +115,7 @@ def exercise_migration(dialect):
         assert avatar.status_code==200 and avatar.json()['avatar_preset']=='order'
         state=client.get(path).json()
         assert state['undo']=={'label':'修改计划明细','count':1} and state['redo'] is None
+        assert state['summary']['total']==len(after)
         response=client.post(path+'/undo',headers={'Idempotency-Key':'post-upgrade-undo'},json={'revision':old_rev})
         assert response.status_code==200,response.text
         undo=client.get(path).json()
@@ -136,7 +138,7 @@ def exercise_migration(dialect):
     assert 'usage_days' not in inspect(engine).get_table_names()
     with SessionLocal() as db:
         assert db.scalar(text('SELECT version_num FROM alembic_version'))=='0009'
-        assert db.get(Version,version_id).items==after
+        assert db.scalar(select(Version.items).where(Version.id==version_id))==after
         assert db.get(PlanUndo,(version_id,final['revision'])).label=='修改计划明细'
     engine.dispose()
     print(dialect,'upgrade, undo, redo, downgrade verified')

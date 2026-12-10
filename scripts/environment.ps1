@@ -77,7 +77,7 @@ function Sync-FrontendSource {
             $files += @(Get-ChildItem -LiteralPath $directory -Recurse -File -Force)
         }
     }
-    $files += @(Get-ChildItem -LiteralPath $source -File -Force | Where-Object { $_.Name -match '^(package(-lock)?\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig.*\.json|vite\.config\.[cm]?[jt]s|index\.html)$' })
+    $files += @(Get-ChildItem -LiteralPath $source -File -Force | Where-Object { $_.Name -match '^(package(-lock)?\.json|compressed-assets\.mjs|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig.*\.json|vite\.config\.[cm]?[jt]s|index\.html)$' })
     $next = @()
     foreach ($file in $files) {
         if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Source links need explicit review: $($file.FullName)" }
