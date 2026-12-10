@@ -6,6 +6,7 @@
 !frontend/index.html
 !frontend/tsconfig*.json
 !frontend/vite.config.ts
+!frontend/compressed-assets.mjs
 !frontend/src/
 !frontend/src/**
 !frontend/public/

@@ -1,8 +1,11 @@
-import {ReactNode, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {tr} from './i18n'
 
-type Props = {rows:any[]; columns:number; inert:boolean; children:(row:any)=>ReactNode}
+type Props = {rows:any[]; pageIds?:string[]; loadRows:(ids:string[],signal:AbortSignal)=>Promise<void>;
+  columns:number; inert:boolean; children:(row:any)=>ReactNode}
 const ESTIMATE = 48
 const OVERSCAN = 12
+const WINDOW = 64
 
 function rowAt(offsets:number[], position:number){
   let lo=0, hi=offsets.length-1
@@ -16,19 +19,39 @@ function rowAt(offsets:number[], position:number){
 
 // The same row renderer and checkboxes serve every page size. Row heights may
 // vary with material labels, review reasons, column widths and compact mode.
-export default function WindowedRows({rows,columns,inert,children}:Props){
+export default function WindowedRows({rows,pageIds,loadRows,columns,inert,children}:Props){
   const body=useRef<HTMLTableSectionElement>(null)
   const heights=useRef(new Map<string,number>())
   const [revision,measure]=useState(0)
   const [viewport,setViewport]=useState({top:0,height:720})
-  const virtual=rows.length>100
+  const ids=useMemo(()=>pageIds??rows.map(row=>row.id as string),[pageIds,rows])
+  const byId=useMemo(()=>new Map(rows.map(row=>[row.id,row])),[rows])
+  const virtual=!!pageIds||ids.length>100
   const offsets=useMemo(()=>{
     const result=[0]
-    if(virtual)for(const row of rows)result.push(result[result.length-1]+(heights.current.get(row.id)??ESTIMATE))
+    if(virtual)for(const id of ids)result.push(result[result.length-1]+(heights.current.get(id)??ESTIMATE))
     return result
-  },[virtual,rows,revision])
+  },[virtual,ids,revision])
   const first=virtual?Math.max(0,rowAt(offsets,viewport.top)-OVERSCAN):0
-  const last=virtual?Math.min(rows.length,rowAt(offsets,viewport.top+viewport.height)+1+OVERSCAN):rows.length
+  const last=virtual?Math.min(ids.length,rowAt(offsets,viewport.top+viewport.height)+1+OVERSCAN):ids.length
+  const loader=useRef(loadRows)
+  useLayoutEffect(()=>{loader.current=loadRows},[loadRows])
+  const [failed,setFailed]=useState(''),[retry,setRetry]=useState(0)
+  const visibleIds=ids.slice(first,last)
+  const missing=pageIds?visibleIds.findIndex(id=>!byId.has(id)):-1
+  const onscreen=virtual?Math.max(0,rowAt(offsets,viewport.top)-first+1):0
+  const visibleMissing=visibleIds.findIndex((id,i)=>i>=onscreen&&!byId.has(id))
+  const messageRow=visibleMissing>=0?visibleMissing:missing
+  const start=missing<0?-1:Math.floor((first+missing)/WINDOW)*WINDOW
+  useEffect(()=>{
+    if(inert||!pageIds||start<0)return
+    const controller=new AbortController()
+    setFailed('')
+    loader.current(pageIds.slice(start,start+WINDOW),controller.signal).catch((error:Error)=>{
+      if(!controller.signal.aborted)setFailed(error.message||tr('读取失败','Could not load rows'))
+    })
+    return ()=>controller.abort()
+  },[pageIds,start,inert,retry])
   useLayoutEffect(()=>{
     const scroll=body.current?.closest<HTMLElement>('.plan-scroll')
     if(!virtual||!scroll)return
@@ -45,11 +68,11 @@ export default function WindowedRows({rows,columns,inert,children}:Props){
   },[virtual])
   useLayoutEffect(()=>{
     if(!virtual||!body.current)return
-    const elements=Array.from(body.current.rows).filter(el=>el.getAttribute('aria-hidden')!=='true')
+    const elements=Array.from(body.current.querySelectorAll<HTMLTableRowElement>('tr[data-material-row]'))
     const observer=new ResizeObserver(()=>{
       let changed=false
-      elements.forEach((el,i)=>{
-        const height=el.getBoundingClientRect().height,id=rows[first+i]?.id
+      elements.forEach(el=>{
+        const height=el.getBoundingClientRect().height,id=el.dataset.materialRow
         if(id && height>0 && heights.current.get(id)!==height){
           heights.current.set(id,height)
           changed=true
@@ -65,7 +88,14 @@ export default function WindowedRows({rows,columns,inert,children}:Props){
   }
   return <tbody ref={body} inert={inert}>
     {virtual&&spacer(offsets[first])}
-    {rows.slice(first,last).map(children)}
-    {virtual&&spacer(offsets[rows.length]-offsets[last])}
+    {visibleIds.map((id,i)=>{
+      const row=byId.get(id)
+      if(row)return children(row)
+      return <tr key={id} aria-busy={!failed} className="row-placeholder" style={{height:ESTIMATE}}>
+        <td colSpan={columns}>{i===messageRow&&(failed?<><span role="alert">{failed} </span>
+          <button className="text-button" onClick={()=>setRetry(n=>n+1)}>{tr('重试','Retry')}</button></>:tr('正在读取…','Loading…'))}</td>
+      </tr>
+    })}
+    {virtual&&spacer(offsets[ids.length]-offsets[last])}
   </tbody>
 }

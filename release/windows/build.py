@@ -154,8 +154,9 @@ def build(args):
                     add_file(z,path,path.relative_to(source))
             for path in sorted(ui.rglob('*')):
                 if path.is_file():
-                    if (path.suffix not in ('.js','.html','.css','.svg','.webp','.woff2','.json','.txt')
-                            or path.name.lower() == 'signature.png'):
+                    asset = path.with_suffix('') if path.suffix in ('.br', '.gz') else path
+                    if (asset != path and (asset.suffix not in ('.js', '.css', '.svg') or not asset.is_file())
+                            or asset.suffix not in ('.js','.html','.css','.svg','.webp','.woff2','.json','.txt')):
                         raise ValueError(f'Unexpected frontend asset {path.name}')
                     add_file(z,path,'frontend/dist/'+path.relative_to(ui).as_posix())
             for filename in ('initialize-desktop.ps1','show-initial-admin.ps1'):

@@ -1,4 +1,5 @@
 import mimetypes
+import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -6,14 +7,15 @@ from collections import defaultdict
 import os
 import time
 import uuid
-from fastapi import FastAPI, Depends, Request, Response, HTTPException
+from fastapi import APIRouter, FastAPI, Depends, Request, Response, HTTPException
 from fastapi.responses import RedirectResponse, FileResponse, JSONResponse
-from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ConfigDict
+from .http_compression import BuildAssets, PlanReadRoute
+from pydantic import BaseModel, Field, ConfigDict, ValidationError
 from sqlalchemy import select, delete, text, func
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm.exc import StaleDataError
+from sqlalchemy.orm import aliased, defer, load_only
 from sqlalchemy.exc import IntegrityError
 from .db import *
 from .auth import login, public_user, authenticate, hash_token, role, scope, password_change
@@ -48,8 +50,9 @@ async def lifespan(app):
         workers[0].set()
         for t in workers[1]:t.join(timeout=2)
 
-app=FastAPI(title='计划审核',version='2.5.0',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
+app=FastAPI(title='计划审核',version='2.5.1',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
 PREFIX=API_PREFIX
+plan_reads=APIRouter(route_class=PlanReadRoute)
 
 @app.middleware('http')
 async def guards(request,call_next):
@@ -78,6 +81,9 @@ async def guards(request,call_next):
     response.headers['X-Frame-Options']='DENY'
     response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'"
     if '/api/' in request.url.path:response.headers['Cache-Control']='no-store'
+    elif response.status_code in (200,206,304) and request.url.path.startswith(BASE_PATH+'/assets/'):
+        # Vite fingerprints every file mounted under this path.
+        response.headers['Cache-Control']='public, max-age=31536000, immutable'
     return response
 
 @app.exception_handler(StaleDataError)
@@ -95,7 +101,7 @@ async def business_error(request,exc):
 @app.get(PREFIX+'/health')
 def health():
     ready=readiness()
-    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.5.0','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
+    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.5.1','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
 
 @app.get('/health/live')
 def health_live():return {'status':'ok','app':'plan-review'}
@@ -175,10 +181,17 @@ def warehouses(ctx=Depends(context,scope="function")):
              'region': EUROPE if market_key(w.market) in MARKET_NAMES else None}
             for w in ordered_warehouses(allowed)]
 
-@app.get(PREFIX+'/batches')
+@plan_reads.get(PREFIX+'/batches')
 def batches(ctx=Depends(context,scope="function")):
     db,user=ctx
-    return [svc.batch_json(db,b) for b in db.scalars(select(Batch).where(svc.visible_batch_filter(db,user)).order_by(Batch.updated_at.desc()))]
+    reviewer=aliased(User)
+    plans=(select(Batch,Version,User.name,Warehouse.name,reviewer).join(Version,Version.id==Batch.current_id)
+           .join(User,User.id==Batch.owner).join(Warehouse,Warehouse.code==Batch.warehouse)
+           .outerjoin(reviewer,reviewer.id==Version.reviewer_id)
+           .options(defer(Version.items),load_only(reviewer.id,reviewer.active,reviewer.roles,reviewer.warehouses))
+           .where(svc.visible_batch_filter(db,user)).order_by(Batch.updated_at.desc()))
+    return [svc.batch_summary(b,v,owner,warehouse,svc.effective_assignment(b,v,assigned))
+            for b,v,owner,warehouse,assigned in db.execute(plans)]
 
 @app.post(PREFIX+'/batches')
 def create_batch(data:dict,request:Request,ctx=Depends(context,scope="function")):
@@ -296,9 +309,11 @@ def review_records_workbook(version_id:str,handoff:str='',lang:str='zh-CN',ctx=D
     return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                     headers={'Content-Disposition':"attachment; filename*=UTF-8''"+quote(name),'Cache-Control':'private, no-store'})
 
-@app.get(PREFIX+'/versions/{version_id}')
-def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:int=30,column_filters:str='{}',sort_key:str='',sort_direction:str='asc',include_batch_context:bool=False,table_view:bool=False,include_column_options:bool=True,ctx=Depends(context,scope="function")):
-    db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False)
+TABLE_WINDOW = 64
+
+
+def table_page(user,ver,package,q,filter,page,page_size,column_filters,sort_key,sort_direction,
+               table_view,include_column_options,window_size):
     facets={key:set() for key,_,kind in COLUMNS if kind=='enum'} if include_column_options else {}
     rows=query_items(ver.items,q,filter,column_filters,sort_key,sort_direction,reviewing=has_role(user,'REVIEWER') and ver.state in ('SUBMITTED','IN_REVIEW'),version_state=ver.state,facets=facets)
     groups={}
@@ -308,26 +323,82 @@ def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:in
             candidates=rows if filter=='all' else query_items(ver.items,q,'all',column_filters,version_state=ver.state)
         groups=review_group_progress(candidates)
     page_size=max(1,min(page_size,MAX_ROWS));page=max(page,1)
-    rule=db.get(Rule,ver.rule_id);snap=db.get(Snapshot,ver.snapshot_id) if ver.snapshot_id else None;latest_rule=svc.active_rule(db,batch.warehouse)
+    page_rows=rows[(page-1)*page_size:page*page_size]
+    window=min(max(window_size,0),TABLE_WINDOW)
+    result={'page':page,'page_size':page_size,'total':len(rows),'summary':svc.version_counts(ver),'review_groups':groups,
+            'column_options':{key:sorted(values) for key,values in facets.items()}}
+    if window and len(page_rows)>window:
+        result['page_ids']=[row['id'] for row in page_rows]
+        positions={row['id']:i for i,row in enumerate(ver.items)}
+        result['page_positions']=[positions[id_] for id_ in result['page_ids']]
+        page_rows=page_rows[:window]
+    result['items']=[table_item(row,ver.state,table_view,package) for row in page_rows]
+    return result
+
+
+@app.get(PREFIX+'/versions/{version_id}')
+def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:int=30,column_filters:str='{}',sort_key:str='',sort_direction:str='asc',include_batch_context:bool=False,table_view:bool=False,include_column_options:bool=True,ctx=Depends(context,scope="function"),window_size:int=0):
+    db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False)
+    rule=db.get(Rule,ver.rule_id)
+    snap=db.get(Snapshot,ver.snapshot_id,options=[defer(Snapshot.items)]) if ver.snapshot_id else None
+    latest_rule=svc.active_rule(db,batch.warehouse)
     return {'id':ver.id,'seq':ver.seq,'revision':ver.revision,'state':ver.state,'batch_id':batch.id,'owner':batch.owner,
             **svc.assignment(db,batch,ver),
             'last_handoff':next(iter(review_ledger.transfers(db,batch,ver,latest=True)),None) if ver.state!='DRAFT' or ver.reviewer_id else None,
             **svc.plan_undo.hints(db,user,batch,ver),
             **({'batch_current_id':batch.current_id,'batch_state':batch.state,'batch_updated_at':batch.updated_at} if include_batch_context else {}),
-            'items':[table_item(r,ver.state,table_view,rule.package) for r in rows[(page-1)*page_size:page*page_size]],'total':len(rows),'summary':svc.summary(ver.items),'review_groups':groups,
-            'columns':review_columns(db,batch,ver,rule,snap,FILES,COLUMNS),'column_options':{key:sorted(values) for key,values in facets.items()},
-            'page':page,'page_size':page_size,'snapshot':{'id':snap.id,'name':snap.name,'as_of':snap.as_of,'basis':snap.basis,'net_mode':snap.net_mode} if snap else None,
+            **table_page(user,ver,rule.package,q,filter,page,page_size,column_filters,sort_key,sort_direction,table_view,include_column_options,window_size),
+            'columns':review_columns(db,batch,ver,rule,snap,FILES,COLUMNS),
+            'snapshot':{'id':snap.id,'name':snap.name,'as_of':snap.as_of,'basis':snap.basis,'net_mode':snap.net_mode} if snap else None,
             'rule':{'id':rule.id,'name':rule.name,'published_at':rule.published_at,'params':rule.package['params'],'model':rule.package.get('model','0804'),'v3_revision':rule.package.get('v3_revision'),'has_material_basis':bool(rule.package.get('master_data') or rule.package.get('target_policy'))},
             'latest_rule_id':latest_rule.id,'latest_rule_name':latest_rule.name}
 
 def filter_items(items,q='',filter='all'):
     return query_items(items,q,filter)
 
-@app.post(PREFIX+'/versions/{version_id}/table')
-def plan_table(version_id:str,column_filters:dict,q:str='',filter:str='all',page:int=1,page_size:int=30,sort_key:str='',sort_direction:str='asc',ctx=Depends(context,scope="function")):
+@plan_reads.post(PREFIX+'/versions/{version_id}/table')
+def plan_table(version_id:str,column_filters:dict,q:str='',filter:str='all',page:int=1,page_size:int=30,sort_key:str='',sort_direction:str='asc',window_size:int=0,ctx=Depends(context,scope="function")):
     # Checklist selections can contain thousands of material numbers. Keep them out of URLs.
     return get_version(version_id,q,filter,page,page_size,column_filters,sort_key,sort_direction,
-                       include_batch_context=True,table_view=True,include_column_options=False,ctx=ctx)
+                       include_batch_context=True,table_view=True,include_column_options=False,ctx=ctx,window_size=window_size)
+
+
+class RowWindow(BaseModel):
+    revision:int
+    ids:list[str]=Field(min_length=1,max_length=TABLE_WINDOW)
+    positions:list[int]|None=Field(default=None,max_length=TABLE_WINDOW)
+
+
+@plan_reads.post(PREFIX+'/versions/{version_id}/table-rows')
+def table_rows(version_id:str,window:RowWindow,ctx=Depends(context,scope="function")):
+    db,user=ctx
+    version=db.get(Version,version_id,options=[defer(Version.items)])
+    svc.demand(version is not None,'版本不存在',404)
+    batch=svc.batch_access(db,user,version.batch_id)
+    svc.demand(window.revision==version.revision,'计划已更新，请刷新',409)
+    counts=version.row_counts or {}
+    legacy=batch.state=='RETURNED' and version.state=='DRAFT' and (
+        not counts or counts.get('rejected') or counts.get('return_marked'))
+    if window.positions is not None and not legacy and db.get_bind().dialect.name in ('mysql','sqlite'):
+        svc.demand(len(window.positions)==len(window.ids) and all(0<=p<MAX_ROWS for p in window.positions),'行位置无效')
+        paths=[f'$[{p}]' for p in window.positions]
+        # Both databases support extracting several paths in one pass. Check revision in the same SELECT.
+        record=db.execute(select(func.json_extract(Version.items,*paths)).where(
+            Version.id==version.id,Version.revision==window.revision)).first()
+        svc.demand(record is not None,'计划已更新，请刷新',409)
+        value=record[0]
+        if isinstance(value,(str,bytes,bytearray)):
+            value=json.loads(value)
+        rows=[value] if len(paths)==1 else value
+        svc.demand(isinstance(rows,list) and [r.get('id') if isinstance(r,dict) else None for r in rows]==window.ids,'行位置与本版本不符')
+    else:
+        svc.reopen_legacy_rejections(batch,version)
+        wanted=set(window.ids)
+        indexed={row['id']:row for row in version.items if row['id'] in wanted}
+        svc.demand(len(indexed)==len(wanted),'所选记录不属于当前版本')
+        rows=[indexed[id_] for id_ in window.ids]
+    package=db.get(Rule,version.rule_id).package
+    return {'revision':version.revision,'items':[table_item(row,version.state,True,package) for row in rows]}
 
 @app.post(PREFIX+'/versions/{version_id}/column-options/{column}')
 def plan_column_options(version_id:str,column:str,column_filters:dict,q:str='',filter:str='all',ctx=Depends(context,scope="function")):
@@ -400,7 +471,9 @@ def review_summary(version_id:str,data:dict,ctx=Depends(context,scope="function"
     summary={'flags':sorted({flag for r in rows for flag in r['result']['manual_flags']}),'exception':bool(exceptions),
              'exception_count':exceptions,'count':len(rows)}
     if data.get('only_pending') is True:
-        summary.update(preserved=len(selected)-len(rows), errors=sum(r['result']['data_status']=='ERROR' for r in rows),
+        summary.update(preserved=len(selected)-len(rows),
+                       preserved_rejected=sum(releases.status(r) in releases.REJECTED for r in selected),
+                       errors=sum(r['result']['data_status']=='ERROR' for r in rows),
                        delayed=sum(r['result'].get('delay_replenishment') is True for r in rows))
     return summary
 
@@ -440,7 +513,44 @@ def action_route(action):
         return once(db,user,request,data,perform,replay_conflicts=action in (svc.plan_undo.undo,svc.plan_undo.redo),
                     on_replay=lambda:svc.version_access(db,user,version_id,lock=False))
     return endpoint
-for name,fn in [('undo',svc.plan_undo.undo),('redo',svc.plan_undo.redo),('submit',svc.submit),('claim',svc.claim),('transfer',svc.transfer),('reviews',svc.review),('finalize',svc.finalize),('return',svc.return_batch)]:
+class ReviewTableView(BaseModel):
+    q:str=''
+    filter:str='all'
+    page:int=Field(default=1,ge=1)
+    page_size:int=Field(default=15,ge=1,le=MAX_ROWS)
+    column_filters:dict=Field(default_factory=dict)
+    sort_key:str=''
+    sort_direction:str='asc'
+
+
+@app.post(PREFIX+'/versions/{version_id}/reviews')
+def save_reviews(version_id:str,data:dict,request:Request,ctx=Depends(context,scope="function")):
+    db,user=ctx
+    try:
+        view=ReviewTableView.model_validate(data['table_view']) if 'table_view' in data else None
+    except ValidationError:
+        raise HTTPException(422,'表格范围无效')
+    current=None
+    def perform():
+        nonlocal current
+        current=svc.review_access(db,user,version_id,data.get('revision'))
+        return svc.review(db,user,version_id,data,access=current)
+    def replay():
+        nonlocal current
+        current=svc.version_access(db,user,version_id,lock=False)
+    receipt=once(db,user,request,data,perform,on_replay=replay)
+    if view is None:
+        return receipt
+    batch,version=current
+    # Keep the durable idempotency receipt small. A replay reads the latest authorized projection.
+    page=table_page(user,version,db.get(Rule,version.rule_id).package,**view.model_dump(),
+                    table_view=True,include_column_options=False,window_size=TABLE_WINDOW)
+    return {**receipt,'table':{**page,'id':version.id,'revision':version.revision,'state':version.state,
+            'batch_current_id':batch.current_id,'batch_state':batch.state,'batch_updated_at':batch.updated_at,
+            **svc.assignment(db,batch,version),**svc.plan_undo.hints(db,user,batch,version)}}
+
+
+for name,fn in [('undo',svc.plan_undo.undo),('redo',svc.plan_undo.redo),('submit',svc.submit),('claim',svc.claim),('transfer',svc.transfer),('finalize',svc.finalize),('return',svc.return_batch)]:
     app.add_api_route(PREFIX+'/versions/{version_id}/'+name,action_route(fn),methods=['POST'])
 
 @app.post(PREFIX+'/batches/{batch_id}/copy')
@@ -513,6 +623,7 @@ app.include_router(usage_router,prefix=PREFIX)
 app.include_router(mail_router,prefix=PREFIX)
 app.include_router(catalog_router,prefix=PREFIX)
 app.include_router(catalog_publication_router,prefix=PREFIX)
+app.include_router(plan_reads)
 
 @app.get('/')
 @app.get(BASE_PATH)
@@ -521,8 +632,9 @@ def root(request:Request):
     return RedirectResponse(BASE_PATH+'/'+('?' + query if query else ''),status_code=307)
 # Windows may register .svg as image/svg, which browsers reject with nosniff.
 mimetypes.add_type('image/svg+xml', '.svg')
+mimetypes.add_type('font/woff2', '.woff2')
 dist=UI_DIR
-if (dist/'assets').exists():app.mount(BASE_PATH+'/assets',StaticFiles(directory=dist/'assets'),name='assets')
+if (dist/'assets').exists():app.mount(BASE_PATH+'/assets',BuildAssets(directory=dist/'assets'),name='assets')
 @app.get(BASE_PATH+'/favicon.svg')
 def favicon():return FileResponse(dist/'favicon.svg',media_type='image/svg+xml')
 @app.get(BASE_PATH+'/{path:path}')

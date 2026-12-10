@@ -34,7 +34,7 @@ type QuickDecision='APPROVED'|'REJECTED'
 type RejectDraft={id:string; anchor:HTMLButtonElement; reason:string}
 type RowFeedback={id:string; code:string; decision:QuickDecision; stage:'saving'|'saved'|'error'; message:string; revision:number}
 export type MailDestination={section:'released'|'returned';round:string}
-export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,notify,onDirty,onOpenBatch,backLabel=systemText("返回计划列表")}:{mailDestination?:MailDestination|null;backLabel?:string;onOpenBatch:(id:string)=>void;onDirty:(v:boolean)=>void;batchId:string;user:any;onBack:()=>void;onUpdate:()=>void;notify:(s:string)=>void}){
+export default function PlanView({batchId,initialVersion,mailDestination,user,onBack,onUpdate,notify,onDirty,onOpenBatch,backLabel=systemText("返回计划列表")}:{initialVersion?:string;mailDestination?:MailDestination|null;backLabel?:string;onOpenBatch:(id:string)=>void;onDirty:(v:boolean)=>void;batchId:string;user:any;onBack:()=>void;onUpdate:()=>void;notify:(s:string)=>void}){
  const focus=usePlanFocus(notify)
  const mailEntry=useRef(mailDestination)
  const [batch,setBatch]=useState<any>(null),[ver,setVer]=useState<any>(null),[versionId,setVersionId]=useState(''),[q,setQ]=useState(''),[filter,setFilter]=useState('all'),[page,setPage]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState(''),[issueRows,setIssueRows]=useState<any[]>([])
@@ -81,9 +81,14 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
  const [rejectDraft,setRejectDraft]=useState<RejectDraft|null>(null)
  const keyboardReview=useRef<{trigger:HTMLButtonElement;nextId?:string}|null>(null)
  const lock=useRef(false)
+ const quickWrites=useRef(false)
+ const quickQueue=useRef<{row:any;decision:QuickDecision;reason:string}[]>([])
+ const pendingQuick=useRef(new Map<string,QuickDecision>())
+ const [pendingQuickRows,setPendingQuickRows]=useState(new Map<string,QuickDecision>())
  const filterContext='?q='+encodeURIComponent(q)+'&filter='+encodeURIComponent(filter)
  const tableQuery=filterContext+'&sort_key='+encodeURIComponent(tableState.sortKey)+'&sort_direction='+tableState.sortDirection
- const versionQuery=tableQuery+'&page='+page+'&page_size='+(capacity==='all'?10000:capacity)
+ const pageSize=capacity==='all'?10000:Number(capacity)
+ const versionQuery=tableQuery+'&page='+page+'&page_size='+pageSize+'&window_size=64'
  const queryIdentity=versionQuery+JSON.stringify(tableState.filters)
  function changeTable(next:TableState){
   if(JSON.stringify(next.filters)!==JSON.stringify(tableState.filters))setSelected(new Set())
@@ -105,12 +110,16 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   const overview='/batches/'+batchId+'?include_events=false'
   setReadError('')
   try{
-   let summary=refreshBatch||!batch?await api(overview,undefined,'GET',undefined,signal):batch
+   const readTable=(vid:string)=>api('/versions/'+vid+'/table'+versionQuery,tableState.filters,'POST',undefined,signal)
+   const hint=id||versionId||(!mailEntry.current?initialVersion:undefined)
+   const [overviewData,earlyVersion]=await Promise.all([
+    refreshBatch||!batch?api(overview,undefined,'GET',undefined,signal):batch,hint?readTable(hint):null])
+   let summary=overviewData
    const target=mailEntry.current
    const round=target&&summary.versions.find((v:{id:string;state:string})=>v.id===target.round&&
     (target.section!=='released'||['RELEASED_WITH_RETURNS','APPROVED'].includes(v.state)))
    const vid=id||versionId||round?.id||summary.current_id
-   const version=await api('/versions/'+vid+'/table'+versionQuery,tableState.filters,'POST',undefined,signal)
+   const version=vid===hint&&earlyVersion?earlyVersion:await readTable(vid)
    if(seq!==requestSeq.current)return
    if(summary.current_id!==version.batch_current_id||summary.state!==version.batch_state||summary.updated_at!==version.batch_updated_at){
     summary=await api(overview,undefined,'GET',undefined,signal)
@@ -188,7 +197,8 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   if(stage||key==='pending'||key==='reviewed'){setFilter(stage?key:'all');setPage(1)}
  },[ver?.state,filter])
  const dirty=Object.keys(edits).length>0
- const unsaved=dirty||drawerDirty
+ const unsaved=dirty||drawerDirty||pendingQuickRows.size>0
+ useEffect(()=>()=>{quickQueue.current.length=0},[])
  useEffect(()=>{
   if(!reviewStage||busy||unsaved||detail||dialog||history||ledgerOpen||pending)return
   const controller=new AbortController()
@@ -206,6 +216,42 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   return()=>{controller.abort();clearInterval(timer);window.removeEventListener('focus',sync);document.removeEventListener('visibilitychange',sync)}
  },[reviewStage,ver?.id,ver?.revision,ver?.batch_current_id,busy,unsaved,detail,dialog,history,ledgerOpen,pending,queryIdentity])
  useEffect(()=>{onDirty(unsaved);const unload=(e:BeforeUnloadEvent)=>{if(unsaved){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',unload);return()=>{onDirty(false);window.removeEventListener('beforeunload',unload)}},[unsaved,onDirty])
+ async function saveReviews(data:{revision:number;ids:string[];[key:string]:unknown}){
+  const result=await api('/versions/'+ver.id+'/reviews',{...data,table_view:{q,filter,page,page_size:pageSize,
+   column_filters:tableState.filters,sort_key:tableState.sortKey,sort_direction:tableState.sortDirection}})
+  return {...result,priorRevision:data.revision,affectedIds:new Set(data.ids)}
+ }
+ function applyReviewPage(update:any,priorRevision:number,affected:Set<string>){
+  ++requestSeq.current
+  if(draftBase.current)draftBase.current.revision=update.revision
+  setVer((current:any)=>{
+   let items=update.items
+   if(current.revision===priorRevision&&update.page_ids){
+    const loaded=new Map(current.items.filter((r:any)=>!affected.has(r.id)).map((r:any)=>[r.id,r]))
+    for(const row of items)loaded.set(row.id,row)
+    items=update.page_ids.filter((id:string)=>loaded.has(id)).map((id:string)=>loaded.get(id))
+   }
+   return {...current,...update,items,page_ids:update.page_ids,page_positions:update.page_positions}
+  })
+  setBatch((current:any)=>({...current,state:update.batch_state,updated_at:update.batch_updated_at,
+   revision:update.revision,summary:update.summary,versions:current.versions.map((v:any)=>v.id===update.id?{...v,state:update.state}:v)}))
+  setPage(Math.min(page,Math.max(1,Math.ceil(update.total/update.page_size))))
+ }
+ async function loadRows(ids:string[],signal:AbortSignal){
+  const identity=loadedPath.current,initial=ver
+  try{
+   const positions=initial.page_positions&&ids.map(id=>initial.page_positions[initial.page_ids.indexOf(id)])
+   const data=await api('/versions/'+initial.id+'/table-rows',{revision:initial.revision,ids,positions},'POST',undefined,signal)
+   if(!signal.aborted&&loadedPath.current===identity)setVer((current:any)=>{
+    if(current?.page_ids!==initial.page_ids||current.revision!==data.revision)return current
+    const loaded=new Map([...current.items,...data.items].map(r=>[r.id,r]))
+    return {...current,items:current.page_ids.filter((id:string)=>loaded.has(id)).map((id:string)=>loaded.get(id))}
+   })
+  }catch(e:any){
+   if(!signal.aborted&&loadedPath.current===identity&&e.status===409&&!lock.current)void load(initial.id,true)
+   throw e
+  }
+ }
  async function execute(fn:()=>Promise<any>,message?:string,direction?:HistoryDirection){
   if(lock.current)throw new Error(systemText("操作正在处理"))
   lock.current=true;setBusy(true);setError('');setIssueRows([]);setIssueListOpen(false)
@@ -214,8 +260,13 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
    if(result.version_id&&result.version_id!==ver.id){setFilter('all');setQ('');setTableState(EMPTY_TABLE);setPage(1);setSelected(new Set())}
    if(message)notify(message)
    const move=direction?{direction,from:ver.revision,to:result.revision}:undefined
-   await load(result?.version_id||ver.id,true,move)
-   onUpdate()
+   if(result.table&&result.table.id===ver.id&&result.table.batch_current_id===ver.id&&result.table.reviewer_id===user.id&&
+      loadedPath.current===ver.id+queryIdentity&&result.table.revision===result.revision){
+    applyReviewPage(result.table,result.priorRevision,result.affectedIds)
+   }else{
+    await load(result?.version_id||ver.id,true,move)
+    onUpdate()
+   }
    return result
   }catch(e:any){
    setError(e.message);setIssueRows(e.detail?.issues||[])
@@ -262,10 +313,15 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
  async function openDetail(row:any,trigger:HTMLButtonElement){
   setBusy(true);setError('')
   try{
-   const [result,current]=await Promise.all([api('/versions/'+ver.id+'/selection'+tableQuery,tableState.filters),api(`/versions/${ver.id}/items/${row.id}`)])
+   const [result,current]=await Promise.all([filteredIds(),api(`/versions/${ver.id}/items/${row.id}`)])
    detailTrigger.current=trigger
    setQueue(result.ids.includes(row.id)?result.ids:[row.id]);setDrawerDirty(false);setDetail(current)
   }catch(e:any){setError(e.message)}finally{setBusy(false)}
+ }
+ function filteredIds(){
+  const ids:string[]=ver.page_ids??ver.items.map((row:any)=>row.id)
+  if(!staleRows&&ids.length===ver.total)return Promise.resolve({ids})
+  return api('/versions/'+ver.id+'/selection'+tableQuery,tableState.filters)
  }
  async function selectFiltered(){
   if(busy)return
@@ -273,7 +329,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   const seq=requestSeq.current
   setBusy(true);setError('')
   try{
-   const result=await api('/versions/'+ver.id+'/selection'+tableQuery,tableState.filters)
+   const result=await filteredIds()
    if(seq===requestSeq.current)setSelected(new Set(result.ids))
   }catch(e:any){setError(e.message)}finally{setWorkingOn(null);setBusy(false)}
  }
@@ -294,25 +350,38 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   setSelected(new Set());setDialog('')
  }
  async function quickDecision(row:any,decision:QuickDecision,trigger:HTMLButtonElement,fromKeyboard:boolean,reason=''){
-  if(lock.current||busy||row.decision)return
+  if((lock.current||busy)&&!quickWrites.current||row.decision||pendingQuick.current.has(row.id))return
   const nextIndex=ver.items.findIndex((item:any)=>item.id===row.id)+1
   keyboardReview.current=fromKeyboard?{trigger,nextId:ver.items.slice(nextIndex).find((item:any)=>!item.decision)?.id}:null
-  const item={id:row.id,code:row.input.material_code,decision,revision:ver.revision}
-  setRowFeedback({...item,stage:'saving',message:systemText('正在保存…')})
+  pendingQuick.current.set(row.id,decision);setPendingQuickRows(new Map(pendingQuick.current))
+  quickQueue.current.push({row,decision,reason})
+  if(decision==='REJECTED')setRejectDraft(null)
+  if(quickWrites.current)return
+  quickWrites.current=true
+  let revision=ver.revision
   try{
-   const saved=await execute(()=>api('/versions/'+ver.id+'/reviews',{
-    revision:ver.revision,ids:[row.id],only_pending:true,decision,
-    ...(decision==='REJECTED'?{reason:reason.trim()}:{})
-   }))
-   if(decision==='REJECTED')setRejectDraft(null)
-   const outcome=decision==='REJECTED'?systemText('不批准'):saved.exception_count?systemText('例外批准'):systemText('已批准')
-   setRowFeedback({...item,revision:saved.revision,stage:'saved',message:saved.count?outcome:systemText('该行已有复审决定')})
-  }catch(e:any){
-   setRowFeedback({...item,stage:'error',message:e.message})
+   while(quickQueue.current.length){
+    const next=quickQueue.current.shift()!
+    const item={id:next.row.id,code:next.row.input.material_code,decision:next.decision,revision}
+    try{
+     const saved=await execute(()=>saveReviews({revision,ids:[item.id],only_pending:true,decision:item.decision,reason:next.reason.trim()}))
+     revision=saved.revision
+     const outcome=item.decision==='REJECTED'?systemText('不批准'):saved.exception_count?systemText('例外批准'):systemText('已批准')
+     setRowFeedback({...item,revision,stage:'saved',message:saved.count?outcome:systemText('该行已有复审决定')})
+    }catch(e:any){
+     const message=quickQueue.current.length?e.message+tr('。后续点击尚未保存。','. Subsequent decisions were not saved.'):e.message
+     setRowFeedback({...item,stage:'error',message});setError(message)
+     quickQueue.current.length=0
+     break
+    }
+    pendingQuick.current.delete(item.id);setPendingQuickRows(new Map(pendingQuick.current))
+   }
+  }finally{
+   quickWrites.current=false;pendingQuick.current.clear();setPendingQuickRows(new Map())
   }
  }
  function requestQuickDecision(row:any,decision:QuickDecision,trigger:HTMLButtonElement,fromKeyboard:boolean){
-  if(lock.current||busy||row.decision)return
+  if((lock.current||busy)&&!quickWrites.current||row.decision||pendingQuick.current.has(row.id))return
   if(decision==='APPROVED'){
    setRejectDraft(null)
    void quickDecision(row,decision,trigger,fromKeyboard)
@@ -335,13 +404,13 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   return <span className="quick-row-actions">{(['APPROVED','REJECTED'] as const).map(decision=>{
    const approve=decision==='APPROVED',Icon=approve?Check:Ban
    const label=approve?systemText('批准'):tr('不批准','Reject')
-   const saving=feedback?.stage==='saving'&&feedback.decision===decision
+   const saving=pendingQuickRows.get(row.id)===decision
    const expanded=!approve&&rejectDraft?.id===row.id
    return <button key={decision} type="button" className={approve?'quick-approve':'quick-reject'} data-usage-target={approve?'approve':'reject'}
     data-quick-decision={decision} data-quick-row={row.id} aria-busy={saving||undefined}
     aria-haspopup={approve?undefined:'dialog'} aria-expanded={approve?undefined:expanded} aria-controls={expanded?'reject-reason-'+row.id:undefined}
     data-unconfirmed={feedback?.stage==='error'&&feedback.decision===decision||undefined}
-    title={expanded?tr('再次点击，确认不批准','Click again to confirm rejection'):feedback?.stage==='error'&&feedback.decision===decision?feedback.message:label} aria-label={label+' '+row.input.material_code} aria-disabled={busy||undefined}
+    title={expanded?tr('再次点击，确认不批准','Click again to confirm rejection'):feedback?.stage==='error'&&feedback.decision===decision?feedback.message:label} aria-label={label+' '+row.input.material_code} aria-disabled={pendingQuickRows.has(row.id)||(busy&&!quickWrites.current)||undefined}
     onKeyDown={event=>{if(!approve&&event.repeat&&['Enter',' '].includes(event.key))event.preventDefault()}}
     onClick={event=>requestQuickDecision(row,decision,event.currentTarget,event.detail===0)}><Icon size={16}/></button>
   })}</span>
@@ -365,7 +434,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
  async function finishItem(values:any,next:boolean,review:boolean){
   const successor=next&&position+1<queue.length?await api(`/versions/${ver.id}/items/${queue[position+1]}`):null
   if(review){
-   const result=await execute(()=>api(`/versions/${ver.id}/reviews`,{revision:ver.revision,ids:[detail.id],...values}))
+   const result=await execute(()=>saveReviews({revision:ver.revision,ids:[detail.id],...values}))
    if(result.skipped?.length)throw new Error(result.skipped[0].reason)
    notify(result.exception_count?systemText("已保存为例外批准"):systemText("复审决定已保存"))
   }else{
@@ -394,7 +463,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
     else if(dialog==='return'&&splitReady){path=`/versions/${ver.id}/return`;body.mode='release_approved'}
     else if(dialog==='rejectPlan')path=`/versions/${ver.id}/finalize`
     else path=`/versions/${ver.id}/${dialog}`
-    const r=await execute(()=>api(path,body,method));setDialog('');setSelected(new Set())
+    const r=await execute(()=>dialog==='review'?saveReviews(body):api(path,body,method));setDialog('');setSelected(new Set())
     if(['submit','finalize','rejectPlan','return'].includes(dialog))signalWorkflowCompletion(user.id)
     if(dialog==='review'){
      setBulkMode(false)
@@ -424,6 +493,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
  const rejectRow=reviewing&&rejectDraft?ver.items.find((row:any)=>row.id===rejectDraft.id&&!row.decision):null
  const approvedCount=(counts.review_approved||0)+(counts.review_exception||0)
  const splitReady=approvedCount>0&&rejectedCount>0&&counts.total===approvedCount+rejectedCount
+ const allApproved=counts.total>0&&approvedCount===counts.total&&rejectedCount===0
  const progress={total:counts.total,reviewed:counts.reviewed,pending:counts.total-counts.reviewed,approved:counts.review_approved||0,exception:counts.review_exception||0,rejected:counts.rejected,returned:counts.return_marked}
  const reviewRecords=<button className="text-button" disabled={busy} onClick={()=>setLedgerOpen(true)}><History size={15}/>{tr('操作记录','Activity history')}</button>
  const workflowButtons=<>
@@ -432,7 +502,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
     {rejectedCount>0
      ?!approvedCount&&<button className="secondary" disabled={busy} data-usage-target="reject" onClick={()=>setDialog('rejectPlan')}><Ban size={16}/>{systemText("整单不批准")}</button>
      :<button className="primary" disabled={busy||!counts.total} data-usage-target="approve" onClick={()=>setDialog('finalize')}><CheckCheck size={17}/>{systemText("整单通过")}</button>}
-    <button className={rejectedCount?'primary':'secondary'} disabled={busy} data-usage-target="return" onClick={()=>setDialog('return')}><RotateCcw size={16}/>{splitReady?tr('放行并退回','Release and return'):systemText("退回计划")}</button>
+    {!allApproved&&<button className={rejectedCount?'primary':'secondary'} disabled={busy} data-usage-target="return" onClick={()=>setDialog('return')}><RotateCcw size={16}/>{splitReady?tr('放行并退回','Release and return'):systemText("退回计划")}</button>}
    </>}
   </>
  return <div className={"plan-view"+(focus.active?" is-focused":"")}>
@@ -459,7 +529,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
    <ReviewTabs groups={reviewStage?ver.review_groups:undefined} selected={filter} busy={busy} onSelect={key=>proceed(()=>{setFilter(key);setPage(1);setSelected(new Set())})} tabs={[['all',systemText("全部"),counts.total],...(showReturned?[['returned',systemText("需修改"),counts.return_requested]]:[]),...(counts.return_marked>0?[['return_marked',systemText("退回修改"),counts.return_marked]]:[]),...(reviewStage||counts.rejected>0?[['rejected',systemText("不批准"),counts.rejected||0]]:[]),['attention',systemText("需关注"),counts.attention],...(ver.rule?.model==='V3'?[['turnover',systemText("周转预警"),counts.turnover||0]]:[]),...(['V2','V3'].includes(ver.rule?.model)?[['delay',systemText("建议延迟"),counts.delay||0]]:[]),['WITHIN',systemText("合理"),counts.WITHIN],['BELOW',systemText("偏少"),counts.BELOW],['ABOVE',systemText("偏多"),counts.ABOVE],...(usesOpenOrders(ver.rule)?[['VERIFY',systemText('待核实'),counts.VERIFY||0]]:[]),['MANUAL',systemText("人工判断"),counts.MANUAL],['EXEMPT',systemText("免数量审核"),counts.EXEMPT],[reviewStage?'pending':'unexplained',reviewStage?systemText("未复审"):tr('填写提醒','Input reminders'),reviewStage?counts.total-counts.reviewed:counts.unexplained]]}/>
    <div className="list-toolbar"><label className="search"><Search size={16}/><input aria-label={systemText("搜索物料号或名称")} value={q} disabled={busy} onChange={e=>{const value=e.target.value;proceed(()=>{setQ(value);setPage(1);setSelected(new Set())})}} placeholder={systemText("搜索物料号或名称")}/></label><select aria-label={systemText("更多物料筛选")} disabled={busy} value={['ERROR','air','modified','abc:A','abc:B','abc:C'].includes(filter)?filter:''} onChange={e=>{const value=e.target.value;proceed(()=>{setFilter(value||'all');setPage(1);setSelected(new Set())})}}><option value="">{systemText("更多筛选")}</option><option value="ERROR">{systemText("数据错误")}</option><option value="air">{systemText("包含空运")}</option><option value="modified">{systemText("已修改")}</option><option value="abc:A">{systemText("物料分类 A")}</option><option value="abc:B">{systemText("物料分类 B")}</option><option value="abc:C">{systemText("物料分类 C")}</option></select><TableViewControls preset={view.preset} onChange={preset=>setView({preset,columns:[]})} density={density} onDensityChange={setDensity} disabled={busy}/><ColumnPicker onResetDimensions={()=>resetDimensionsRef.current?.()} disabled={busy} columns={scopedColumns} visible={viewKeys} onChange={customColumns} onReset={()=>setView({preset:'quick',columns:[]})}/><span className="spacer"/><button className="text-button" disabled={busy||!!exporting} aria-busy={exporting==='filtered'||undefined} data-usage-target="export" onClick={()=>proceed(()=>doExport('filtered'))}><ReviewPendingLabel busy={exporting==='filtered'} waiting={tr('正在导出…','Exporting…')}><Download size={14}/>{systemText("导出筛选")}</ReviewPendingLabel></button></div>
    {(editable||reviewing)&&(selected.size>0||(reviewing&&bulkMode))&&<div className="selection-bar" inert={staleRows}><strong>{selected.size?tr(`已选 ${selected.size} 行`,`${selected.size} rows selected`):systemText("勾选要复审的物料")}</strong><button className="text-button" disabled={busy||!ver.total} aria-busy={workingOn==='allRows'||undefined} onClick={selectFiltered}><ReviewPendingLabel busy={workingOn==='allRows'} waiting={tr('正在选择…','Selecting…')}>{systemText("选择全部筛选结果 (")}{ver.total})</ReviewPendingLabel></button><span className="spacer"/>{editable&&<><button disabled={busy} onClick={()=>proceed(()=>setDialog('reason'))}>{systemText("批量填写说明")}</button><button disabled={busy} onClick={()=>proceed(()=>setDialog('delete'))}>{systemText("移除")}</button></>}{reviewing&&<><button disabled={busy||!selected.size} aria-busy={workingOn==='selection'||undefined} onClick={openReviewSelection}><ReviewPendingLabel busy={workingOn==='selection'} waiting={systemText('正在读取…')}>{systemText("复审所选")}</ReviewPendingLabel></button></>}<button aria-label={systemText("取消选择")} onClick={()=>{setSelected(new Set());setBulkMode(false)}}><X size={15}/></button></div>}
-   <ReviewTable resetDimensionsRef={resetDimensionsRef} loadState={staleRows?(readError?'failed':'pending'):'ready'} filterContext={filterContext} onReorder={customColumns} layoutOwner={user.id} layoutPreset={view.preset} ver={{...ver,columns:scopedColumns}} visible={viewKeys} state={tableState} onState={next=>proceed(()=>changeTable(next))} editable={editable} reviewing={reviewing} dirty={false} busy={busy} selected={selected} setSelected={setSelected} edits={edits} setNumber={setNumber} onDetail={(row,trigger)=>proceed(()=>openDetail(row,trigger))} quickActions={quickActions}/>
+   <ReviewTable rangeKey={versionId+queryIdentity} loadRows={loadRows} resetDimensionsRef={resetDimensionsRef} loadState={staleRows?(readError?'failed':'pending'):'ready'} filterContext={filterContext} onReorder={customColumns} layoutOwner={user.id} layoutPreset={view.preset} ver={{...ver,columns:scopedColumns}} visible={viewKeys} state={tableState} onState={next=>proceed(()=>changeTable(next))} editable={editable} reviewing={reviewing} dirty={false} busy={busy} selected={selected} setSelected={setSelected} edits={edits} setNumber={setNumber} onDetail={(row,trigger)=>proceed(()=>openDetail(row,trigger))} quickActions={quickActions}/>
    {editable&&!counts.total&&<div className="empty-plan-import"><button className="primary" data-usage-target="import" onClick={()=>setDialog('import')}><Upload size={16}/>{systemText("导入计划")}</button></div>}
    <div className="table-footer"><label className="page-capacity">{systemText("每页")}<select aria-label={systemText("每页显示行数")} disabled={busy} value={capacity} onChange={e=>{const value=e.target.value;proceed(()=>changeCapacity(value))}}>{pageCapacities.map(n=><option key={n} value={n}>{n==='all'?systemText("全部"):n+systemText(" 行")}</option>)}</select></label><span>{systemText("显示")} {ver.total?((page-1)*ver.page_size+1):0}–{Math.min(page*ver.page_size,ver.total)} / {ver.total} {systemText("行")}</span><span role="status" aria-atomic="true" className={showReceipt?"quick-table-feedback":"review-sr-only"} data-error={recent?.stage==='error'||undefined} title={recent?.message}>{recent&&<>{recent.code} · {recent.message}</>}</span><span className="spacer"/><span className="plan-page-controls"><button className="icon-button" aria-label={systemText("上一页")} disabled={busy||page<=1} onClick={()=>proceed(()=>setPage(page-1))}><ChevronLeft size={17}/></button><span>{page} / {Math.max(1,Math.ceil(ver.total/ver.page_size))}</span><button className="icon-button" aria-label={systemText("下一页")} disabled={busy||page*ver.page_size>=ver.total} onClick={()=>proceed(()=>setPage(page+1))}><ChevronRight size={17}/></button></span></div>
   </section>
@@ -469,7 +539,7 @@ export default function PlanView({batchId,mailDestination,user,onBack,onUpdate,n
   {detail&&<ItemDrawer key={detail.id} row={detail} ver={ver} tab={detailTab} setTab={setDetailTab} editable={editable} reviewing={reviewing} position={position} total={queue.length} onMove={advance} onDirty={setDrawerDirty} onClose={closeDetail} onSave={(v,next)=>finishItem(v,next,false)} onReview={(v,next)=>finishItem(v,next,true)}/>}
   {['return','review','reason','delete','void'].includes(dialog)&&<ActionDialog splitCount={splitReady?approvedCount:0} kind={dialog} reviewMeta={reviewMeta} count={dialog==='return'?rejectedCount:selected.size} onClose={()=>setDialog('')} onConfirm={confirmAction}/>}
   {rejectDraft&&rejectRow&&<QuickRejectPopover key={rejectDraft.id} id={'reject-reason-'+rejectDraft.id}
-   anchor={rejectDraft.anchor} code={rejectRow.input.material_code} reason={rejectDraft.reason} busy={busy}
+   anchor={rejectDraft.anchor} code={rejectRow.input.material_code} reason={rejectDraft.reason} busy={busy&&!quickWrites.current}
    error={rowFeedback&&rowFeedback.id===rejectRow.id&&rowFeedback.stage==='error'?rowFeedback.message:undefined}
    onReasonChange={reason=>setRejectDraft(current=>current&&current.id===rejectRow.id?{...current,reason}:current)}
    onClose={()=>{if(!lock.current)setRejectDraft(null)}}
@@ -602,7 +672,7 @@ function ActionDialog({kind,count,splitCount,reviewMeta,onClose,onConfirm}:{spli
  const changes=Object.fromEntries(Object.entries({reason:text.trim(),reason_code:code,air_reason:airReason.trim()}).filter(([,value])=>value!==''))
  const canSave=kind!=='reason'||Object.keys(changes).length>0
  const names:Record<string,string>={return:splitCount?tr('放行并退回','Release and return'):systemText("退回计划"),review:tr(`复审所选 ${count} 行`,`Review ${count} selected rows`),reason:systemText("批量填写说明"),delete:systemText("移除所选计划行"),void:systemText("作废计划")}
- return <Modal title={names[kind]} closeDisabled={busy} onClose={close}><div className="modal-body" inert={busy||undefined}>{error&&<Notice message={error} tone="error"/>}{kind==='review'?<><p className="muted">{systemText("待复审")} {reviewMeta.count} {systemText("行")}{reviewMeta.preserved>0&&tr(` · 已有决定 ${reviewMeta.preserved} 行`,` · ${reviewMeta.preserved} decisions already recorded`)}</p>{(reviewMeta.errors>0||reviewMeta.delayed>0)&&<Notice message={[reviewMeta.errors>0&&(systemText("数据错误 ")+reviewMeta.errors+systemText(" 行")),reviewMeta.delayed>0&&(systemText("建议延迟补货 ")+reviewMeta.delayed+systemText(" 行"))].filter(Boolean).join(' · ')}/>}<ReviewForm flags={reviewMeta.flags} exceptionCount={reviewMeta.exception_count} onDirty={setReviewDirty} onConfirm={async v=>{setBusy(true);try{await onConfirm(v)}finally{setBusy(false)}}}/></>:<form onSubmit={async e=>{e.preventDefault();if(!canSave||saving.current)return;saving.current=true;setBusy(true);setError('');try{await onConfirm(kind==='reason'?changes:{reason:text.trim()})}catch(e:any){setError(e.message)}finally{saving.current=false;setBusy(false)}}}>
+ return <Modal title={names[kind]} closeDisabled={busy} onClose={close}><div className="modal-body" inert={busy||undefined}>{error&&<Notice message={error} tone="error"/>}{kind==='review'?<><p className="muted">{systemText("待复审")} {reviewMeta.count} {systemText("行")}{reviewMeta.preserved>0&&tr(` · 已有决定 ${reviewMeta.preserved} 行`,` · ${reviewMeta.preserved} decisions already recorded`)}{reviewMeta.preserved_rejected>0&&tr(` · 其中不批准 ${reviewMeta.preserved_rejected} 行`,` · ${reviewMeta.preserved_rejected} rejected`)}</p>{(reviewMeta.errors>0||reviewMeta.delayed>0)&&<Notice message={[reviewMeta.errors>0&&(systemText("数据错误 ")+reviewMeta.errors+systemText(" 行")),reviewMeta.delayed>0&&(systemText("建议延迟补货 ")+reviewMeta.delayed+systemText(" 行"))].filter(Boolean).join(' · ')}/>}<ReviewForm flags={reviewMeta.flags} exceptionCount={reviewMeta.exception_count} onDirty={setReviewDirty} onConfirm={async v=>{setBusy(true);try{await onConfirm(v)}finally{setBusy(false)}}}/></>:<form onSubmit={async e=>{e.preventDefault();if(!canSave||saving.current)return;saving.current=true;setBusy(true);setError('');try{await onConfirm(kind==='reason'?changes:{reason:text.trim()})}catch(e:any){setError(e.message)}finally{saving.current=false;setBusy(false)}}}>
   
   {kind==='return'&&<p>{splitCount?tr(`已批准的 ${splitCount} 行将放行备料。只有不批准的 ${count} 行进入下一版，修改后再审。`,`Release ${splitCount} approved lines for ordering. Only the ${count} rejected lines go into the next draft.`):tr('本版退回修改，本次不放行备料。','Return this version for changes. No lines will be released by this action.')}</p>}
   {kind==='void'&&<p>{systemText("确认作废这份计划？作废后无法继续提交。")}</p>}

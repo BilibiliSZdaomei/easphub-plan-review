@@ -36,10 +36,16 @@ for template, _ in WORKBOOK_TEMPLATES.values():
 from backend.rules import default_package, upgrade_to_v3_1130
 assert dated_v3_template("2026-12", package=upgrade_to_v3_1130(default_package("V3")))
 assert dated_v3_template("2026-12")
-assert ui["ui_revision"] == 53
+assert ui["ui_revision"] == 55
+import gzip
+assets = Path("frontend/dist/assets")
+for ext in ("js", "css"):
+    entry = next(assets.glob(f"index-*.{ext}"))
+    assert Path(str(entry) + ".br").stat().st_size > 0
+    assert gzip.decompress(Path(str(entry) + ".gz").read_bytes()) == entry.read_bytes()
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0018"
+assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0019"
 assert Path("scripts/restore_accounts.py").is_file()
 assert Path("scripts/initialize_classification_catalogs.py").is_file()
 ' "$version"

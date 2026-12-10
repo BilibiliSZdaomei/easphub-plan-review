@@ -1,6 +1,7 @@
 import {tr, systemText, getLanguage} from './i18n'
+import './review-table-layout.css'
 import {planMessage,tableDisplay} from './planMessages'
-import {useImperativeHandle,useRef,useState,type Ref} from 'react'
+import {useImperativeHandle,useLayoutEffect,useRef,useState,type Ref} from 'react'
 import {ArrowUp,ArrowDown,ArrowUpDown,Filter,SlidersHorizontal,ExternalLink} from 'lucide-react'
 import {Badge} from './ui'
 import ColumnFilterMenu,{describeFilter} from './ColumnFilterMenu'
@@ -121,7 +122,7 @@ export function ColumnPicker({columns,visible,onChange,onReset,onResetDimensions
  </details>
 }
 
-export default function ReviewTable({ver,loadState,visible,resetDimensionsRef,layoutOwner,layoutPreset,filterContext,onReorder,quickActions,state,onState,editable,reviewing,dirty,busy=false,selected,setSelected,edits,setNumber,onDetail}:{ver:any;loadState:'ready'|'pending'|'failed';visible:string[];resetDimensionsRef:Ref<()=>void>;layoutOwner:string;layoutPreset:ViewPreset;filterContext:string;onReorder:(keys:string[])=>void;quickActions?:(row:any)=>ReactNode;state:TableState;onState:(s:TableState)=>void;editable:boolean;reviewing:boolean;dirty:boolean;busy?:boolean;selected:Set<string>;setSelected:(fn:(s:Set<string>)=>Set<string>)=>void;edits:any;setNumber:(id:string,key:string,value:string)=>void;onDetail:(r:any,trigger:HTMLButtonElement)=>void}){
+export default function ReviewTable({ver,loadState,loadRows,rangeKey,visible,resetDimensionsRef,layoutOwner,layoutPreset,filterContext,onReorder,quickActions,state,onState,editable,reviewing,dirty,busy=false,selected,setSelected,edits,setNumber,onDetail}:{ver:any;rangeKey:string;loadRows:(ids:string[],signal:AbortSignal)=>Promise<void>;loadState:'ready'|'pending'|'failed';visible:string[];resetDimensionsRef:Ref<()=>void>;layoutOwner:string;layoutPreset:ViewPreset;filterContext:string;onReorder:(keys:string[])=>void;quickActions?:(row:any)=>ReactNode;state:TableState;onState:(s:TableState)=>void;editable:boolean;reviewing:boolean;dirty:boolean;busy?:boolean;selected:Set<string>;setSelected:(fn:(s:Set<string>)=>Set<string>)=>void;edits:any;setNumber:(id:string,key:string,value:string)=>void;onDetail:(r:any,trigger:HTMLButtonElement)=>void}){
  const [filterCol,setFilterCol]=useState<(Column & {anchor:HTMLButtonElement})|null>(null)
  const dragging=useRef('')
  const pointedHeader=useRef<HTMLTableCellElement|null>(null)
@@ -135,6 +136,8 @@ export default function ReviewTable({ver,loadState,visible,resetDimensionsRef,la
  const [drop,setDrop]=useState<{key:string;edge:'before'|'after'}|null>(null)
  const [announcement,setAnnouncement]=useState('')
  const staleRows=loadState!=='ready'
+ const scroll=useRef<HTMLDivElement>(null)
+ useLayoutEffect(()=>{if(scroll.current)scroll.current.scrollTop=0},[rangeKey])
  const showProgress=useDelayedLoading(loadState==='pending')
  const catalog:Column[] = (ver.columns || []).map((c:Column)=>({...c,label:columnTitle(c)}))
  const orderedKeys = withMaterialColumns(visible)
@@ -164,12 +167,13 @@ export default function ReviewTable({ver,loadState,visible,resetDimensionsRef,la
   const rect=th.getBoundingClientRect()
   return x<rect.left+rect.width/2?'before':'after'
  }
- const pageSelected = ver.items.length > 0 && ver.items.every((r:any)=>selected.has(r.id))
- const pageMixed = !pageSelected && ver.items.some((r:any)=>selected.has(r.id))
+ const pageIds:string[]=ver.page_ids??ver.items.map((row:any)=>row.id)
+ const pageSelected = pageIds.length > 0 && pageIds.every(id=>selected.has(id))
+ const pageMixed = !pageSelected && pageIds.some(id=>selected.has(id))
  function selectPage(checked:boolean){
   setSelected(current=>{
    const next=new Set(current)
-   for(const row of ver.items){if(checked)next.add(row.id);else next.delete(row.id)}
+   for(const id of pageIds){if(checked)next.add(id);else next.delete(id)}
    return next
   })
  }
@@ -211,7 +215,7 @@ export default function ReviewTable({ver,loadState,visible,resetDimensionsRef,la
   {showProgress&&<div className="plan-query-strip" role="status">
    <span className="brand-wait-track" aria-hidden="true"/><span className="review-sr-only">{tr('正在更新明细…','Updating line items…')}</span>
   </div>}
-  <div className="table-scroll plan-scroll" aria-busy={loadState==='pending'}>
+  <div ref={scroll} className="table-scroll plan-scroll" aria-busy={loadState==='pending'}>
    <span className="review-sr-only" role="status">{announcement}</span>
    <table className="plan-table expanded-table layout-table" ref={layout.tableRef} style={layout.style} data-reordering={!!source} data-review-actions={Boolean(reviewing&&quickActions)} aria-label={systemText("计划物料")}
     onPointerOver={e=>{
@@ -272,9 +276,9 @@ export default function ReviewTable({ver,loadState,visible,resetDimensionsRef,la
      </th>})}
      <th scope="col" aria-label={systemText("操作")} className="review-actions"><div className="layout-action-head">{(actionWidth>48||!layout.customized)&&systemText("操作")}{layout.customized&&<button type="button" title={systemText("恢复当前视图默认列宽")} aria-label={systemText("恢复当前视图默认列宽")} onClick={layout.reset}><RotateCcw size={13}/></button>}</div></th>
     </tr></thead>
-    <WindowedRows inert={staleRows} rows={ver.items} columns={columns.length+(editable||reviewing?2:1)}>{(r:any)=>{
+    <WindowedRows inert={staleRows} rows={ver.items} pageIds={ver.page_ids} loadRows={loadRows} columns={columns.length+(editable||reviewing?2:1)}>{(r:any)=>{
      const marks=materialMarks(r)
-     return <tr key={r.id} className={[selected.has(r.id)&&'selected',marks.special.length>0&&'special-row',marks.highlighted&&'large-row'].filter(Boolean).join(' ')}>
+     return <tr key={r.id} data-material-row={r.id} className={[selected.has(r.id)&&'selected',marks.special.length>0&&'special-row',marks.highlighted&&'large-row'].filter(Boolean).join(' ')}>
      {(editable||reviewing)&&<td className="check-cell"><input type="checkbox" aria-label={systemText("选择 ")+r.input.material_code} disabled={busy} checked={selected.has(r.id)} onChange={e=>{
       const checked=e.target.checked
       setSelected(current=>{const next=new Set(current);if(checked)next.add(r.id);else next.delete(r.id);return next})
