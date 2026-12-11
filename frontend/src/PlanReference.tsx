@@ -17,8 +17,8 @@ export const referenceLabels:Record<string,string> = Object.fromEntries([
  ['avg_sales_3m','三个月月均销量'],['avg_sales_6m','六个月月均销量'],
 ].map(([key,label])=>[key,label]))
 
-export default function PlanReference({input,changes,onChange,readOnly=false,basis,componentNet=false,omitDescription=false,requireSales=false,salesOnly=false,useOpenOrders=false}:{
- input:Record<string,any>;changes:Edits;onChange:(next:Edits)=>void;readOnly?:boolean;basis?:{values:Record<string,unknown>;targets:Record<string,{months:string;fallback?:boolean}>};componentNet?:boolean;omitDescription?:boolean;requireSales?:boolean;salesOnly?:boolean;useOpenOrders?:boolean
+export default function PlanReference({input,changes,onChange,readOnly=false,basis,componentNet=false,omitDescription=false,requireSales=false,salesOnly=false,useOpenOrders=false,calculatedValueFlag=false}:{
+ input:Record<string,any>;changes:Edits;onChange:(next:Edits)=>void;readOnly?:boolean;basis?:{values:Record<string,unknown>;targets:Record<string,{months:string;fallback?:boolean}>};componentNet?:boolean;omitDescription?:boolean;requireSales?:boolean;salesOnly?:boolean;useOpenOrders?:boolean;calculatedValueFlag?:boolean
 }){
  const inventoryFields=useOpenOrders?[inventory[0],openOrders]:componentNet?[inventory[0],...components,inventory[1]]:inventory
  const labels:string[]=input.month_labels||Object.keys(input.monthly_sales||{})
@@ -37,8 +37,9 @@ export default function PlanReference({input,changes,onChange,readOnly=false,bas
    const formula=basis?.targets[key]
    const managed=!!basis && Object.prototype.hasOwnProperty.call(basis.values,key)
    const value=managed?base:String(changes[key]??base)
-   const origin=formula?(formula.fallback?systemText("来源目标"):systemText("按 ")+formula.months+systemText(" 个月计算")):managed?systemText("仓库主数据"):''
-   const locked=managed||readOnly||(componentNet&&key==='net_supply_before_plan')
+   const valueFromSource=calculatedValueFlag&&key==='large_value_flag'
+   const origin=valueFromSource?tr('按价格和体积计算','Calculated from price and volume'):formula?(formula.fallback?systemText("来源目标"):systemText("按 ")+formula.months+systemText(" 个月计算")):managed?systemText("仓库主数据"):''
+   const locked=valueFromSource||managed||readOnly||(componentNet&&key==='net_supply_before_plan')
    const required=requireSales&&(key==='current_sales'||key==='shortage_qty')
    return <label key={key}>{systemText(label)}{key==='open_order_net_qty'&&<small>{systemText('在途＋在订－缺货')}</small>}{required&&<small>{systemText("必填")}</small>}{origin&&<small>{origin}</small>}{locked?<output>{type==='flag'?value==='true'?systemText("是"):value==='false'?systemText("否"):'—':type==='rate'&&value!==''&&Number.isFinite(Number(value))?new Intl.NumberFormat(tr('zh-CN','en-GB'),{style:'percent',maximumFractionDigits:9}).format(Number(value)):value||'—'}</output>
     :type==='flag'?<select value={value} onChange={e=>change(key,e.target.value,e.target.value===base)}><option value="">{systemText("未提供")}</option><option value="true">{systemText("是")}</option><option value="false">{systemText("否")}</option></select>

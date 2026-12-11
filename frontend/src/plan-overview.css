@@ -1,0 +1,77 @@
+.plan-queue-scroll { container:overview-queue / inline-size; }
+.plan-queue-actions,.plan-preview-toggle,.plan-overview-summary,.overview-title,.overview-inline,.overview-inline>span,.overview-controls,.overview-coverage { display:flex; align-items:center; }
+.plan-queue-actions { justify-content:flex-end; gap:10px; white-space:nowrap; }
+.plan-preview-toggle { gap:4px; padding:4px 6px; border-radius:6px; font-size:12px; color:var(--ea-secondary); }
+.plan-preview-toggle:hover,.plan-preview-toggle[aria-expanded=true] { background:var(--ea-hover); color:var(--ea-action); }
+.plan-preview-toggle[aria-expanded=true] svg:last-child { transform:rotate(180deg); }
+.batch-table .batch-overview-row>td[colspan] { position:static; padding:0; text-align:start; white-space:normal; background:var(--ea-base); }
+.batch-table .overview-selected>td:first-child { box-shadow:inset 2px 0 var(--ea-action); }
+.batch-table .plan-overview { inline-size:0; min-inline-size:100%; }
+.plan-overview,.plan-overview-summary { color:var(--ea-ink); font-variant-numeric:tabular-nums; }
+.plan-overview-summary { flex-wrap:wrap; gap:4px 20px; min-height:36px; padding:7px 20px; border-bottom:1px solid var(--ea-line); font-size:12px; }
+.overview-title { gap:6px; font-weight:650; }
+.overview-title svg { color:var(--ea-action); }
+.overview-inline { flex-wrap:wrap; gap:4px 18px; color:var(--ea-secondary); }
+.overview-inline>span { gap:4px; white-space:nowrap; }
+.overview-inline b { font-weight:600; color:var(--ea-ink); }
+.overview-details { box-sizing:border-box; width:min(100%,100cqi); padding:10px clamp(12px,2cqi,24px) 8px; background:color-mix(in srgb,var(--ea-action) 3%,var(--ea-base)); }
+.overview-controls { justify-content:space-between; flex-wrap:wrap; gap:6px; margin-bottom:14px; }
+.overview-measure { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:5px 10px; }
+.overview-measure select { width:auto; padding:3px 5px; font-size:12px; background:var(--ea-base); color:var(--ea-secondary); border:1px solid var(--ea-line); border-radius:6px; }
+.batch-table .plan-overview small { display:inline; margin:0; font-size:11px; color:var(--ea-secondary); }
+.overview-controls small,.overview-coverage small,.overview-grid small,.overview-status { color:var(--ea-secondary); }
+.overview-switch { display:inline-flex; background:var(--ea-hover); border:1px solid var(--ea-line); border-radius:8px; padding:2px; }
+.overview-switch button { padding:3px 9px; border-radius:6px; font-size:12px; }
+.overview-switch [aria-pressed=true] { color:var(--ea-action); background:var(--ea-base); box-shadow:0 1px 3px #0002; }
+.overview-grid { display:grid; grid-template-columns:minmax(0,1.2fr) repeat(3,minmax(0,1fr)); gap:0; }
+.overview-grid>div { min-width:0; padding-inline:clamp(10px,1.6cqi,22px); }
+.overview-grid>div:first-child { padding-inline-start:0; }
+.overview-grid>div:last-child { padding-inline-end:0; }
+.overview-grid>div+div { border-inline-start:1px solid var(--ea-line); }
+.overview-grid strong { display:block; font-size:12px; font-weight:600; color:var(--ea-secondary); }
+.overview-freight .overview-number { display:block; margin:3px 0; font-size:23px; line-height:1.35; font-weight:650; }
+.overview-number small { font-weight:500; }
+.overview-freight>div { display:flex; align-items:baseline; gap:5px; font-size:12px; }
+.overview-freight>div span { margin-inline-start:auto; white-space:nowrap; }
+.overview-freight svg { align-self:center; flex:none; color:var(--ea-secondary); }
+.overview-abc-bar { display:flex; overflow:hidden; height:5px; border-radius:4px; background:var(--ea-hover); }
+.overview-classes>.overview-abc-bar { margin:8px 0 6px; }
+.plan-overview [data-class] { background:var(--ea-muted); }
+.plan-overview [data-class=A] { background:var(--ea-action); }
+.plan-overview [data-class=B] { background:#57a598; }
+.plan-overview [data-class=C] { background:#c09859; }
+.plan-overview [data-class=D] { background:#9986ba; }
+.plan-overview [data-class^=N] { background:#688ba3; }
+.plan-overview [data-class=N1] { background:#538792; }
+.plan-overview [data-class=N2] { background:#8b9eaf; }
+.plan-overview [data-class=MAINTENANCE] { background:#8d9c70; }
+.plan-overview [data-class=""] { background:var(--ea-line); }
+.overview-grid ul { list-style:none; margin:0; padding:0; }
+.overview-grid li { display:flex; align-items:center; gap:5px; line-height:1.55; font-size:12px; }
+.overview-classes li i { flex:none; width:7px; height:7px; border-radius:50%; }
+.overview-classes li b { overflow-wrap:anywhere; font-weight:550; }
+.overview-classes li span,.overview-tags li b { margin-inline-start:auto; white-space:nowrap; }
+.overview-grid li small { min-width:4ch; text-align:end; }
+.overview-tags ul { margin-top:6px; }
+.overview-coverage { border-top:1px solid var(--ea-line); padding-top:6px; margin-top:11px; flex-wrap:wrap; gap:4px 14px; font-size:12px; }
+.overview-status { padding:5px 0; margin:0; font-size:12px; }
+.overview-missing { margin-top:6px; border-top:1px solid var(--ea-line); }
+.overview-missing-row,.overview-missing-row form,.overview-missing-pages { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; }
+.overview-missing-row { padding:4px 0; border-bottom:1px solid var(--ea-line); font-size:12px; }
+.overview-missing-row>span { flex:1; overflow-wrap:anywhere; }
+.overview-missing-row input { width:8em; min-width:0; border:1px solid var(--ea-line); border-radius:5px; background:var(--ea-base); color:inherit; }
+.overview-missing-pages { justify-content:flex-end; padding-top:3px; }
+@container overview-queue (max-width:820px) {
+  .overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:13px 20px; }
+  .overview-grid>div,.overview-grid>div+div { padding:0; border:0; }
+}
+@container overview-queue (max-width:480px) {
+  .overview-grid { gap:12px; }
+  .overview-measure small { display:none; }
+  .overview-controls { justify-content:flex-start; }
+  .plan-queue-actions { gap:4px; }
+}
+@media(max-width:600px) {
+  .plan-overview-summary { gap:4px 10px; padding-inline:12px; }
+  .overview-inline { gap:3px 10px; }
+}

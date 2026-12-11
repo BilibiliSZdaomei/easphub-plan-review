@@ -43,7 +43,7 @@ def master_value(key, raw):
 def check_governance(package):
     master=package.get('master_data'); policy=package.get('target_policy')
     if master is None and policy is None: return []
-    if package.get('model')!='V3': return ['物料主数据和目标计算需要 V3 标准']
+    if package.get('model') not in ('V3','V4'): return ['物料主数据和目标计算需要 V3 标准']
     try:
         if master is not None:
             if not isinstance(master,dict) or set(master)!={'warehouse','items'} or not isinstance(master.get('warehouse'),str) or not master['warehouse'].strip():
@@ -125,4 +125,7 @@ def apply_governance(item, package):
 
 def effective_input(row):
     values=(row['result'].get('master_basis') or {}).get('values')
-    return {**row['input'],**values} if values else row['input']
+    item={**row['input'],**values} if values else row['input']
+    if 'v4_basis' in row['result']:
+        return {**item,'large_value_flag':row['result']['large_value_flag']}
+    return item

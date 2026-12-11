@@ -54,7 +54,7 @@ def _header_title(column):
 
 def review_columns(db, batch, version, rule, snapshot, files, columns):
     types = {key:kind for key, _, kind in columns}
-    kind = 'v3_1130' if is_v3_1130(rule.package) else 'v3' if rule.package.get('model')=='V3' else 'v2'
+    kind = 'v4' if rule.package.get('model')=='V4' else 'v3_1130' if is_v3_1130(rule.package) else 'v3' if rule.package.get('model')=='V3' else 'v2'
     template = [(c.field, _header_title(c)) for c in standard_layout(kind).columns]
     reference = export_layout_reference(db, version, batch.warehouse, snapshot)
     original = ()
@@ -82,7 +82,7 @@ def review_columns(db, batch, version, rule, snapshot, files, columns):
         if not english and re.fullmatch(r'\d{4}-\d{2} 销量',title):
             english = title[:7]+' sales'
         result[key] = {'key':key,'label':title,'type':types[key],'sheet':True,'english':english}
-    other_basis = 'net_supply_before_plan' if kind == 'v3_1130' else 'open_order_net_qty'
+    other_basis = 'net_supply_before_plan' if kind in ('v3_1130','v4') else 'open_order_net_qty'
     for key, label, data_type in columns:
         if key not in result and key != other_basis:
             result[key] = {'key':key,'label':label,'type':data_type,'sheet':False}

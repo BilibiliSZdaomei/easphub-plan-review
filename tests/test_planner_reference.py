@@ -74,7 +74,7 @@ def test_planner_import_recalculate_and_review_without_shared_snapshot(clients):
     def draft(): return ok(planner.get(P+path))
     def commit(job):
         state=draft()
-        ok(post(planner,'/imports/'+job['id']+'/commit',{'revision':state['revision'],'version_id':state['id']}))
+        ok(post(planner,'/imports/'+job['id']+'/commit',{'revision':state['revision'],'version_id':state['id'],'adjusted_sea_rows':[]}))
     def snapshots():
         with SessionLocal() as db:
             return set(db.scalars(select(Snapshot.id)))

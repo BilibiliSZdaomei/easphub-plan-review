@@ -59,7 +59,7 @@ export function RuleFields({pkg, warehouse, labels, overrides, disabled, onPacka
   pkg:RulePackage; warehouse?:string; labels:Labels; overrides:string; disabled:boolean; onPackage:(value:RulePackage)=>void; onOverrides:(value:string)=>void
 }) {
   return <>
-    {pkg.model==='V3'&&<MasterFields key={warehouse||'shared'} config={pkg} warehouse={warehouse} disabled={disabled} onChange={patch=>onPackage({...pkg,...patch})}/>}
+    {(pkg.model==='V3'||pkg.model==='V4')&&<MasterFields key={warehouse||'shared'} config={pkg} warehouse={warehouse} disabled={disabled} onChange={patch=>onPackage({...pkg,...patch})}/>}
     <div className="parameter-grid">{Object.entries(labels).filter(([key])=>key in pkg.params).map(([key,label])=>
       <label key={key}><span>{systemText(usesOpenOrders(pkg)&&key==='small_delay_qty'?'小件延迟补货 · 最低未清数量':usesOpenOrders(pkg)&&key==='delay_net_months'?'延迟补货 · 未清周转月数':label)}</span><input disabled={disabled} type="number" step="any" min="0" required
         value={pkg.params[key]} onChange={e=>onPackage({...pkg,params:{...pkg.params,[key]:e.target.value}})} /></label>
@@ -172,7 +172,7 @@ export default function CreateRule({initial, sources, warehouses, localWarehouse
           {form.scope==='MARKET'?Array.from(markets,([code,label])=><option key={code} value={code}>{warehouseName(label)}</option>):
             warehouses.map(w=><option key={w.code} value={w.code}>{warehouseName(w.name)}</option>)}
         </WarehouseSelect></label>}
-        {source.package.model!=='V3'&&<label>{systemText("审核模型")}<select disabled={busy} value={pkg.model || '0804'} onChange={e=>changeModel(e.target.value)}>
+        {source.package.model!=='V3'&&source.package.model!=='V4'&&<label>{systemText("审核模型")}<select disabled={busy} value={pkg.model || '0804'} onChange={e=>changeModel(e.target.value)}>
           {source.package.model!=='V2'&&<option value="0804">0804</option>}<option value="V2">V2</option><option value="V3">V3</option>
         </select></label>}
         {pkg.model==='V3'&&!usesOpenOrders(source.package)&&<label>{tr('计算口径','Calculation basis')}<select disabled={busy} value={upgrade?'1130':'source'} onChange={e=>edit({upgrade1130:e.target.value==='1130'})}>

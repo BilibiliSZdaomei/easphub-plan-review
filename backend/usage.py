@@ -109,17 +109,17 @@ def record(request: Request, tasks: BackgroundTasks, ctx=Depends(context,scope='
     stamp = time.time()
     if not stamp - RETRY_SECONDS <= batch.sent_at <= stamp + 300:
         raise HTTPException(422,'统计批次时间无效')
-    if not accept_batch(db,user.id,batch):
+    events=[event for event in batch.events if event.kind in ('view','pulse')]
+    if not events or not accept_batch(db,user.id,batch.model_copy(update={'events':events})):
         return {'ok':True}
 
     observed = min(batch.sent_at,stamp)
     day = datetime.fromtimestamp(observed,timezone.utc).date()
-    kinds = Counter(event.kind for event in batch.events)
-    totals = {'views':kinds['view'],'clicks':kinds['click'],'friction':sum(kinds[k] for k in FRICTION)}
+    kinds = Counter(event.kind for event in events)
+    totals = {'views':kinds['view'],'clicks':0,'friction':0}
     upsert(db, UsageDay, {'user_id':user.id,'day':day,**totals},
            lambda incoming, mysql: {k:getattr(UsageDay,k) + incoming[k] for k in totals})
-    counts = Counter((e.kind,e.page,e.device,e.target or '-',8 * e.y + e.x if e.kind == 'click' else -1)
-                     for e in batch.events if e.kind != 'pulse')
+    counts = Counter((e.kind,e.page,e.device,'-',-1) for e in events if e.kind=='view')
     if counts:
         rows = [{'user_id':user.id,'day':day,'kind':k,'page':p,'device':d,'target':t,'cell':c,'count':n}
                 for (k,p,d,t,c),n in sorted(counts.items())]
@@ -128,7 +128,7 @@ def record(request: Request, tasks: BackgroundTasks, ctx=Depends(context,scope='
         upsert(db, UsagePresence, {'session_hash':hash_token(request.cookies['plan_session']),'last_seen':observed},
                lambda incoming, mysql: {'last_seen':(func.greatest if mysql else func.max)(UsagePresence.last_seen,incoming.last_seen)})
     if umami_enabled():
-        tasks.add_task(forward_usage,batch.events)
+        tasks.add_task(forward_usage,events)
     return {'ok':True}
 
 

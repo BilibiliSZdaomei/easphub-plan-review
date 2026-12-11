@@ -1,15 +1,18 @@
-from . import plan_undo, releases, snapshot_scope
+from . import plan_undo, releases, snapshot_scope, v4, v4_sources
 from .review_ledger import capture_handoff, status_groups
 from .workflow_outbox import enqueue as enqueue_workflow_mail
 from .review_recipients import claim_audience, eligible_reviewer, result_audience, submission_audience, submission_choices
 from copy import deepcopy
 from datetime import datetime
 from collections import Counter
+import json
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import defer
 from sqlalchemy.orm.attributes import flag_modified, set_committed_value
 from .db import Batch, Version, Rule, Snapshot, User, Notification, NotificationEvent,Warehouse, audit, uid, now
+from .db import begin_report_snapshot
+from .version_rows import hydrate_read_rows, stage_review_rows
 from .auth import role, scope
 from .roles import has_role
 from .plan_visibility import visible_batch_filter
@@ -20,7 +23,7 @@ from .periods import period_info
 from .exceptions import approval_status, business_warnings, confirmation, warning_record
 from .markets import rule_scopes
 from .adapters import boolean, canonical, v2_sales
-from .rules import number, serial
+from .rules import number, serial, v4_fields
 
 def demand(condition,message,status=422):
     if not condition: raise HTTPException(status,message)
@@ -36,13 +39,13 @@ def require_current_sales(item, package, line=None):
 
 
 def stock_basis_errors(item, package):
-    if is_v3_1130(package) and item.get('source_schema')!='V3-1130' and item.get('open_order_net_qty') in (None,''):
+    if is_v3_1130(package) and item.get('source_schema') not in ('V3-1130','V4-1211') and item.get('open_order_net_qty') in (None,''):
         return [{'field':'open_order_net_qty','message':'请核对并填写 1130 未清数量（在途＋在订－缺货），无则填 0'}]
     return []
 
 
 def check_submission_inputs(rows, package):
-    if package.get('model') != MODEL_V3:
+    if package.get('model') not in (MODEL_V3,v4.MODEL):
         return
     demand(corrected_v3(package), '本草稿仍按旧版 V3 计算，请更换计算依据，选用现行标准并确认差异后再提交', 409)
     for line, row in enumerate(rows, 1):
@@ -87,17 +90,23 @@ def reopen_legacy_rejections(batch, version):
     for row in rows:
         decision=row.get('decision') or {}
         if decision.get('status') in ('REJECTED','RETURNED'):
+            row.pop('updated_return_trial', None)
             row.update(previous_decision=decision,decision=None,return_requested=True,return_reason=decision.get('reason') or '')
     # Project the editable draft on read. The next saved edit or submission persists it.
     set_committed_value(version,'items',rows)
     set_committed_value(version,'row_counts',summary(rows))
 
 
-def version_access(db,user,version_id,lock=True):
+def version_access(db,user,version_id,lock=True,*,reuse_rows=False):
     query=select(Version).where(Version.id==version_id)
+    if reuse_rows:
+        begin_report_snapshot(db,will_write=lock)
+        query=query.options(defer(Version.items))
     version=db.scalar(query.with_for_update() if lock else query)
     demand(version is not None,'版本不存在',404)
     batch=batch_access(db,user,version.batch_id)
+    if reuse_rows:
+        hydrate_read_rows(db,[version],locked=lock)
     reopen_legacy_rejections(batch,version)
     return batch,version
 
@@ -179,7 +188,7 @@ def new_batch(db,user,data,*,copied_from=None,source_rows=None):
             inp=deepcopy(source['input'])
             items.append({'id':uid(),'input':inp,'result':plan_result(inp,rule,snapshot_id),'decision':None})
     elif snapshot is not None and data.get('use_snapshot_plan',False):
-        items=[{'id':uid(),'input':deepcopy(i),'result':calculate(i,rule.package),'decision':None} for i in snapshot.items]
+        items=[{'id':uid(),'input':deepcopy(i),'result':plan_result(i,rule,snapshot_id),'decision':None} for i in snapshot.items]
     ver=Version(id=uid(),batch_id=batch.id,seq=1,snapshot_id=snapshot_id,rule_id=rule.id,items=items)
     db.add(ver);db.flush();batch.current_id=ver.id
     audit(db,user,'复制为新计划' if copied_from else '新建计划',warehouse,batch.id,ver.id,
@@ -203,6 +212,8 @@ def reference_changes(item, edits, components=False, package=None):
     allowed = REFERENCE_FIELDS | (set(SUPPLY_COMPONENTS) if components else set())
     if package and is_v3_1130(package):
         allowed=(allowed-{'net_supply_before_plan'}) | {'open_order_net_qty'}
+    if package and v4.is_v4(package):
+        allowed=allowed-{'large_value_flag'}
     demand(isinstance(edits,dict) and set(edits)<=allowed,'包含不可编辑的基础数据字段')
     changes = {}
     for key, raw in edits.items():
@@ -215,6 +226,7 @@ def reference_changes(item, edits, components=False, package=None):
             changes[key] = dict(zip(months,map(canonical,raw)))
             changes['month_labels'] = months
             changes['avg_sales_3m'],changes['avg_sales_6m'] = v2_sales(raw[-3:]),v2_sales(raw)
+            if item.get('v4_supplied_averages'): changes['v4_supplied_averages']=[]
         else:
             demand(raw is None or isinstance(raw,(str,float,int)) and len(str(raw))<=300,'基础字段格式无效')
             if key == 'is_key_model':
@@ -272,9 +284,15 @@ def plan_input(plan, sources, *, replace_plan=False, previous=None):
 
 
 def plan_result(item,rule,snapshot_id):
+    lookup=v4_sources.basis(item,rule) if v4.is_v4(rule.package) else None
     if snapshot_id is not None or item.get('reference_origin'):
-        return calculate(item,rule.package)
+        result=calculate(item,rule.package,lookup=lookup)
+        if v4.is_v4(rule.package) and item.get('trial_sea_qty') not in (None,''):
+            result['imported_trial_advice']=v4.adjusted_advice(item,result,item['trial_sea_qty'],rule.package['params'])
+        return result
     result=pending_plan_result(item)
+    if lookup is not None:
+        result.update(v4_fields(item,rule.package,lookup))
     _,basis=apply_governance(item,rule.package)
     if basis: result['master_basis']=basis
     return result
@@ -421,9 +439,9 @@ def effective_assignment(batch,ver,reviewer):
     return {'reviewer_id':ver.reviewer_id,'reviewer_name':ver.reviewer_name}
 
 
-def review_access(db,user,version_id,revision,*,require_claim=True):
+def review_access(db,user,version_id,revision,*,require_claim=True,decision_edit=False):
     role(user,'REVIEWER')
-    batch,ver=version_access(db,user,version_id)
+    batch,ver=version_access(db,user,version_id,reuse_rows=decision_edit)
     demand(user.id!=batch.owner,'不能审批自己创建的计划',403)
     demand(ver.state in ACTIVE_REVIEW_STATES and batch.current_id==ver.id,'当前版本不在复审中',409)
     demand(revision==ver.revision,'复审内容已更新，请刷新后重试',409)
@@ -462,8 +480,42 @@ def transfer(db,user,version_id,data):
     return {'revision':ver.revision,'reviewer_id':target.id,'reviewer_name':target.name}
 
 
+def _store_review_decisions(db,version,rows,positions):
+    # Few changed lines in a large plan: send only decisions to the database.
+    # Keep below the JSON function argument limit on older supported SQLite builds.
+    if len(rows)<128 or len(positions)>48 or db.get_bind().dialect.name not in ('sqlite','mysql'):
+        version.items=rows
+        version.state='IN_REVIEW'
+        return
+    table=Version.__table__
+    args=[]
+    for pos in positions:
+        encoded=json.dumps(rows[pos]['decision'],ensure_ascii=False,separators=(',',':'))
+        args.extend([f'$[{pos}].decision',func.json_extract(encoded,'$')])
+    counts=summary(rows)
+    revision=version.revision+1
+    result=db.execute(table.update().where(table.c.id==version.id,table.c.revision==version.revision)
+                      .values(items=func.json_set(table.c['items'],*args),row_counts=counts,state='IN_REVIEW',revision=revision))
+    demand(result.rowcount==1,'计划已更新，请刷新后重试',409)
+    # The undo stack and response need the same state as the conditional update.
+    for key,value in (('items',rows),('row_counts',counts),('state','IN_REVIEW'),('revision',revision)):
+        set_committed_value(version,key,value)
+
+
+def trial_quantity(row,rule,raw):
+    demand(v4.is_v4(rule.package),'调整后试算仅适用于 V4')
+    try:
+        quantity=number(raw)
+    except ValueError as exc:
+        raise HTTPException(422,str(exc)) from exc
+    demand(raw in (None,'') or quantity is not None and quantity>=0,'调整后海运量须为非负数')
+    value=serial(quantity)
+    from .governance import effective_input
+    return value,v4.adjusted_advice(effective_input(row),row['result'],value,rule.package['params'])
+
+
 def review(db,user,version_id,data,*,access=None):
-    batch,ver=access or review_access(db,user,version_id,data.get('revision'))
+    batch,ver=access or review_access(db,user,version_id,data.get('revision'),decision_edit=True)
     undo_before=plan_undo.capture(ver)
     ids=set(data.get('ids',[]));demand(ids,'请选择复审记录')
     demand(ids <= {r['id'] for r in ver.items},'所选记录不属于当前版本')
@@ -471,13 +523,17 @@ def review(db,user,version_id,data,*,access=None):
     reason=str(data.get('reason') or '').strip()
     demand(len(reason)<=2000,'复审备注最多2000字')
     approve=action in ('APPROVED','EXCEPTION_APPROVED')
+    trial_rule=None
+    if 'adjusted_plan' in data:
+        demand(len(ids)==1,'请逐行试算调整后海运量')
+        trial_rule=db.get(Rule,ver.rule_id)
     flags_input=data.get('ack_flags',[])
     demand(isinstance(flags_input,list) and all(isinstance(f,str) for f in flags_input),'关注项格式无效')
     ack=set(flags_input);air=data.get('air_confirmed') is True
     reason_code=canonical_reason(data.get('reason_code'))
     demand(not reason_code or (isinstance(reason_code,str) and reason_code in REASON_LABELS),'无效的复审原因类别')
     only_pending = len(ids)>1 or data.get('only_pending') is True
-    rows=list(ver.items);processed=[];before_changes=[];after_changes=[];preserved=0;exceptions=0
+    rows=list(ver.items);processed=[];positions=[];before_changes=[];after_changes=[];preserved=0;exceptions=0
     reviewed_at=now()
     for index,row in enumerate(rows):
         if row['id'] not in ids: continue
@@ -490,6 +546,12 @@ def review(db,user,version_id,data,*,access=None):
                   'reviewer_name':user.name,'ack_flags':sorted((flags-{'AIR'}) & ack),
                   'air_confirmed':'AIR' in flags and air}
         previous={k:v for k,v in (row.get('decision') or {}).items() if k!='reviewed_at'}
+        if trial_rule:
+            value,advice=trial_quantity(row,trial_rule,data['adjusted_plan'])
+            if value is not None or row['input'].get('trial_sea_qty') not in (None,''):
+                decision.update(adjusted_plan=value,adjusted_advice=advice)
+        elif 'adjusted_plan' in previous:
+            decision.update(adjusted_plan=previous['adjusted_plan'],adjusted_advice=previous.get('adjusted_advice'))
         if previous==decision:
             preserved+=1
             continue
@@ -498,14 +560,17 @@ def review(db,user,version_id,data,*,access=None):
         rows[index]={**row,'decision':{**decision,'reviewed_at':reviewed_at}}
         after_changes.append(rows[index])
         processed.append(row['id'])
+        positions.append(index)
     if processed:
-        ver.items=rows;ver.state='IN_REVIEW';batch.state='IN_REVIEW';batch.updated_at=now()
+        batch.state='IN_REVIEW';batch.updated_at=now()
         audit(db,user,'保存行复审',batch.warehouse,batch.id,ver.id,ids=processed,count=len(processed),
               material_before=before_changes,material_after=after_changes,
-              decision='APPROVED' if approve else 'REJECTED',exception_approved=exceptions,reason=reason,
+              decision='APPROVED' if approve else 'REJECTED',exception_approved=exceptions,reason=reason,reason_code=reason_code,
               actor_name=user.name,line_statuses=status_groups(after_changes,processed))
+        _store_review_decisions(db,ver,rows,positions)
         db.flush()
         plan_undo.record(db,user,ver,undo_before,"复审决定")
+        stage_review_rows(db,ver,undo_before.revision,undo_before.rows,positions)
     return {'count':len(processed),'exception_count':exceptions,'preserved':preserved,'skipped':[],'revision':ver.revision,'summary':version_counts(ver)}
 
 def finalize(db,user,version_id,data):
@@ -579,6 +644,7 @@ def return_batch(db,user,version_id,data):
     flagged=[]
     for row in rows:
         previous=row.get('decision')
+        row.pop('updated_return_trial', None)
         row['previous_decision']=deepcopy(previous)
         row.pop('submission_override',None)
         row.pop('return_requested',None)
@@ -635,7 +701,7 @@ def basis_candidate(db,user,version_id,data,lock=False):
         for key in ('plan_source','plan_source_formulas'):
             if key in old:
                 inp[key]=deepcopy(old[key])
-        row['input']=inp;row['result']=calculate(inp,rule.package);row['decision']=None;row.pop('submission_override',None)
+        row['input']=inp;row['result']=plan_result(inp,rule,snapshot.id);row['decision']=None;row.pop('submission_override',None)
     return batch,ver,rule,snapshot,rows
 
 

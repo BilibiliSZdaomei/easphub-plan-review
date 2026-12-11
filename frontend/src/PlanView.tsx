@@ -1,6 +1,8 @@
 import ReleasedLines from './ReleasedLines'
+import {PlanOverviewSummary} from './PlanOverview'
 import {ReviewProgress,ReviewTabs} from './ReviewProgress'
 import {tr, systemText, systemMessage, getLanguage} from './i18n'
+import ImportQuantityChoice, {type AdjustedQuantity} from './ImportQuantityChoice'
 import {periodLabel} from './periods'
 import {planMessage} from './planMessages'
 import DraftIssues from './DraftIssues'
@@ -33,11 +35,11 @@ const pageCapacities=['15','50','100','300','500','1000','all']
 type QuickDecision='APPROVED'|'REJECTED'
 type RejectDraft={id:string; anchor:HTMLButtonElement; reason:string}
 type RowFeedback={id:string; code:string; decision:QuickDecision; stage:'saving'|'saved'|'error'; message:string; revision:number}
-export type MailDestination={section:'released'|'returned';round:string}
-export default function PlanView({batchId,initialVersion,mailDestination,user,onBack,onUpdate,notify,onDirty,onOpenBatch,backLabel=systemText("返回计划列表")}:{initialVersion?:string;mailDestination?:MailDestination|null;backLabel?:string;onOpenBatch:(id:string)=>void;onDirty:(v:boolean)=>void;batchId:string;user:any;onBack:()=>void;onUpdate:()=>void;notify:(s:string)=>void}){
+export type PlanDestination={section:'released'|'returned';round:string}|{section:'material';round:string;code:string}
+export default function PlanView({batchId,initialVersion,planDestination,user,onBack,onUpdate,notify,onDirty,onOpenBatch,backLabel=systemText("返回计划列表")}:{initialVersion?:string;planDestination?:PlanDestination|null;backLabel?:string;onOpenBatch:(id:string)=>void;onDirty:(v:boolean)=>void;batchId:string;user:any;onBack:()=>void;onUpdate:()=>void;notify:(s:string)=>void}){
  const focus=usePlanFocus(notify)
- const mailEntry=useRef(mailDestination)
- const [batch,setBatch]=useState<any>(null),[ver,setVer]=useState<any>(null),[versionId,setVersionId]=useState(''),[q,setQ]=useState(''),[filter,setFilter]=useState('all'),[page,setPage]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState(''),[issueRows,setIssueRows]=useState<any[]>([])
+ const entryTarget=useRef(planDestination)
+ const [batch,setBatch]=useState<any>(null),[ver,setVer]=useState<any>(null),[versionId,setVersionId]=useState(''),[q,setQ]=useState(planDestination?.section==='material'?planDestination.code:''),[filter,setFilter]=useState('all'),[page,setPage]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState(''),[issueRows,setIssueRows]=useState<any[]>([])
  const [selected,setSelected]=useState<Set<string>>(new Set()),[detail,setDetail]=useState<any>(null),[dialog,setDialog]=useState(''),[history,setHistory]=useState(false),[exporting,setExporting]=useState<'all'|'filtered'|null>(null),[reviewMeta,setReviewMeta]=useState<any>({flags:[],exception:false})
  const exportLock=useRef(false)
  const [workingOn,setWorkingOn]=useState<'claim'|'selection'|'allRows'|'save'|null>(null)
@@ -111,11 +113,11 @@ export default function PlanView({batchId,initialVersion,mailDestination,user,on
   setReadError('')
   try{
    const readTable=(vid:string)=>api('/versions/'+vid+'/table'+versionQuery,tableState.filters,'POST',undefined,signal)
-   const hint=id||versionId||(!mailEntry.current?initialVersion:undefined)
+   const hint=id||versionId||(entryTarget.current?.section==='material'?entryTarget.current.round:!entryTarget.current?initialVersion:undefined)
    const [overviewData,earlyVersion]=await Promise.all([
     refreshBatch||!batch?api(overview,undefined,'GET',undefined,signal):batch,hint?readTable(hint):null])
    let summary=overviewData
-   const target=mailEntry.current
+   const target=entryTarget.current
    const round=target&&summary.versions.find((v:{id:string;state:string})=>v.id===target.round&&
     (target.section!=='released'||['RELEASED_WITH_RETURNS','APPROVED'].includes(v.state)))
    const vid=id||versionId||round?.id||summary.current_id
@@ -159,18 +161,18 @@ export default function PlanView({batchId,initialVersion,mailDestination,user,on
  const reviewing=eligible&&ver.reviewer_id===user.id
  const returnedDraft=ver?.state==='DRAFT'&&batch?.state==='RETURNED'&&ver.id===batch.current_id
  useEffect(()=>{
-  const target=mailEntry.current
+  const target=entryTarget.current
   if(!target||!ver)return
   if(ver.id===target.round){
    if(target.section==='returned'&&returnedDraft&&ver.summary.return_requested>0&&filter!=='returned'){
     setFilter('returned')
     return
    }
-   const selector=target.section==='released'?'.release-banner a[download]':returnedDraft?'.plan-table-header h2':'.mail-return-resolved'
+   const selector=target.section==='material'?'.list-toolbar input':target.section==='released'?'.release-banner a[download]':returnedDraft?'.plan-table-header h2':'.mail-return-resolved'
    const element=document.querySelector<HTMLElement>(selector)
    if(element){element.focus({preventScroll:true});element.scrollIntoView({block:'center'})}
   }
-  mailEntry.current=null
+  entryTarget.current=null
  },[ver,returnedDraft,filter])
  useEffect(()=>setRejectDraft(null),[versionId,queryIdentity,reviewing,dialog,detail?.id,focus.active])
  useEffect(()=>{
@@ -511,7 +513,7 @@ export default function PlanView({batchId,initialVersion,mailDestination,user,on
   {ver.id===batch.current_id&&batch.state!=='VOID'&&<Stepper current={completedStates.includes(ver.state)?4:ver.state==='DRAFT'?(counts.total?2:1):3}/>}
   {ver.state==='REJECTED'&&<Notice tone="info" message={tr(`本版已整单不批准，全部 ${counts.total} 行均不执行。明细保留各行复审意见。`,`This plan was rejected in full. None of its ${counts.total} rows will proceed. Individual decisions are retained below.`)}/>}
   {ver.state==='PARTIALLY_APPROVED'&&<Notice tone="info" message={systemText("本版已按旧规则结案。明细保留当时的逐行复审意见。")}/>}
-  {mailDestination?.section==='returned'&&mailDestination.round===ver.id&&!returnedDraft&&<div className="mail-return-resolved" tabIndex={-1}><Notice message={tr('这轮退回已处理，下面显示该版本的最新状态。','This return has already been processed. The status below is up to date for this version.')}/></div>}
+  {planDestination?.section==='returned'&&planDestination.round===ver.id&&!returnedDraft&&<div className="mail-return-resolved" tabIndex={-1}><Notice message={tr('这轮退回已处理，下面显示该版本的最新状态。','This return has already been processed. The status below is up to date for this version.')}/></div>}
   {batch.released_count>0&&<ReleasedLines key={ver.id} batch={batch} version={ver.id} remaining={showReturned?counts.return_requested:0}/>}
   {showReturned&&!batch.released_count&&<Notice message={tr(`${counts.return_requested} 行需修改，已在明细中优先显示。`,`${counts.return_requested} rows need changes and appear first in the table.`)}/>}
   {editable&&batch.state==='RETURNED'&&batch.events?.find((e:any)=>e.action==='退回修改')?.detail.reason&&<Notice raw message={batch.events.find((e:any)=>e.action==='退回修改').detail.reason}/>}
@@ -523,10 +525,11 @@ export default function PlanView({batchId,initialVersion,mailDestination,user,on
   {ledgerOpen&&<ReviewLedger version={ver.id} seq={ver.seq} versions={batch.versions} latest={ver.last_handoff} onClose={()=>setLedgerOpen(false)}/>}
   <div className="basis-line"><span><span className="live-dot"/> {ver.rule.name}</span><span><DatabaseIcon/> {ver.snapshot?<>{ver.snapshot.name}<small>{systemText("数据日期")} {ver.snapshot.as_of}{counts.plan_reference?' · '+counts.plan_reference+systemText(" 行已维护"):''}</small></>:counts.plan_reference?systemText("本计划基础数据"):counts.total?systemText("待补基础数据"):systemText("待导入计划")}</span>{editable&&<button className="text-button" disabled={busy} onClick={()=>proceed(()=>setDialog('basis'))}>{ver.latest_rule_id!==ver.rule.id?systemText("更换计算依据"):ver.snapshot?systemText("更换仓库数据"):systemText("使用仓库数据")}<SlidersHorizontal size={13}/></button>}<span className="spacer"/>{reviewStage?<ReviewProgress reviewed={counts.reviewed} total={counts.total}/>:<span>{ver.id===batch.current_id?systemText("已保存 ")+date(batch.updated_at):systemText("历史版本 · 只读")}</span>}</div>
   <section className={`panel plan-table-panel density-${density}`}><div className="plan-table-header"><div className="plan-head-summary"><h2 tabIndex={-1} title={focus.active?batch.title:undefined}>{focus.active?batch.title:reviewing?systemText("核对与复审"):systemText("计划明细")}</h2>{focus.active&&<><WarehouseLabel code={batch.warehouse} name={batch.warehouse_name}/><span className="plan-version-label">{tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}</span><Badge value={ver.state} label={canClaim?systemText("待领取"):planStateLabel(ver.state)}/></>}{focus.active&&reviewStage?<ReviewProgress reviewed={counts.reviewed} total={counts.total}/>:<span>{tr(`${counts.total} 行物料`,`${counts.total} line items`)}</span>}</div><div className="actions plan-head-workflow">{reviewing&&<button className="secondary compact" aria-pressed={bulkMode||selected.size>0} disabled={busy||!ver.total} onClick={()=>selected.size?openReviewSelection():setBulkMode(!bulkMode)}><CheckCheck size={16}/>{systemText("批量复审")}</button>}{editable&&<><button className="text-button" disabled={busy} data-usage-target="create" onClick={()=>proceed(()=>setDialog('add'))}><Plus size={15}/>{systemText("添加物料")}</button><button className="secondary compact" disabled={busy} data-usage-target="import" onClick={()=>proceed(()=>setDialog('import'))}><Upload size={15}/>{systemText("导入计划")}</button></>}{reviewRecords}{focus.active&&workflowButtons}</div><div className="actions plan-head-tools">{focus.active&&<button type="button" className="icon-button plan-tool-icon" disabled={busy} onClick={()=>setHistory(true)} title={systemText('版本记录')} aria-label={systemText('版本记录')}><History size={16}/></button>}{(editable||reviewing)&&<PlanHistoryControls undo={undoHint} redo={redoHint} disabled={historyLocked} onAction={replayLatest}/>}<FocusControls focus={focus}/></div></div>
+   <PlanOverviewSummary key={ver.id} version={ver.id} revision={ver.revision} state={ver.state} dirty={Object.keys(edits).length>0}/>
    {editable&&counts.total>0&&<DraftIssues key={ver.id} versionId={ver.id} revision={ver.revision} edits={edits} busy={busy}
     onBasis={()=>proceed(()=>setDialog('basis'))}
     onRow={(id,ids)=>proceed(()=>{setBusy(true);openIssue(id,ids).catch(e=>setError(e.message)).finally(()=>setBusy(false))})}/>}
-   <ReviewTabs groups={reviewStage?ver.review_groups:undefined} selected={filter} busy={busy} onSelect={key=>proceed(()=>{setFilter(key);setPage(1);setSelected(new Set())})} tabs={[['all',systemText("全部"),counts.total],...(showReturned?[['returned',systemText("需修改"),counts.return_requested]]:[]),...(counts.return_marked>0?[['return_marked',systemText("退回修改"),counts.return_marked]]:[]),...(reviewStage||counts.rejected>0?[['rejected',systemText("不批准"),counts.rejected||0]]:[]),['attention',systemText("需关注"),counts.attention],...(ver.rule?.model==='V3'?[['turnover',systemText("周转预警"),counts.turnover||0]]:[]),...(['V2','V3'].includes(ver.rule?.model)?[['delay',systemText("建议延迟"),counts.delay||0]]:[]),['WITHIN',systemText("合理"),counts.WITHIN],['BELOW',systemText("偏少"),counts.BELOW],['ABOVE',systemText("偏多"),counts.ABOVE],...(usesOpenOrders(ver.rule)?[['VERIFY',systemText('待核实'),counts.VERIFY||0]]:[]),['MANUAL',systemText("人工判断"),counts.MANUAL],['EXEMPT',systemText("免数量审核"),counts.EXEMPT],[reviewStage?'pending':'unexplained',reviewStage?systemText("未复审"):tr('填写提醒','Input reminders'),reviewStage?counts.total-counts.reviewed:counts.unexplained]]}/>
+   <ReviewTabs groups={reviewStage?ver.review_groups:undefined} selected={filter} busy={busy} onSelect={key=>proceed(()=>{setFilter(key);setPage(1);setSelected(new Set())})} tabs={[['all',systemText("全部"),counts.total],...(showReturned?[['returned',systemText("需修改"),counts.return_requested]]:[]),...(counts.return_marked>0?[['return_marked',systemText("退回修改"),counts.return_marked]]:[]),...(reviewStage||counts.rejected>0?[['rejected',systemText("不批准"),counts.rejected||0]]:[]),['attention',systemText("需关注"),counts.attention],...(['V3','V4'].includes(ver.rule?.model)?[['turnover',systemText("周转预警"),counts.turnover||0]]:[]),...(['V2','V3','V4'].includes(ver.rule?.model)?[['delay',systemText("建议延迟"),counts.delay||0]]:[]),['WITHIN',systemText("合理"),counts.WITHIN],['BELOW',systemText("偏少"),counts.BELOW],['ABOVE',systemText("偏多"),counts.ABOVE],...(usesOpenOrders(ver.rule)?[['VERIFY',systemText('待核实'),counts.VERIFY||0]]:[]),['MANUAL',systemText("人工判断"),counts.MANUAL],['EXEMPT',systemText("免数量审核"),counts.EXEMPT],[reviewStage?'pending':'unexplained',reviewStage?systemText("未复审"):tr('填写提醒','Input reminders'),reviewStage?counts.total-counts.reviewed:counts.unexplained]]}/>
    <div className="list-toolbar"><label className="search"><Search size={16}/><input aria-label={systemText("搜索物料号或名称")} value={q} disabled={busy} onChange={e=>{const value=e.target.value;proceed(()=>{setQ(value);setPage(1);setSelected(new Set())})}} placeholder={systemText("搜索物料号或名称")}/></label><select aria-label={systemText("更多物料筛选")} disabled={busy} value={['ERROR','air','modified','abc:A','abc:B','abc:C'].includes(filter)?filter:''} onChange={e=>{const value=e.target.value;proceed(()=>{setFilter(value||'all');setPage(1);setSelected(new Set())})}}><option value="">{systemText("更多筛选")}</option><option value="ERROR">{systemText("数据错误")}</option><option value="air">{systemText("包含空运")}</option><option value="modified">{systemText("已修改")}</option><option value="abc:A">{systemText("物料分类 A")}</option><option value="abc:B">{systemText("物料分类 B")}</option><option value="abc:C">{systemText("物料分类 C")}</option></select><TableViewControls preset={view.preset} onChange={preset=>setView({preset,columns:[]})} density={density} onDensityChange={setDensity} disabled={busy}/><ColumnPicker onResetDimensions={()=>resetDimensionsRef.current?.()} disabled={busy} columns={scopedColumns} visible={viewKeys} onChange={customColumns} onReset={()=>setView({preset:'quick',columns:[]})}/><span className="spacer"/><button className="text-button" disabled={busy||!!exporting} aria-busy={exporting==='filtered'||undefined} data-usage-target="export" onClick={()=>proceed(()=>doExport('filtered'))}><ReviewPendingLabel busy={exporting==='filtered'} waiting={tr('正在导出…','Exporting…')}><Download size={14}/>{systemText("导出筛选")}</ReviewPendingLabel></button></div>
    {(editable||reviewing)&&(selected.size>0||(reviewing&&bulkMode))&&<div className="selection-bar" inert={staleRows}><strong>{selected.size?tr(`已选 ${selected.size} 行`,`${selected.size} rows selected`):systemText("勾选要复审的物料")}</strong><button className="text-button" disabled={busy||!ver.total} aria-busy={workingOn==='allRows'||undefined} onClick={selectFiltered}><ReviewPendingLabel busy={workingOn==='allRows'} waiting={tr('正在选择…','Selecting…')}>{systemText("选择全部筛选结果 (")}{ver.total})</ReviewPendingLabel></button><span className="spacer"/>{editable&&<><button disabled={busy} onClick={()=>proceed(()=>setDialog('reason'))}>{systemText("批量填写说明")}</button><button disabled={busy} onClick={()=>proceed(()=>setDialog('delete'))}>{systemText("移除")}</button></>}{reviewing&&<><button disabled={busy||!selected.size} aria-busy={workingOn==='selection'||undefined} onClick={openReviewSelection}><ReviewPendingLabel busy={workingOn==='selection'} waiting={systemText('正在读取…')}>{systemText("复审所选")}</ReviewPendingLabel></button></>}<button aria-label={systemText("取消选择")} onClick={()=>{setSelected(new Set());setBulkMode(false)}}><X size={15}/></button></div>}
    <ReviewTable rangeKey={versionId+queryIdentity} loadRows={loadRows} resetDimensionsRef={resetDimensionsRef} loadState={staleRows?(readError?'failed':'pending'):'ready'} filterContext={filterContext} onReorder={customColumns} layoutOwner={user.id} layoutPreset={view.preset} ver={{...ver,columns:scopedColumns}} visible={viewKeys} state={tableState} onState={next=>proceed(()=>changeTable(next))} editable={editable} reviewing={reviewing} dirty={false} busy={busy} selected={selected} setSelected={setSelected} edits={edits} setNumber={setNumber} onDetail={(row,trigger)=>proceed(()=>openDetail(row,trigger))} quickActions={quickActions}/>
@@ -547,7 +550,7 @@ export default function PlanView({batchId,initialVersion,mailDestination,user,on
   {dialog==='transfer'&&reviewing&&<ReviewTransfer versionId={ver.id} progress={progress} onClose={()=>setDialog('')} onTransfer={transferReview}/>}
   {['submit','finalize','rejectPlan'].includes(dialog)&&<ConfirmationDialog kind={dialog} ver={ver} onChanged={()=>{setDialog('');load(ver.id)}} onItem={openIssue} onClose={()=>setDialog('')} onConfirm={confirmAction}/>}
   {dialog==='add'&&<AddMaterial ver={ver} onClose={()=>setDialog('')} onAdd={async item=>{await execute(()=>api(`/versions/${ver.id}/items`,{revision:ver.revision,items:[item]}),systemText("物料已添加"));setDialog('')}}/>}
-  {dialog==='import'&&<ImportPlan warehouse={batch.warehouse} legacyPeriod={batch.period_info?.kind==='legacy'} ver={ver} onClose={()=>setDialog('')} onDone={async(skipped)=>{setDialog('');await load();onUpdate();notify(skipped?tr(`计划已导入，跳过已放行的 ${skipped} 行`,`Imported. Skipped ${skipped} released lines.`):systemText("计划已导入，请开始自审"))}}/>}
+  {dialog==='import'&&<ImportPlan warehouse={batch.warehouse} legacyPeriod={batch.period_info?.kind==='legacy'} ver={ver} onClose={()=>setDialog('')} onDone={async(skipped,adopted)=>{setDialog('');await load();onUpdate();notify([adopted?tr(`计划已导入，已采用 ${adopted} 行调整量`,`Plan imported with ${adopted} revised sea quantities.`):systemText("计划已导入，请开始自审"),skipped?tr(`已跳过 ${skipped} 行已放行物料`,`Skipped ${skipped} released lines.`):''].filter(Boolean).join(' · '))}}/>}
   {dialog==='copy'&&<CopyPlan batch={batch} version={ver} onClose={()=>setDialog('')} onCreated={id=>{setDialog('');onUpdate();onOpenBatch(id);notify(systemText("已创建计划副本"))}}/>}
   {dialog==='basis'&&<BasisDialog warehouse={batch.warehouse} ver={ver} onClose={()=>setDialog('')} onDone={async()=>{setDialog('');await load();onUpdate();notify(systemText("计算依据已更新"))}}/>}
  </div>
@@ -580,6 +583,8 @@ function ItemDrawer({row,ver,tab,setTab,editable,reviewing,position,total,onMove
  const terms=useOpenOrders?[i.on_hand_qty,i.open_order_net_qty,i.sea_plan_qty,i.air_plan_qty]:oldV3?[i.on_hand_qty,i.net_supply_before_plan,i.sea_plan_qty]:[i.net_supply_before_plan,i.sea_plan_qty,i.air_plan_qty]
  const supply=useOpenOrders?i.open_order_net_qty:i.net_supply_before_plan
  const supplyLabel=systemText(useOpenOrders?'未清数量':'净库存')
+ const uom=String(i.uom||'PCS').trim().toUpperCase()
+ const unit=['PCS','EA'].includes(uom)?'pcs':uom
  const initial={sea_plan_qty:i.sea_plan_qty??'',air_plan_qty:i.air_plan_qty??'',reason_code:i.reason_code||'',reason:i.reason||'',air_reason:i.air_reason||''}
  const [values,setValues]=useState(initial),[pendingAction,setPendingAction]=useState<'previous'|'next'|'save'|'save-next'|null>(null),[error,setError]=useState(''),[reviewDirty,setReviewDirty]=useState(false)
  const [reference,setReference]=useState<Record<string,string|string[]>>({})
@@ -605,32 +610,50 @@ function ItemDrawer({row,ver,tab,setTab,editable,reviewing,position,total,onMove
   {row.decision?.forced&&<Notice message={[systemText('例外终审'),row.decision.reviewer_name,row.decision.at&&date(row.decision.at),row.decision.reason].filter(Boolean).join(' · ')}/>}
   {r.errors.map((e:any,n:number)=><Notice key={n} message={planMessage(e.message)} tone="error"/>)}
   {r.turnover_warning&&<div className="advice-box exception"><strong>{planMessage(r.turnover_warning)}</strong><p>{systemText("补货后可用")} {fmt(r.future_days)} {systemText("天。")}</p></div>}
-  {r.delay_replenishment&&<div className="advice-box exception"><strong>{systemText("建议延迟补货")}</strong><p>{r.review_mode==='EXEMPT'?tr(`近半年无销量，${supplyLabel} ${fmt(supply)} 件。`,`No sales in six months. ${supplyLabel}: ${fmt(supply)} units.`):tr(`在库周转 ${fmt(r.on_hand_months)} 个月，${supplyLabel}周转 ${fmt(Number(r.pipeline_days)/30)} 个月。`,`On-hand cover is ${fmt(r.on_hand_months)} months. ${supplyLabel} cover is ${fmt(Number(r.pipeline_days)/30)} months.`)}</p></div>}
+  {r.delay_replenishment&&<div className="advice-box exception"><strong>{systemText("建议延迟补货")}</strong><p>{r.review_mode==='EXEMPT'?tr(`近半年无销量，${supplyLabel} ${fmt(supply)} ${unit}。`,`No sales in six months. ${supplyLabel}: ${fmt(supply)} ${unit}.`):tr(`在库周转 ${fmt(r.on_hand_months)} 个月，${supplyLabel}周转 ${fmt(Number(r.pipeline_days)/30)} 个月。`,`On-hand cover is ${fmt(r.on_hand_months)} months. ${supplyLabel} cover is ${fmt(Number(r.pipeline_days)/30)} months.`)}</p></div>}
   {r.manual_flags.length>0&&<div className="flag-list">{r.manual_flags.map((f:string)=><span key={f}><AlertCircle size={14}/>{flagLabels[f]}</span>)}</div>}
   </div><div hidden={tab!=='action'} inert={busy||undefined}>
    {row.adjustment&&<details className="adjustment"><summary>{systemText("最近一次调整 ·")} {date(row.adjustment.at)}</summary>{Object.entries(row.adjustment.after).filter(([key])=>key!=='month_labels').map(([key,val])=><p key={key}>{({sea_plan_qty:systemText("海运"),air_plan_qty:systemText("空运"),reason:systemText("说明"),reason_code:systemText("原因类别"),air_reason:systemText("空运说明")} as any)[key]||systemText(referenceLabels[key]||key)}：{adjustmentValue(key,row.adjustment.before[key])} → {adjustmentValue(key,val)}</p>)}{row.adjustment.review_reason&&<p>{systemText("数量已调整，请复核原说明是否仍适用。")}</p>}</details>}
-   {r.review_mode==='AUTO'&&['WITHIN','BELOW','ABOVE'].includes(r.quantity_status)&&<div className={'advice-box '+((r.quantity_status!=='WITHIN'||r.sea_feasible===false)?'exception':'')}><strong>{r.quantity_status==='WITHIN'?systemText("计划数量在合理区间内"):r.sea_feasible===false?systemText("已有供给需要进一步核对"):r.quantity_status==='BELOW'?systemText("建议适当增加海运计划"):systemText("建议适当减少海运计划")}</strong><p>{r.sea_feasible===false?tr(`本次海运即使减到 0，仍有 ${fmt(r.residual_excess)} 件超出库存上限。`,`Even with no sea freight, stock exceeds the maximum by ${fmt(r.residual_excess)} units.`):r.sea_feasible?tr(`海运可行范围为 ${fmt(r.sea_lower)}–${fmt(r.sea_upper)} 件，建议本次海运 ${fmt(r.suggested_sea_qty)} 件。`,`Sea freight range: ${fmt(r.sea_lower)}–${fmt(r.sea_upper)} units. Suggested quantity: ${fmt(r.suggested_sea_qty)}.`):planMessage(r.explanation)}</p>{editable&&r.sea_feasible&&r.quantity_status!=='WITHIN'&&<button type="button" className="text-button" onClick={()=>setValues({...values,sea_plan_qty:r.suggested_sea_qty})}>{systemText("填入建议海运量")} <ArrowRight size={13}/></button>}</div>}
+   {r.review_mode==='AUTO'&&['WITHIN','BELOW','ABOVE'].includes(r.quantity_status)&&<div className={'advice-box '+((r.quantity_status!=='WITHIN'||r.sea_feasible===false)?'exception':'')}><strong>{r.quantity_status==='WITHIN'?systemText("计划数量在合理区间内"):r.sea_feasible===false?systemText("已有供给需要进一步核对"):r.quantity_status==='BELOW'?systemText("建议适当增加海运计划"):systemText("建议适当减少海运计划")}</strong><p>{r.sea_feasible===false?tr(`本次海运即使减到 0，仍有 ${fmt(r.residual_excess)} ${unit}超出库存上限。`,`Even with no sea freight, stock exceeds the maximum by ${fmt(r.residual_excess)} ${unit}.`):r.sea_feasible?tr(`海运可行范围为 ${fmt(r.sea_lower)}–${fmt(r.sea_upper)} ${unit}，建议本次海运 ${fmt(r.suggested_sea_qty)} ${unit}。`,`Sea freight range: ${fmt(r.sea_lower)}–${fmt(r.sea_upper)} ${unit}. Suggested quantity: ${fmt(r.suggested_sea_qty)} ${unit}.`):planMessage(r.explanation)}</p>{editable&&r.sea_feasible&&r.quantity_status!=='WITHIN'&&<button type="button" className="text-button" onClick={()=>setValues({...values,sea_plan_qty:r.suggested_sea_qty})}>{systemText("填入建议海运量")} <ArrowRight size={13}/></button>}</div>}
    {!r.basis_pending&&r.data_status!=='ERROR'&&r.review_mode!=='AUTO'&&<p className="explanation">{r.review_mode==='EXEMPT'?systemText("本物料免数量审核。"):systemText("按实际市场需求判断，可补充需求依据。")}</p>}
    {editable?<form onSubmit={save}><div className="form-grid"><label>{systemText("本次海运")}<input type="number" min="0" step={i.quantity_step||1} value={values.sea_plan_qty} onChange={e=>setValues({...values,sea_plan_qty:e.target.value})}/></label><label>{systemText("本次空运")}<input type="number" min="0" step={i.quantity_step||1} value={values.air_plan_qty} onChange={e=>setValues({...values,air_plan_qty:e.target.value})}/></label></div><label>{systemText("原因类别")}<select value={values.reason_code} onChange={e=>setValues({...values,reason_code:e.target.value})}><option value="">{systemText("选填")}</option><ReasonOptions current={values.reason_code}/></select></label><label>{systemText("计划说明")}<textarea aria-label={systemText("计划说明")} rows={4} value={values.reason} onChange={e=>setValues({...values,reason:e.target.value})} maxLength={2000}/></label>{Number(values.air_plan_qty)>0&&<label>{systemText("空运必要性")}<textarea rows={3} value={values.air_reason} onChange={e=>setValues({...values,air_reason:e.target.value})} placeholder={systemText("选填")}/></label>}<div className="modal-actions"><button className={position+1<total?'secondary':'primary'} disabled={busy} aria-busy={pendingAction==='save'||undefined}><ReviewPendingLabel busy={pendingAction==='save'} waiting={systemText('正在保存…')}><Save size={16}/>{systemText("保存并关闭")}</ReviewPendingLabel></button>{position+1<total&&<button className="primary" value="next" disabled={busy} aria-busy={pendingAction==='save-next'||undefined}><ReviewPendingLabel busy={pendingAction==='save-next'} waiting={systemText('正在保存…')}>{systemText("保存并下一条")}<ChevronRight size={16}/></ReviewPendingLabel></button>}</div></form>:<div className="read-reasons"><h3>{systemText("计划员说明")}</h3>{i.reason_code&&<p>{reasonLabel(i.reason_code)}</p>}<p>{i.reason||systemText("未填写例外说明")}</p>{i.air_reason&&<><h3>{systemText("空运必要性")}</h3><p>{i.air_reason}</p></>}</div>}
    {row.return_requested&&row.return_reason&&<Notice message={systemText("本行退回原因 · ")+row.return_reason}/>}
-   {editable&&row.previous_decision&&<details className="adjustment"><summary>{systemText("上版复审意见")}</summary><Badge value={row.previous_decision.status}/>{row.previous_decision.reason_code&&<p>{reasonLabel(row.previous_decision.reason_code)}</p>}{row.previous_decision.reason&&<p>{row.previous_decision.reason}</p>}<small>{row.previous_decision.reviewer_name} · {date(row.previous_decision.reviewed_at)}</small></details>}
-   {row.decision&&<div className={'decision-box '+row.decision.status.toLowerCase()}><Badge value={row.decision.status}/>{row.decision.reason_code&&<p>{reasonLabel(row.decision.reason_code)}</p>}{row.decision.reason&&<p>{row.decision.reason}</p>}<small>{row.decision.reviewer_name} · {date(row.decision.reviewed_at)}</small></div>}
+   {editable&&row.previous_decision&&<details className="adjustment"><summary>{systemText("上版复审意见")}</summary><Badge value={row.previous_decision.status}/>{row.previous_decision.reason_code&&<p>{reasonLabel(row.previous_decision.reason_code)}</p>}{row.previous_decision.reason&&<p>{row.previous_decision.reason}</p>}<SavedTrial decision={row.previous_decision}/><small>{row.previous_decision.reviewer_name} · {date(row.previous_decision.reviewed_at)}</small></details>}
+   {row.decision&&<div className={'decision-box '+row.decision.status.toLowerCase()}><Badge value={row.decision.status}/>{row.decision.reason_code&&<p>{reasonLabel(row.decision.reason_code)}</p>}{row.decision.reason&&<p>{row.decision.reason}</p>}<SavedTrial decision={row.decision}/><small>{row.decision.reviewer_name} · {date(row.decision.reviewed_at)}</small></div>}
 
-   {reviewing&&<ReviewForm previous={row.decision} flags={r.manual_flags} exceptionCount={row.approval_status==='EXCEPTION_APPROVED'?1:0} hasNext={position+1<total} onDirty={setReviewDirty} onConfirm={(v,next)=>run(next?'save-next':'save',()=>onReview(v,next))}/>}
-  </div>{tab==='reference'&&<form onSubmit={save}><PlanReference useOpenOrders={usesOpenOrders(ver.rule)} requireSales={!!ver.rule.v3_revision} input={i} basis={r.master_basis} changes={reference} onChange={setReference} readOnly={!editable||busy} componentNet={ver.snapshot?.net_mode==='COMPONENTS'}/>{editable&&<div className="modal-actions"><button className="primary" disabled={busy} aria-busy={pendingAction==='save'||undefined}><ReviewPendingLabel busy={pendingAction==='save'} waiting={systemText('正在保存…')}><Save size={16}/>{systemText("保存并重算")}</ReviewPendingLabel></button></div>}</form>}
+   {reviewing&&<ReviewForm trialPath={ver.rule?.model==='V4'&&!r.basis_pending?`/versions/${ver.id}/items/${row.id}/adjusted-advice`:undefined} previous={{...row.decision,adjusted_plan:row.table_values?.adjusted_plan,adjusted_advice:row.table_values?.adjusted_decision}} flags={r.manual_flags} exceptionCount={row.approval_status==='EXCEPTION_APPROVED'?1:0} hasNext={position+1<total} onDirty={setReviewDirty} onConfirm={(v,next)=>run(next?'save-next':'save',()=>onReview(v,next))}/>}
+  </div>{tab==='reference'&&<form onSubmit={save}><PlanReference calculatedValueFlag={ver.rule?.model==='V4'} useOpenOrders={usesOpenOrders(ver.rule)} requireSales={!!ver.rule.v3_revision} input={i} basis={r.master_basis} changes={reference} onChange={setReference} readOnly={!editable||busy} componentNet={ver.snapshot?.net_mode==='COMPONENTS'}/>{editable&&<div className="modal-actions"><button className="primary" disabled={busy} aria-busy={pendingAction==='save'||undefined}><ReviewPendingLabel busy={pendingAction==='save'} waiting={systemText('正在保存…')}><Save size={16}/>{systemText("保存并重算")}</ReviewPendingLabel></button></div>}</form>}
   {tab==='evidence'&&r.basis_pending&&<p className="muted">{systemText("补充本行基础数据后可查看计算结果。")}</p>}
   {tab==='evidence'&&!r.basis_pending&&<><h3>{systemText("本行计算过程")}</h3><div className="formula-chain"><div><span>01</span><section><strong>{systemText(useOpenOrders?'未清数量':'审核前净额')}</strong><b>{fmt(supply)}</b><p>{useOpenOrders?systemText('在途＋在订－缺货'):ver.snapshot?.basis||systemText("本次计划提供的库存、在途、在订减需求净额")}</p></section></div><div><span>02</span><section><strong>{systemText("本次下单后的未来库存")}</strong><p className="formula">{terms.map(value=>fmt(useOpenOrders&&r.data_status!=='ERROR'?(value??0):value)).join(' + ')} = <b>{fmt(r.future_qty)}</b></p><small>{systemText(useOpenOrders?'在库数量 + 未清数量 + 海运 + 空运':oldV3?'在库数量 + 审核前净额 + 海运':'审核前净额 + 海运 + 空运')}</small></section></div><div><span>03</span><section><strong>{r.rule_id||systemText("人工判断")}</strong><p>{planMessage(r.explanation)}</p><dl><dt>{systemText("更换率目标库存")}</dt><dd>{fmt(i.replacement_target)}</dd><dt>{systemText("销量目标库存")}</dt><dd>{fmt(i.sales_target)}</dd><dt>{systemText("月均销量较大值 m")}</dt><dd>{fmt(r.m)}</dd><dt>{systemText("装车量")}</dt><dd>{fmt(i.fleet_qty)}</dd>{'advice' in r&&<><dt>{systemText("备件保有量")}</dt><dd>{fmt(i.vehicle_parc)}</dd><dt>{systemText("车型")}</dt><dd>{i.vehicle_model||'—'}</dd><dt>{systemText("在库周转（月）")}</dt><dd>{r.m==='0'?systemText("无销量"):fmt(r.on_hand_months)}</dd><dt>{systemText("补货后周转（天）")}</dt><dd>{r.m==='0'?systemText("无销量"):fmt(r.future_days)}</dd><dt>{systemText("审批建议")}</dt><dd>{planMessage(r.advice)}</dd>{i.source_note&&<><dt>{systemText("备注")}</dt><dd>{i.source_note}</dd></>}</>}<dt>{systemText("稳态更换率")}</dt><dd>{i.replacement_rate==null?systemText("未提供"):fmt(Number(i.replacement_rate)*100)+'%'}</dd><dt>{systemText("重点车型")}</dt><dd>{i.is_key_model===true?systemText("是"):i.is_key_model===false?systemText("否"):systemText("未提供")}</dd><dt>{systemText("原始区间")}</dt><dd>{fmt(r.lower_raw)} — {fmt(r.upper_raw)}</dd><dt>{systemText("取整后区间")}</dt><dd>{fmt(r.lower)} — {fmt(r.upper)}</dd></dl></section></div></div><details className="evidence-details"><summary>{systemText("命中关键词与分类")}</summary>{Object.entries(r.matched_keywords).map(([group,words]:[string,any])=>words.length>0&&<p key={group}>{({small:systemText("小件"),maintenance:systemText("保养件"),dangerous:systemText("危包"),manual:systemText("用品精品"),no_stock:systemText("不备货")} as any)[group]}：{words.join(tr('、', ', '))}</p>)}{r.override&&<p>{systemText("按当前规则版本覆盖为：")}{r.override}</p>}</details><details className="evidence-details"><summary>{systemText("数据来源与审核参数")}</summary><p>{i.source?.file&&[i.source.file,i.source.sheet,tr(`第 ${i.source.row} 行`,`row ${i.source.row}`)].join(' / ')}</p><p>{i.reference_origin==='planner'?systemText("计划员已维护本行基础数据"):ver.snapshot?.name||systemText("基础数据来自本次计划")}</p><p>{systemText("规则：")}{ver.rule.name}</p>{i.plan_source&&<p>{systemText("计划来源：")}{i.plan_source.file} / {i.plan_source.sheet} / {tr(`第 ${i.plan_source.row} 行`,`row ${i.plan_source.row}`)}</p>}<small>{r.precision_version}</small><dl>{Object.entries(ver.rule.params).map(([key,val])=><div className="parameter-evidence" key={key}><dt>{key}</dt><dd>{fmt(val)}</dd></div>)}</dl></details></>}
  </div></aside></DialogLayer>
 }
 
-function ReviewForm({flags,exceptionCount,onConfirm,onDirty,hasNext=false,previous}:{previous?:any;flags:string[];exceptionCount:number;onDirty?:(v:boolean)=>void;hasNext?:boolean;onConfirm:(v:any,next:boolean)=>Promise<void>}){
+function SavedTrial({decision}:{decision:any}){
+ return decision?.adjusted_plan==null?null:<p>{tr('海运试算','Trial sea quantity')} {fmt(decision.adjusted_plan)} pcs · {planMessage(decision.adjusted_advice||'')}</p>
+}
+
+function ReviewForm({flags,exceptionCount,onConfirm,onDirty,hasNext=false,previous,trialPath}:{previous?:any;trialPath?:string;flags:string[];exceptionCount:number;onDirty?:(v:boolean)=>void;hasNext?:boolean;onConfirm:(v:any,next:boolean)=>Promise<void>}){
  const initialDecision=['REJECTED','RETURNED'].includes(previous?.status)?'REJECTED':'APPROVED'
  const [decision,setDecision]=useState(initialDecision),[reasonCode,setReasonCode]=useState(previous?.reason_code||'')
  const [approvalReason,setReason]=useState(initialDecision==='APPROVED'?previous?.reason||'':'')
  const [rejectReason,setRejectReason]=useState(initialDecision==='REJECTED'?previous?.reason||'':'')
  const reason=decision==='REJECTED'?rejectReason:approvalReason
  const [acks,setAcks]=useState<string[]>(previous?.ack_flags||[]),[air,setAir]=useState(!!previous?.air_confirmed),[busy,setBusy]=useState(false),[error,setError]=useState('')
- const dirty=decision!==initialDecision||reasonCode!==(previous?.reason_code||'')||reason!==(previous?.reason||'')||
+ const initialSea=String(previous?.adjusted_plan??'')
+ const [adjusted,setAdjusted]=useState(initialSea),[trial,setTrial]=useState({value:initialSea,message:previous?.adjusted_advice||''})
+ useEffect(()=>{
+  if(!trialPath||!adjusted||adjusted===initialSea) return
+  const controller=new AbortController()
+  const timer=window.setTimeout(async()=>{
+   try{
+    const result=await api(trialPath,{adjusted_plan:adjusted},'POST',undefined,controller.signal)
+    if(!controller.signal.aborted)setTrial({value:adjusted,message:result.advice||''})
+   }catch(err:any){if(!controller.signal.aborted)setTrial({value:adjusted,message:err.message})}
+  },180)
+  return()=>{window.clearTimeout(timer);controller.abort()}
+ },[trialPath,adjusted,initialSea])
+ const trialMessage=adjusted===initialSea?previous?.adjusted_advice:trial.value===adjusted?trial.message:''
+ const dirty=adjusted!==initialSea||decision!==initialDecision||reasonCode!==(previous?.reason_code||'')||reason!==(previous?.reason||'')||
   air!==!!previous?.air_confirmed||acks.length!==(previous?.ack_flags?.length||0)||acks.some(f=>!previous?.ack_flags?.includes(f))
  useEffect(()=>{onDirty?.(dirty);return()=>onDirty?.(false)},[dirty,onDirty])
  const rejected=decision==='REJECTED'
@@ -641,12 +664,17 @@ function ReviewForm({flags,exceptionCount,onConfirm,onDirty,hasNext=false,previo
   saving.current=true
   const next=((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value==='next'
   setSavingNext(next);setBusy(true);setError('')
-  try{await onConfirm({decision,reason:reason.trim(),reason_code:!rejected&&exceptionCount?reasonCode:'',ack_flags:rejected?[]:acks,air_confirmed:!rejected&&air},next)}
+  try{await onConfirm({...(trialPath&&adjusted!==initialSea?{adjusted_plan:adjusted||null}:{}),decision,reason:reason.trim(),reason_code:!rejected&&exceptionCount?reasonCode:'',ack_flags:rejected?[]:acks,air_confirmed:!rejected&&air},next)}
   catch(e:any){setError(e.message)}finally{saving.current=false;setBusy(false)}
  }
  return <form data-usage-target="save" className="review-form" onSubmit={confirm}>
   {error&&<Notice message={error} tone="error"/>}
   {flags.length>0&&<p className="muted">{flags.map(f=>flagLabels[f]||f).join(' · ')}</p>}
+  {trialPath&&<details className="adjustment" open={initialSea?true:undefined}><summary>{tr('试算海运数量','Try a different sea quantity')}</summary>
+    <label>{tr('调整后海运量（pcs）','Trial sea quantity (pcs)')}<input aria-label={tr('调整后海运量','Trial sea quantity')} type="number" min="0" step="any" value={adjusted} onChange={e=>setAdjusted(e.target.value)}/></label>
+    {adjusted!==''&&<output aria-live="polite">{planMessage(trialMessage||'')}</output>}
+    <small>{tr('放行按本次申报数量。','Release uses the submitted quantities.')}</small>
+  </details>}
   <fieldset className="review-outcomes"><legend>{systemText("本次决定")}</legend><div>
    {[['APPROVED',systemText("批准")],['REJECTED',tr('不批准','Reject')]].map(([value,label])=>
     <label key={value} className={decision===value?'chosen':''}><input type="radio" name="review-outcome" value={value} checked={decision===value} onChange={()=>{setDecision(value);setError('')}}/>{label}</label>)}
@@ -720,15 +748,19 @@ function AddMaterial({ver,onClose,onAdd}:{ver:any;onClose:()=>void;onAdd:(v:any)
   </>}
   <div className="form-grid"><label>{systemText("海运数量")}<input required disabled={busy} type="number" min="0" value={sea} onChange={e=>setSea(e.target.value)}/></label><label>{systemText("空运数量")}<input required disabled={busy} type="number" min="0" value={air} onChange={e=>setAir(e.target.value)}/></label></div>
   {snapshotId&&ver.rule.v3_revision&&code&&<PlanReference salesOnly useOpenOrders={usesOpenOrders(ver.rule)} requireSales input={rows.find(r=>r.material_code===code)||{}} changes={reference} onChange={setReference} readOnly={busy}/>}
-  {!snapshotId&&<details className="reuse-data" open={ver.rule.v3_revision?true:undefined}><summary>{systemText("填写基础数据")}</summary><PlanReference useOpenOrders={usesOpenOrders(ver.rule)} requireSales={!!ver.rule.v3_revision} input={basis?.values||{}} basis={basis} changes={reference} onChange={setReference} readOnly={busy} omitDescription/></details>}
+  {!snapshotId&&<details className="reuse-data" open={ver.rule.v3_revision?true:undefined}><summary>{systemText("填写基础数据")}</summary><PlanReference calculatedValueFlag={ver.rule?.model==='V4'} useOpenOrders={usesOpenOrders(ver.rule)} requireSales={!!ver.rule.v3_revision} input={basis?.values||{}} basis={basis} changes={reference} onChange={setReference} readOnly={busy} omitDescription/></details>}
   <div className="modal-actions"><button className="primary" disabled={!code.trim()||busy}>{busy?systemText("正在添加…"):systemText("添加物料")}</button></div>
  </form></Modal>
 }
 
-function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{warehouse:string;legacyPeriod:boolean;ver:any;onClose:()=>void;onDone:(skipped:number)=>void|Promise<void>}){
+function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{warehouse:string;legacyPeriod:boolean;ver:any;onClose:()=>void;onDone:(skipped:number,adopted:number)=>void|Promise<void>}){
  const [file,setFile]=useState<File|null>(null),[job,setJob]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
+ const [selected,setSelected]=useState<Set<number>|null>(null)
+ const adjustments:AdjustedQuantity[]=job?.adjusted_quantities??[]
+ const needsChoice=adjustments.length>0&&selected===null
+ const adoptedByRow=new Map(adjustments.filter(change=>selected?.has(change.row)).map(change=>[change.row,change.adjusted]))
  const full=['v3','v2','legacy'].includes(job?.plan_format)
- const openSource=job?.preview?.some((row:any)=>row.source_schema==='V3-1130')
+ const openSource=job?.preview?.some((row:any)=>['V3-1130','V4-1211'].includes(row.source_schema))
  const issues=job?.issues_total??job?.issues?.length??0, validation=job?.validation_total??job?.validation?.length??0
  const firstIssue=job?.issues?.[0]
  const close=useFormExit(false,busy,onClose)
@@ -741,20 +773,22 @@ function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{warehouse:strin
  }
  async function commit(){
   setBusy(true);setError('')
-  try{const saved=await api('/imports/'+job.id+'/commit',{version_id:ver.id,revision:ver.revision,mode:full?'replace':'update_quantities'});await onDone(saved.skipped_released||0)}
+  try{const saved=await api('/imports/'+job.id+'/commit',{version_id:ver.id,revision:ver.revision,mode:full?'replace':'update_quantities',...(selected!==null?{adjusted_sea_rows:[...selected]}:{})});await onDone(saved.skipped_released||0,saved.adopted_adjustments||0)}
   catch(e:any){setError(e.message)}finally{setBusy(false)}
  }
  return <Modal title={systemText("导入本次计划")} closeDisabled={busy} onClose={close} wide><div className="modal-body" data-usage-target="import">
   {error&&<Notice message={error} tone="error"/>}
-  <div className="upload-area"><FileSpreadsheet size={27}/><label><strong>{file?.name||systemText("选择 V3 原表或计划文件")}</strong><span>{systemText(".xlsx 或 UTF-8 .csv · 最多 10,000 行")}</span><input disabled={busy} type="file" accept=".xlsx,.csv" onChange={e=>{setFile(e.target.files?.[0]||null);setJob(null);setError('')}}/></label></div>
+  <div className="upload-area"><FileSpreadsheet size={27}/><label><strong>{file?.name||tr('选择审核原表或计划文件','Choose a review workbook or plan file')}</strong><span>{systemText(".xlsx 或 UTF-8 .csv · 最多 10,000 行")}</span><input disabled={busy} type="file" accept=".xlsx,.csv" onChange={e=>{setFile(e.target.files?.[0]||null);setJob(null);setSelected(null);setError('')}}/></label></div>
   <div className="plan-templates"><V3TemplateDownload versionId={ver.id} chooseMonth={legacyPeriod}/><FileDownloadLink className="text-button" filename="Plan-quantity-update.xlsx" href={BASE+'/template?kind=plan'+(getLanguage()==='en'?'&lang=en':'')}>{systemText("仅更新数量模板")}</FileDownloadLink></div>
   {job&&<div className="preview-box"><h3>{full?systemText("完整计划 · 含基础数据"):systemText("计划数量")} · {job.rows} {systemText("行")}</h3>
    {firstIssue?<Notice message={tr(`第 ${firstIssue.row} 行 ${firstIssue.material_code||''} · ${firstIssue.message}${issues>1?`（共 ${issues} 项）`:''}`,`Row ${firstIssue.row} ${firstIssue.material_code||""} · ${planMessage(firstIssue.message)}${issues>1?" ("+issues+" issues)":""}`)} tone="error"/>:<Notice message={full?systemText("按此表替换当前草稿的全部明细和基础数据。"):systemText("已有物料留空保留原量，填 0 清零。新增物料留空按 0。")} tone="info"/>}
    {(issues>0||validation>0)&&<p>{validation>0&&<span>{systemText("字段问题")} {validation} {systemText("项")} </span>}<FileDownloadLink href={BASE+'/imports/'+job.id+'/errors'} filename="import-errors.csv">{systemText("下载错误明细")}</FileDownloadLink></p>}
-   <table><thead><tr><th>{systemText("物料号")}</th>{full&&<th>{systemText("在库")}</th>}{openSource&&<th>{systemText('未清数量')}</th>}<th>{systemText("海运")}</th><th>{systemText("空运")}</th></tr></thead><tbody>{job.preview?.map((i:any,n:number)=><tr key={n}><td>{i.material_code}</td>{full&&<td>{i.on_hand_qty??'—'}</td>}{openSource&&<td>{fmt(i.open_order_net_qty)}</td>}<td>{(i.source_values??i).sea_plan_qty||'—'}</td><td>{(i.source_values??i).air_plan_qty||'—'}</td></tr>)}</tbody></table>
+   {adjustments.length>0&&<ImportQuantityChoice changes={adjustments} selected={selected} onChange={setSelected} disabled={busy}/>}
+   {job.adjustments_released>0&&<p>{tr(`${job.adjustments_released} 行调整涉及已放行物料，导入时会跳过。`,`${job.adjustments_released} revised rows have already been released and will be skipped.`)}</p>}
+   <table><thead><tr><th>{systemText("物料号")}</th>{full&&<th>{systemText("在库")}</th>}{openSource&&<th>{systemText('未清数量')}</th>}<th>{systemText("海运")}</th><th>{systemText("空运")}</th></tr></thead><tbody>{job.preview?.map((i:any,n:number)=><tr key={n}><td>{i.material_code}</td>{full&&<td>{i.on_hand_qty??'—'}</td>}{openSource&&<td>{fmt(i.open_order_net_qty)}</td>}<td>{adoptedByRow.get(i.source.row)??((i.source_values??i).sea_plan_qty||'—')}</td><td>{(i.source_values??i).air_plan_qty||'—'}</td></tr>)}</tbody></table>
   </div>}
   <div className="modal-actions"><button className="secondary" disabled={busy} onClick={close}>{systemText("取消")}</button>
-   {job?<button className="primary" disabled={busy||issues>0} data-usage-target="import" onClick={commit}>{busy?systemText("正在导入…"):systemText("确认导入")}</button>:<button className="primary" disabled={!file||busy} data-usage-target="import" onClick={check}>{busy?systemText("正在检查…"):systemText("检查文件")}<ArrowRight size={15}/></button>}
+   {job?<button className="primary" disabled={busy||issues>0||needsChoice} data-usage-target="import" onClick={commit}>{busy?systemText("正在导入…"):systemText("确认导入")}</button>:<button className="primary" disabled={!file||busy} data-usage-target="import" onClick={check}>{busy?systemText("正在检查…"):systemText("检查文件")}<ArrowRight size={15}/></button>}
   </div>
  </div></Modal>
 }

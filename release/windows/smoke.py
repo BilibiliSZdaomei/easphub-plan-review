@@ -90,7 +90,7 @@ def smoke(archive, workdir):
                     raise TimeoutError('Desktop health endpoint did not become ready')
                 assert health['version'] == versions['version'] and not health['demo'] and health['database']=='sqlite'
                 ui_manifest = json.loads((app/'frontend'/'dist'/'app-build.json').read_text(encoding='utf-8'))
-                assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == 55
+                assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == 64
                 page = fetch('').decode()
                 assets = re.findall(r'(?:src|href)="(/plan-review/[^"]+)"',page)
                 assert len(assets)>=2
@@ -112,7 +112,7 @@ def smoke(archive, workdir):
                 assert len(json.loads(fetch('api/v1/warehouses'))) == 10
                 assert json.loads(fetch('api/v1/snapshots')) == []
                 assert json.loads(fetch('api/v1/batches')) == []
-                for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx')]:
+                for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx'),('v4','plan-review-v4-1211.xlsx')]:
                     payload = fetch('api/v1/template?kind='+kind)
                     assert payload == (app/'backend'/'templates'/name).read_bytes()
                     with zipfile.ZipFile(BytesIO(payload)) as xlsx:
@@ -136,14 +136,16 @@ def smoke(archive, workdir):
                     with english.open('xl/worksheets/sheet1.xml') as sheet:
                         header = next(node for _, node in ElementTree.iterparse(sheet) if node.tag.endswith('}row'))
                     assert 'Material number' in ''.join(header.itertext())
-                assert len(json.loads(fetch('api/v1/usage/insights?scope=team'))['trend']) == 7
+                work = json.loads(fetch('api/v1/work-records?scope=team&role=combined&include_detail=false'))
+                assert work['counts']['involved'] == 0 and not work['first_round']['plans']
+                assert len(json.loads(fetch('api/v1/work-records/people'))) == 1
                 assert json.loads(fetch('api/v1/mail-delivery/status'))['smtp_configured'] is False
                 fetch('api/v1/sessions/current',headers={'X-CSRF-Token':session['csrf']},method='DELETE')
                 with sqlite3.connect((data/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
                     assert db.execute('SELECT count(*) FROM users').fetchone()[0] == 1
-                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0019',)
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0021',)
                     assert db.execute('SELECT count(*) FROM workflow_mail').fetchone() == (0,)
-                    assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v3_revision') FROM rules WHERE active=1").fetchall() == [('V3', '2026-11-30')]
+                    assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v4_revision') FROM rules WHERE active=1").fetchall() == [('V4', '2026-12-11')]
             finally:
                 if process.poll() is None:
                     try:
@@ -177,7 +179,7 @@ def smoke(archive, workdir):
     assert account_rows(data) == account_rows(recovered)
     print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
-                      'template_and_assets':'plan,v2,v3-1130,standard,v3-en','schema':'0019','fresh_rule':'V3-1130',
+                      'template_and_assets':'plan,v2,v3-1130,v4-1211,standard,en','schema':'0021','fresh_rule':'V4-1211',
                       'admin_usage': True,'smtp_status': True,'account_restore':'two imports matched original',
                       'port':port,'size':archive.stat().st_size,
                       'sha256':sha256(archive.read_bytes()).hexdigest()}))

@@ -633,6 +633,14 @@ td small span, .plan-table .material-col small span { color: var(--ea-muted); }
 .submit-summary b, .drawer-result b, .data-intro strong { color: var(--ea-ink); font-size: 14px; }
 .upload-area { background: var(--ea-action-soft); border-color: var(--ea-border-strong); border-radius: 14px; color: var(--ea-action); }
 .upload-area label span, .upload-area input { color: var(--ea-secondary); font-size: 12px; }
+
+.import-quantity-choice { margin: 12px 0; padding: 14px; border: 1px solid var(--ea-line); border-radius: 10px; background: var(--ea-surface); }
+.import-quantity-choice p { margin: 4px 0 10px; }
+.quantity-choice-actions, .quantity-choice-pages { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.import-quantity-choice summary { margin-top: 10px; cursor: pointer; }
+.quantity-choice-pages { justify-content: flex-end; margin-top: 6px; }
+.import-quantity-choice input[type=checkbox] { width: 16px; height: 16px; }
+
 .preview-box { color: var(--ea-secondary); background: var(--ea-subtle); border-color: var(--ea-line); border-radius: 12px; font-size: 13px; }
 .preview-box .text-coral { font-size: 13px; }
 .drawer { background: var(--ea-base); border-left: 1px solid var(--ea-line); border-radius: 20px 0 0 20px; box-shadow: var(--ea-shadow-pop); }

@@ -1,5 +1,4 @@
 import {getLanguage,localizedLabels,systemText} from './i18n'
-import {requestFailure,jobFailure} from './usageSignals'
 export const APP_BASE=import.meta.env.BASE_URL.replace(/\/$/,'')
 export const BASE=APP_BASE+'/api/v1'
 let csrf=''
@@ -10,14 +9,9 @@ export async function api<T=any>(path:string,body?:unknown,method?:string,operat
   const headers:Record<string,string>={'X-CSRF-Token':csrf}
   if(verb!=='GET')headers['Idempotency-Key']=operationKey??crypto.randomUUID()
   if(body!==undefined && !(body instanceof FormData))headers['Content-Type']='application/json'
-  const failed=requestFailure(path,verb)
-  let response:Response
-  try{
-    response=await fetch(BASE+path,{method:verb,signal,credentials:'same-origin',headers,body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})
-  }catch(error){if(!signal?.aborted)failed?.('error');throw error}
+  const response=await fetch(BASE+path,{method:verb,signal,credentials:'same-origin',headers,body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})
   const data=await response.json().catch(()=>({}))
   if(!response.ok){
-    if(response.status!==401)failed?.([400,422].includes(response.status)?'validation':'error')
     const detail=data.detail
     let message=typeof detail==='string'?detail:detail?.message || '操作未完成，请稍后重试'
     if(Array.isArray(detail?.issues)&&typeof detail.issues[0]==='string')message+='：'+detail.issues.slice(0,3).join('；')
@@ -25,15 +19,11 @@ export async function api<T=any>(path:string,body?:unknown,method?:string,operat
   }
   return data as T
 }
-export async function waitJob(id:string,onState?:(state:any)=>void,kind:'import'|'export'='import'){
-  const failed=jobFailure(kind)
+export async function waitJob(id:string,onState?:(state:any)=>void,_kind:'import'|'export'='import'){
   for(let i=0;i<300;i++){
     const j=await api('/jobs/'+id);onState?.(j)
-    if(j.state==='FAILED'){failed?.('error');throw new Error(j.error || '文件处理失败')}
-    if(j.state==='DONE'){
-      if(kind==='import'&&(j.issues_total??j.issues?.length??0)>0)failed?.('validation')
-      return j
-    }
+    if(j.state==='FAILED')throw new Error(j.error || '文件处理失败')
+    if(j.state==='DONE')return j
     await new Promise(r=>setTimeout(r,600))
   }
   throw new Error('任务仍在处理中，请稍后重新查看')

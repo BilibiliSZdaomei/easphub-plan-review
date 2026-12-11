@@ -115,6 +115,9 @@ def write_v3_row_inputs(ws, calc, row, item, result, formula, ranges, net_mode):
             literal(calc.cell(row, col), months.get(label), True)
         literal(calc.cell(row, 20), ' / '.join(map(str, labels)))
         for target, start, field in [('AE','Q','avg_sales_3m'),('AF','N','avg_sales_6m')]:
+            if field in item.get('v4_supplied_averages',()):
+                literal(ws[f'{target}{row}'],item.get(field),True)
+                continue
             source = f"'计算依据'!{start}{row}:S{row}"
             invalid = f'OR(COUNT({source})+COUNTBLANK({source})<>COLUMNS({source}),MIN({source})<0)'
             expr = f'IF({invalid},"月销量无效，请核对六个月明细",IF(COUNT({source})=0,"",AVERAGE({source})))'
@@ -187,10 +190,11 @@ def export_workbook(payload, files=None, *, append_activity=None):
             package.pop('v3_revision', None)  # Historical export jobs predate rule-package capture.
     wb=Workbook();ws=wb.active;ws.title='计划审核结果';meta=wb.create_sheet('版本与来源');params=wb.create_sheet('规则参数');calc=wb.create_sheet('计算依据')
     wb.calculation=CalcProperties(calcMode='auto',fullCalcOnLoad=True,forceFullCalc=True)
-    v3 = package.get('model') == MODEL_V3
+    current_v4 = package.get('model')=='V4'
+    v3 = current_v4 or package.get('model') == MODEL_V3
     current_v3 = corrected_v3(package)
     november_30 = is_v3_1130(package)
-    v2 = package.get('model') in (MODEL_V2, MODEL_V3)
+    v2 = v3 or package.get('model')==MODEL_V2
     columns = COLS
     if v2:
         labels = {'pipeline_days':'净库存周转（天）', 'future_days':'补货后周转（天）'}
@@ -217,6 +221,8 @@ def export_workbook(payload, files=None, *, append_activity=None):
     if november_30:
         columns = [(key,'未清周转（天）' if key=='pipeline_days' else label) for key,label in columns]
         columns.append(('open_order_net_qty','未清（在途+在订-缺货）'))
+    if current_v4:
+        columns += [('local_abc','本地ABC'),('large_value_flag','高单价大体积识别')]
     column_letters = {key:get_column_letter(index) for index,(key,_) in enumerate(columns,1)}
     ws.append([label for _,label in columns]);params.append(['参数','值','字段'])
     param_refs={}
@@ -248,7 +254,7 @@ def export_workbook(payload, files=None, *, append_activity=None):
         values['return_reason'] = row.get('return_reason')
         if november_30 and not r.get('basis_pending'):
             for key in ('on_hand_qty','fleet_qty','open_order_net_qty'):
-                if values.get(key) in ('',None) and (key!='open_order_net_qty' or i.get('source_schema')=='V3-1130'):
+                if values.get(key) in ('',None) and (key!='open_order_net_qty' or i.get('source_schema') in ('V3-1130','V4-1211')):
                     values[key]=0
         for col,(key,_) in enumerate(columns,1):
             v=values.get(key)
@@ -272,6 +278,17 @@ def export_workbook(payload, files=None, *, append_activity=None):
         P=lambda k:param_refs[k]
         g,m,x,y,w,key,step,t,sea,air=map(R,('AD','AG','T','U','AK','AC','AL','E','C','D'))
         fixed=f'IF({R("AB")}="A",{P("fixed_ab")},IF({R("AB")}="B",{P("fixed_ab")},{P("fixed_non_ab")}))'
+        if current_v4:
+            grade=R('AB');local=R(column_letters['local_abc'])
+            audit_grade=f'IF(OR({grade}="A",{grade}="B",{grade}="C",{grade}="D"),{grade},{local})'
+            fixed=f'IF(OR({audit_grade}="A",{audit_grade}="B"),{P("fixed_ab")},{P("fixed_non_ab")})'
+            from .v4_excel import label_formula
+            basis4=r.get('v4_basis',{})
+            for loc,key4 in [('AI','fob_usd'),('AJ','unit_cm3')]:
+                calc[loc+'1']=key4
+                literal(calc[f'{loc}{idx}'],basis4.get(key4),True)
+            formula(ws,column_letters['large_value_flag']+str(idx),label_formula(f"'计算依据'!AI{idx}",f"'计算依据'!AJ{idx}",
+                P('high_price_usd'),P('medium_price_usd'),P('large_volume_cm3')),r.get('large_value_flag',''))
         ratio_test = f'MAX({x},{y})>{P("target_ratio_threshold")}*MIN({x},{y})' if v2 else f'{x}>{P("target_ratio_threshold")}*{y}'
         regular=f'IF(COUNT({m},{x})<>2,"",IF({m}=0,IF(ISNUMBER({g}),IF({g}<{P("fleet_low_threshold")},"UK-R06","UK-R07"),""),IF(ISNUMBER({y}),IF({ratio_test},"UK-R08","UK-R09"),"")))'
         maintenance=f'IF(COUNT({g},{m})<>2,"",IF(OR({g}<{P("fleet_low_threshold")},{m}=0),"UK-R03","UK-R04"))'
@@ -299,9 +316,13 @@ def export_workbook(payload, files=None, *, append_activity=None):
         formula(ws,f'F{idx}',f'IF(COUNT(E{idx},C{idx},{supply_col}{idx})=3,E{idx}+C{idx}+{supply_col}{idx},"")',n(r.get('future_qty')))
         for col,raw in [('G','H'),('H','I')]:
             ref=f"'计算依据'!{raw}{idx}"
-            formula(ws,f'{col}{idx}',f'IF(ISNUMBER({ref}),ROUND(ROUND({ref},10),0),"")',n(r.get('lower' if col=='G' else 'upper')))
+            rounded=f'ROUND(ROUND({ref},10),0)'
+            if current_v4 and col=='G':
+                rounded=f'IF(\'计算依据\'!C{idx}=1,0,MAX(1,{rounded}))'
+            formula(ws,f'{col}{idx}',f'IF(ISNUMBER({ref}),{rounded},"")',n(r.get('lower' if col=='G' else 'upper')))
         # Live validation for source fields. Missing optional values stay distinct from zero.
         errors=[f'{R("A")}=""',f'AND({R("B")}="",{R("AM")}="")',f'COUNT({t},{sea},{air},{step})<>4',f'{sea}<0',f'{air}<0',f'{step}<=0',f'ROUND({sea}/{step},10)<>ROUND({sea}/{step},0)',f'ROUND({air}/{step},10)<>ROUND({air}/{step},0)',f'{w}>1',f'AND(G{idx}="",D{idx}<>1)',f'AND(G{idx}="UK-R08",{key}<>"是",{key}<>"否")',f'AND(ISNUMBER({R("G")}),ISNUMBER({R("H")}),{R("G")}>{R("H")})']
+        if current_v4: errors.pop()  # V4 treats a 1..0 range as an ordinary quantity comparison.
         for field in ('AD','AE','AF','AK','T','U') + (('AJ','BA') if v2 else ()):
             ref=R(field);errors.append(f'AND({ref}<>"",OR(NOT(ISNUMBER({ref})),{ref}<0))')
         if current_v3:
@@ -381,6 +402,8 @@ def export_workbook(payload, files=None, *, append_activity=None):
                 if november_30:
                     supply=f'F{idx}*{count_ref}'
                     warning=f'IF(OR({small},COUNT(F{idx},AG{idx})<>2,AG{idx}<=0),"",IF({supply}<{total_ref}*{P("turnover_low_months")},"周转过低",IF({supply}>{total_ref}*{P("turnover_high_months")},"周转过高","")))'
+                if current_v4:
+                    warning=f'IF(OR({small},COUNT(F{idx},AG{idx})<>2,AG{idx}<=0),"",IF(F{idx}/AG{idx}<{P("turnover_low_months")},"周转过低",IF(F{idx}/AG{idx}>{P("turnover_high_months")},"周转过高","")))'
                 formula(ws, f'BG{idx}', warning, r.get('turnover_warning'))
                 advice += f'&IF(BG{idx}="","","；"&BG{idx}&"预警")'
                 # Keep the flags in the same order as the review engine, including raw keyword collisions.

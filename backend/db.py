@@ -15,7 +15,7 @@ from sqlalchemy.dialects import mysql
 STRING = String().with_variant(mysql.VARCHAR(255, charset='utf8mb4', collation='utf8mb4_0900_bin'), 'mysql')
 REAL = Float().with_variant(mysql.DOUBLE(), 'mysql')
 from .settings import data_directory, database_url
-SCHEMA_REVISION = '0019'
+SCHEMA_REVISION = '0021'
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=data_directory()
@@ -84,6 +84,20 @@ class UsagePresence(Base):
 class Warehouse(Base):
     __tablename__='warehouses'
     code=Column(STRING,primary_key=True); name=Column(STRING,nullable=False); market=Column(STRING,nullable=False)
+
+class V4Source(Base):
+    __tablename__ = 'v4_sources'
+    id = Column(String(64), primary_key=True)
+    payload = Column(LargeBinary().with_variant(mysql.LONGBLOB(), 'mysql'), nullable=False)
+    material_count = Column(Integer, nullable=False)
+
+
+class PartVolume(Base):
+    __tablename__ = 'part_volumes'
+    material_key = Column(STRING, primary_key=True)
+    effective_on = Column(Date, primary_key=True)
+    unit_cm3 = Column(String(64), nullable=False)
+    source = Column(String(20), nullable=False)
 
 class Rule(Base):
     __tablename__='rules'
@@ -303,12 +317,12 @@ def audit(db,user,action,warehouse=None,batch=None,version=None,*,material_rows=
         record_lines(db,entry,material_rows,material_before,material_after,include_unchanged)
     logging.getLogger('uvicorn.error').info('audit request=%s batch=%s version=%s action=%s',REQUEST_ID.get(),batch or '-',version or '-',action)
 
-def begin_report_snapshot(db, *, queue_export=False):
+def begin_report_snapshot(db, *, will_write=False):
     # The SQLite driver in legacy mode does not start a transaction for SELECT.
     # Pin the rows and history to the same snapshot while a reviewer can still edit.
     connection = db.connection()
     if connection.dialect.name == 'sqlite' and not connection.connection.driver_connection.in_transaction:
-        connection.exec_driver_sql('BEGIN IMMEDIATE' if queue_export else 'BEGIN')
+        connection.exec_driver_sql('BEGIN IMMEDIATE' if will_write else 'BEGIN')
 
 def init_db():
     if os.environ.get('PLAN_REVIEW_DEMO','0')=='1':
@@ -326,6 +340,8 @@ def init_db():
             from .europe_default import apply_pending_reset
             complete_pending_1130(conn)
             apply_pending_reset(conn)
+            from .standard_1211 import apply_pending_v4
+            apply_pending_v4(conn)
             backfill_row_counts(conn)
 
 @contextmanager

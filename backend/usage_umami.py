@@ -33,14 +33,9 @@ def forward_usage(events):
     scheme, host, port, path, website = destination
     batch = []
     for event in events:
-        if event.kind == 'pulse':
+        if event.kind != 'view':
             continue
         payload = {'website': website, 'hostname': 'plan-review', 'url': '/plan-review/' + event.page}
-        if event.kind != 'view':
-            payload['name'] = event.kind + '.' + event.target
-            payload['data'] = {'device': event.device}
-            if event.kind == 'click':
-                payload['data'].update(column=event.x, row=event.y)
         batch.append({'type': 'event', 'payload': payload})
     if not batch:
         return

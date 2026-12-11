@@ -102,7 +102,7 @@ function Profile({user,onSaved,onClose,onPassword,onUsage}:{
         <summary><span>{tr('授权仓库','Warehouse access')}</span><span>{tr(codes.length+' 个仓库',codes.length+(codes.length===1?' warehouse':' warehouses'))}<ChevronDown size={15} aria-hidden="true"/></span></summary>
         <div className="profile-warehouses">{codes.map(code=><WarehouseLabel key={code} code={code}/>)}</div>
       </details>:<div className="profile-access profile-access-empty"><span>{tr('授权仓库','Warehouse access')}</span><span>{tr('尚未分配','None assigned')}</span></div>}
-      <div className="profile-actions">{onUsage&&<button type="button" className="text-button" onClick={onUsage}><ChartColumn size={15}/>{tr('我的使用情况','My usage')}</button>}<button type="button" className="text-button" onClick={onPassword}><KeyRound size={15}/>{systemText('修改密码')}</button></div>
+      <div className="profile-actions">{onUsage&&<button type="button" className="text-button" onClick={onUsage}><ChartColumn size={15}/>{tr('我的工作记录','My work records')}</button>}<button type="button" className="text-button" onClick={onPassword}><KeyRound size={15}/>{systemText('修改密码')}</button></div>
     </div>}
   </Modal>
 }
@@ -135,7 +135,7 @@ export default function PersonalAccount({user,onUpdate,onPassword,onLogout,onUsa
         <span className="profile-menu-name">{name}<small>{roleNames[user.roles[0]]||systemText('待分配')}</small></span><ChevronDown size={13}/></summary>
       <div className="dropdown">
         <button type="button" onClick={()=>{closeMenu(true);setProfile(true)}}><UserRound size={15}/>{tr('个人账户','My account')}</button>
-        {usage&&<button type="button" onClick={usage}><ChartColumn size={15}/>{tr('我的使用情况','My usage')}</button>}
+        {usage&&<button type="button" onClick={usage}><ChartColumn size={15}/>{tr('我的工作记录','My work records')}</button>}
         <button type="button" onClick={password}><KeyRound size={15}/>{systemText('修改密码')}</button>
         <button type="button" onClick={()=>{closeMenu(true);onLogout()}}><LogOut size={15}/>{systemText('退出登录')}</button>
       </div>

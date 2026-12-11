@@ -30,7 +30,7 @@ def record(client,*events,**options):
     assert response.status_code == 200,response.text
 
 
-def test_usage_totals_reports_heat_and_scope(clients):
+def test_views_and_presence_respect_scope_and_discard_interaction_events(clients):
     planner,reviewer,admin,spain = clients
     record(planner,event(),event('click',target='filter',x=7,y=5),event('repeat',target='filter'),event('pulse'))
     stamp = time.time()
@@ -41,11 +41,11 @@ def test_usage_totals_reports_heat_and_scope(clients):
     record(spain,event('view','rules'),event('pulse'))
     params = {'scope':'team','days':7,'page':'plans','device':'desktop'}
     team = admin.get(REPORT,params=params).json()
-    assert team['summary'] == {'page_views':4,'active_days':2,'active_users':3,'online_users':2,'click_count':2,'friction_events':3}
+    assert team['summary'] == {'page_views':4,'active_days':2,'active_users':3,'online_users':2,'click_count':0,'friction_events':0}
     assert len(team['trend']) == 7 and team['trend'][-2]['active_users'] == 1 and team['trend'][-1]['page_views'] == 3
-    assert team['heatmap'] == {'columns':8,'rows':6,'cells':[{'x':7,'y':5,'count':1,'actions':[{'target':'filter','count':1}]}],'total':1}
-    assert {x['target']:x['count'] for x in team['actions']} == {'filter':1,'approve':1}
-    assert {x['kind'] for x in team['friction']} == {'repeat','error','validation'}
+    assert team['heatmap'] == {'columns':8,'rows':6,'cells':[],'total':0}
+    assert team['actions'] == []
+    assert team['friction'] == []
     assert len(team['pages']) == 4 and sum(p['page_views'] for p in team['pages']) == 4
     own = admin.get(REPORT,params={'user_id':reviewer.get(P+'/me').json()['user']['id']}).json()
     assert [p['id'] for p in own['people']] == [admin.get(P+'/me').json()['user']['id']]
@@ -63,7 +63,9 @@ def test_usage_totals_reports_heat_and_scope(clients):
 
     record(planner,event('click',target='import',x=7,y=5),event('click',target='import',x=7,y=5))
     cells = admin.get(REPORT,params=params).json()['heatmap']['cells']
-    assert cells == [{'x':7,'y':5,'count':3,'actions':[{'target':'import','count':2},{'target':'filter','count':1}]}]
+    assert cells == []
+    with SessionLocal() as db:
+        assert set(db.scalars(select(UsageMetric.kind))) == {'view'}
     with SessionLocal.begin() as db:
         db.execute(update(User).where(User.username == 'test_steward').values(roles=['REVIEWER']))
     assert admin.get(REPORT).status_code == 403
@@ -106,9 +108,9 @@ def test_duplicate_batches_concurrent_commits_and_forwarding(clients,monkeypatch
         return planner.post(EVENTS,json=payload).status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert list(pool.map(send,range(2))) == [200,200]
-    assert forwarded == [(1,['view','click'])]
+    assert forwarded == [(1,['view'])]
     assert planner.post(EVENTS,json={**payload,'events':[event('pulse')]}).status_code == 409
-    assert admin.get(REPORT,params={'scope':'team'}).json()['summary']['click_count'] == 1
+    assert admin.get(REPORT,params={'scope':'team'}).json()['summary']['click_count'] == 0
     def fail(_):
         raise RuntimeError('synthetic failed commit')
     with monkeypatch.context() as patch:

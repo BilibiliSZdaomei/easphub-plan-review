@@ -42,8 +42,27 @@ def file_validation(items,kind,package=None):
 
 
 def parse_upload(payload):
+    lookup=None
+    if payload.get('validation_rule_id'):
+        from . import v4, v4_sources
+        with SessionLocal() as db:
+            rule=db.get(Rule,payload['validation_rule_id'])
+            if rule and v4.is_v4(rule.package):
+                lookup=v4_sources.reference(db,rule.package.get('v4_source')) or None
     return parse_file((FILES/payload['file_id']).read_bytes(), payload['filename'], payload['kind'],
-                      payload.get('mapping'), payload['net_mode'], payload.get('sheet_name'))
+                      payload.get('mapping'), payload['net_mode'], payload.get('sheet_name'), reference_lookup=lookup)
+
+
+def validated_upload(payload, package):
+    result = parse_upload(payload)
+    existing = {(issue['row'], issue['field']) for issue in result['issues']}
+    result['validation'] = []
+    for issue in file_validation(result['items'], result['kind'], package):
+        if (issue['row'], issue['field']) not in existing:
+            target = result['issues'] if issue['field'] in V3_REQUIRED_SALES else result['validation']
+            target.append(issue)
+    result['issues'].sort(key=lambda issue: issue['row'])
+    return result
 
 
 def run_job(job_id):
@@ -61,15 +80,7 @@ def run_job(job_id):
                 payload['execution']=execution_basis(version.state,version.items,batch.current_id==version.id)
     try:
         if kind=='import':
-            result=parse_upload(payload)
-            checks=file_validation(result['items'],result['kind'],validation_package)
-            existing={(issue['row'],issue['field']) for issue in result['issues']}
-            result['validation']=[]
-            for issue in checks:
-                if (issue['row'],issue['field']) not in existing:
-                    target=result['issues'] if issue['field'] in V3_REQUIRED_SALES else result['validation']
-                    target.append(issue)
-            result['issues'].sort(key=lambda issue:issue['row'])
+            result=validated_upload(payload, validation_package)
         elif kind=='export':
             def append_activity(book):
                 from .material_trail import append_activity_sheets

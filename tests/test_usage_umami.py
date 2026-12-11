@@ -40,5 +40,4 @@ def test_optional_umami_posts_only_product_dimensions(monkeypatch):
             thread.join()
     common = {'website': website, 'hostname': 'plan-review', 'url': '/plan-review/detail'}
     assert received == [('/stats/api/batch', [
-        {'type': 'event', 'payload': common},
-        {'type': 'event', 'payload': {**common, 'name': 'click.submit', 'data': {'device': 'desktop', 'column': 2, 'row': 4}}}])]
+        {'type': 'event', 'payload': common}])]

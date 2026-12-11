@@ -49,6 +49,7 @@ output/
 !backend/templates/replenishment-plan.xlsx
 !backend/templates/plan-review-v3.xlsx
 !backend/templates/plan-review-v3-1130.xlsx
+!backend/templates/plan-review-v4-1211.xlsx
 
 # Deployment account packages are transferred privately.
 *.easphub

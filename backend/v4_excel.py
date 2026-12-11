@@ -1,0 +1,18 @@
+"""Excel formulas shared by the dated template and business-sheet export."""
+
+def adjusted_formula(c, low, high):
+    stock='('+ '+'.join(c[k] for k in ('on_hand_qty','open_order_net_qty','adjusted_plan','air_plan_qty')) +')'
+    average=f'MAX({c["avg_sales_3m"]},{c["avg_sales_6m"]})'
+    status,lo,hi=c['quantity_status'],c['lower'],c['upper']
+    return (f'=IF({c["adjusted_plan"]}="","",IF({status}="免审核","小件免审核",IF({status}="人工审核","用品精品，按市场需求人工判断",'
+            f'IF({status}="待核实","没有装车量，建议核实后备货",IF({status}="数据异常","计划数据异常，请核实",'
+            f'IF({stock}<{lo},"备货少，建议增加"&TEXT({lo}-{stock},"#,##0")&"pcs",'
+            f'IF({stock}>{hi},"备货多，建议减少"&TEXT({stock}-{hi},"#,##0")&"pcs","备货合理"))))))'
+            f'&IF({c["delay_replenishment"]}="是","；建议延迟补货","")'
+            f'&IF(OR({c["small"]}="是",{average}=0),"",IF({stock}/{average}<{low},"；周转过低预警",'
+            f'IF({stock}/{average}>{high},"；周转过高预警",""))))')
+
+
+def label_formula(price,vol,high,medium,large):
+    tag=f'IF({price}>{high},"大金额",IF({price}>={medium},"中金额",""))'
+    return f'{tag}&IF({vol}>{large},IF({price}>={medium},"、","")&"大体积","")'

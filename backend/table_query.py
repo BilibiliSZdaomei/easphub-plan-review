@@ -105,17 +105,24 @@ def display_row(row, version_state=None):
     modes = {'EXEMPT':'免审核','MANUAL':'人工审核'}
     values['quantity_status'] = '待补资料' if r.get('basis_pending') else assessments.get(r['quantity_status'], modes.get(r['review_mode'],'待补资料'))
     values['review_note'] = d.get('reason') or row.get('return_reason')
-    # The workflow stores one signed decision; the workbook reserves these two columns.
-    values['adjusted_plan'] = values['adjusted_decision'] = None
+    from .v4 import recorded_trial
+    values['adjusted_plan'],values['adjusted_decision']=recorded_trial(row)
+    if r.get('v4_revision') and not r.get('basis_pending') and numeric(r.get('m'))==0:
+        values['on_hand_months']=values['future_days']='无销量'
     return values
 
-def table_item(row, version_state, compact=False, package=None):
-    source = effective_input(row)
+def with_material_matches(row, package):
     if row['result'].get('basis_pending') and package is not None:
         # A quantity-only plan has no inventory calculation, but its frozen
         # standard can still identify material types from a code or name.
-        hits, override = match_material_type(source, package)
-        row = {**row, 'result':{**row['result'], 'matched_keywords':hits, 'override':override}}
+        hits, override = match_material_type(effective_input(row), package)
+        return {**row, 'result':{**row['result'], 'matched_keywords':hits, 'override':override}}
+    return row
+
+
+def table_item(row, version_state, compact=False, package=None):
+    row = with_material_matches(row, package)
+    source = effective_input(row)
     values = display_row(row, version_state)
     if not compact:
         return {**row, 'input':source, 'table_values':values, 'approval_status':approval_status(row['result'])}
@@ -232,6 +239,14 @@ def review_group_progress(items):
     return groups
 
 
+# These columns directly mirror the merged input/result fields in display_row.
+_SOURCE_COLUMNS = frozenset({
+    'material_code','material_name','vehicle_model','local_abc','material_abc','material_type',
+    'sea_plan_qty','air_plan_qty','fleet_qty','vehicle_parc','on_hand_qty','in_transit_qty','on_order_qty',
+    'net_supply_before_plan','open_order_net_qty','future_qty','lower','upper','avg_sales_3m','avg_sales_6m',
+})
+
+
 def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None):
     filters={key:({**rule,'values':{option_key(v,TYPES[key]) for v in rule['values']}} if 'values' in rule else rule)
              for key,rule in parse_filters(column_filters).items()}
@@ -240,6 +255,10 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
     group,_,review_filter=filter.partition('/')
     if review_filter and review_filter not in ('pending','reviewed'):raise HTTPException(422,'复审进度筛选无效')
     search=q.casefold()
+    fields=set(filters).union(facets or ())
+    if sort_key:
+        fields.add(sort_key)
+    direct=fields<=_SOURCE_COLUMNS
     rows=[]
     for row in items:
         r=row['result'];i=effective_input(row)
@@ -252,13 +271,13 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
         if filter.startswith('abc:') and option_key(i.get('material_abc'),'enum')!=filter[4:].casefold():continue
         if filter=='ERROR' and r['data_status']!='ERROR':continue
         if filter=='PENDING' and not r.get('basis_pending'):continue
-        if not (filters or sort_key or facets):
+        if not fields:
             rows.append((row,None))
             continue
-        values=display_row(row, version_state)
+        values={k:r.get(k,i.get(k)) for k in fields} if direct else display_row(row,version_state)
         # The system conclusion cell can show a primary decision and two warnings.
         # Selecting several displayed labels is a union, as for other checklists.
-        status_labels=tuple(dict.fromkeys(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v))
+        status_labels=tuple(dict.fromkeys(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v)) if 'status' in fields else ()
         failed=[key for key,rule in filters.items() if not matches_rule(status_labels if key=='status' else values.get(key), TYPES[key], rule)]
         if facets is not None and len(failed) <= 1:
             # Each dropdown reflects the other active conditions while allowing its own selection to be changed.

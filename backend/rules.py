@@ -6,6 +6,7 @@ import hashlib
 import json
 from .workbook_language import REASONS as WORKBOOK_REASON_LABELS
 from .numbers import number, serial
+from . import v4
 from .governance import apply_governance, check_governance
 from .material_words import description_matcher
 
@@ -18,11 +19,11 @@ V3_REQUIRED_SALES = {"current_sales": "T 当月销量", "shortage_qty": "U 缺�
 
 
 def corrected_v3(package):
-    return package.get("model") == MODEL_V3 and package.get("v3_revision") in (V3_REVISION, V3_1130_REVISION)
+    return v4.is_v4(package) or (package.get("model") == MODEL_V3 and package.get("v3_revision") in (V3_REVISION, V3_1130_REVISION))
 
 
 def is_v3_1130(package):
-    return package.get("model") == MODEL_V3 and package.get("v3_revision") == V3_1130_REVISION
+    return v4.is_v4(package) or (package.get("model") == MODEL_V3 and package.get("v3_revision") == V3_1130_REVISION)
 
 
 def sales_input_errors(item):
@@ -95,6 +96,7 @@ PARAM_LABELS = {
     "delay_on_hand_months": "延迟补货 · 在库月数", "delay_net_months": "延迟补货 · 净库存月数",
     "delay_vehicle_parc": "延迟补货 · 最低备件保有量", "small_delay_qty": "小件延迟补货 · 最低净库存",
     "turnover_low_months": "周转过低（月）", "turnover_high_months": "周转过高（月）",
+    "large_volume_cm3":"大体积阈值（cm³）","high_price_usd":"大金额阈值（USD）","medium_price_usd":"中金额起点（USD）",
 }
 FLAG_LABELS = {"AIR": "空运必要性待确认", "COLLISION": "特殊分类重叠", "MISSING_RATE": "缺更换率且目标为零",
                "NO_SEA_RANGE": "仅调整海运无法达标", "ABC_MISSING": "物料分类缺失", "MANUAL": "按市场需求人工判断",
@@ -102,6 +104,8 @@ FLAG_LABELS = {"AIR": "空运必要性待确认", "COLLISION": "特殊分类重�
 
 def default_package(model=MODEL_V2):
     package = {"params": deepcopy(DEFAULTS), "keywords": deepcopy(KEYWORDS), "overrides": {}, "precision_version": PRECISION_VERSION}
+    if model == v4.MODEL:
+        return upgrade_to_v4(package)
     if model == MODEL_V3:
         return upgrade_to_v3(package)
     return upgrade_to_v2(package) if model == MODEL_V2 else package
@@ -135,6 +139,17 @@ def upgrade_to_v3_1130(package):
         updated["keywords"][group] = list(dict.fromkeys([word for word in standard_words if word not in removed] + custom))
     return updated
 
+def upgrade_to_v4(package):
+    if v4.is_v4(package):
+        return deepcopy(package)
+    from .v4_sources import BASELINE_SOURCE
+    updated = upgrade_to_v3_1130(package)
+    updated.update(model=v4.MODEL,v4_revision=v4.REVISION,v4_source=BASELINE_SOURCE)
+    updated["params"].update(v4.THRESHOLDS)
+    updated["keywords"]["no_stock"] = list(dict.fromkeys([*updated["keywords"]["no_stock"],*v4.V4_NO_STOCK]))
+    return updated
+
+
 def fingerprint(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
 
@@ -147,14 +162,18 @@ def validate_package(package):
     if not isinstance(package, dict):
         return ["规则参数格式有误"]
     errors = []
-    if set(package) - {"params", "keywords", "overrides", "model", "precision_version", "master_data", "target_policy", "v3_revision"}:
+    if set(package) - {"params", "keywords", "overrides", "model", "precision_version", "master_data", "target_policy", "v3_revision", "v4_revision", "v4_source"}:
         errors.append("含有不支持的规则字段")
     if "v3_revision" in package and not corrected_v3(package):
         errors.append("V3 修订版本无效")
     if package.get("precision_version") != PRECISION_VERSION:
         errors.append("精度策略必须使用受支持的版本")
     model = package.get("model", "0804")
-    if model not in ("0804", MODEL_V2, MODEL_V3):
+    if model == v4.MODEL or "v4_revision" in package or "v4_source" in package:
+        import re
+        if not v4.is_v4(package) or not re.fullmatch(r"[0-9a-f]{64}", str(package.get("v4_source",""))):
+            errors.append("V4 修订版本或数据源无效")
+    if model not in ("0804", MODEL_V2, MODEL_V3, v4.MODEL):
         errors.append("审核规则版本无效")
     params = package.get("params")
     keywords = package.get("keywords")
@@ -162,10 +181,12 @@ def validate_package(package):
     if not all(isinstance(section, dict) for section in (params, keywords, overrides)):
         return errors + ["参数、关键词和物料类型覆盖必须按字段填写"]
     keys = list(DEFAULTS)
-    if model in (MODEL_V2, MODEL_V3):
+    if model in (MODEL_V2, MODEL_V3, v4.MODEL):
         keys.extend(DELAY_DEFAULTS)
-    if model == MODEL_V3:
+    if model in (MODEL_V3, v4.MODEL):
         keys.extend(TURNOVER_DEFAULTS)
+    if model == v4.MODEL:
+        keys.extend(v4.THRESHOLDS)
     if set(params).difference(keys):
         errors.append("含有所选模型不支持的参数")
     if set(keywords).difference(KEYWORDS):
@@ -181,7 +202,9 @@ def validate_package(package):
                 errors.append(f"{PARAM_LABELS[key]}超出范围")
         except (InvalidOperation, ValueError):
             errors.append(f"{PARAM_LABELS[key]}不是有效数字")
-    if model == MODEL_V3 and not errors and Decimal(str(params["turnover_low_months"])) >= Decimal(str(params["turnover_high_months"])):
+    if v4.is_v4(package) and not errors and Decimal(str(params["medium_price_usd"])) > Decimal(str(params["high_price_usd"])):
+        errors.append("中金额起点不能高于大金额阈值")
+    if model in (MODEL_V3,v4.MODEL) and not errors and Decimal(str(params["turnover_low_months"])) >= Decimal(str(params["turnover_high_months"])):
         errors.append("周转过低月数必须小于过高月数")
     for group in KEYWORDS:
         words = keywords.get(group)
@@ -278,6 +301,14 @@ def quantity_advice(mode, status, gap, unit, delay):
         advice = "备货合理"
     return advice + ("；建议延迟补货" if delay else "")
 
+def v4_fields(item,package,lookup):
+    if lookup is None:
+        price,volume=item.get('v4_lookup') or (None,None)
+        lookup={'fob_usd':price,'unit_cm3':volume}
+    return {'v4_basis':lookup,'large_value_flag':v4.label(lookup['fob_usd'],lookup['unit_cm3'],package['params']),
+            'audit_abc':v4.abc(item),'v4_revision':v4.REVISION}
+
+
 def pending_plan_result(item):
     """Record the plan inputs without running any inventory rule."""
     errors, flags = [], []
@@ -319,12 +350,13 @@ def match_material_type(item, package):
     return hits, package.get("overrides", {}).get(str(item.get("material_code")))
 
 
-def calculate(item, package=None):
+def calculate(item, package=None, *, lookup=None):
     package = package or default_package()
     item, master_basis = apply_governance(item, package)
-    v3 = package.get("model") == MODEL_V3
+    current_v4 = v4.is_v4(package)
+    v3 = package.get("model") in (MODEL_V3,v4.MODEL)
     november_30 = is_v3_1130(package)
-    v2 = package.get("model") in (MODEL_V2, MODEL_V3)
+    v2 = v3 or package.get("model") == MODEL_V2
     p = {k: Decimal(str(v)) for k, v in package["params"].items()}
     errors, flags, warnings = [], [], []
     fields = {}
@@ -362,7 +394,7 @@ def calculate(item, package=None):
         for key in ("fleet_qty", "avg_sales_3m", "avg_sales_6m", "on_hand_qty"):
             if item.get(key) in (None, ""):
                 fields[key] = Decimal(0)
-        if item.get("source_schema") == "V3-1130" and item.get(supply_field) in (None, ""):
+        if item.get("source_schema") in ("V3-1130","V4-1211") and item.get(supply_field) in (None, ""):
             fields[supply_field] = Decimal(0)
     require(supply_field, "sea_plan_qty", "air_plan_qty", "quantity_step")
     if corrected_v3(package):
@@ -392,7 +424,8 @@ def calculate(item, package=None):
     verify_fleet = november_30 and g == 0 and not fields["vehicle_parc"] and mode == "AUTO"
     a, b = fields["avg_sales_3m"], fields["avg_sales_6m"]
     m = max(a, b) if a is not None and b is not None else None
-    fixed = p["fixed_ab"] if item.get("material_abc") in ("A", "B") else p["fixed_non_ab"]
+    grade = v4.abc(item) if current_v4 else item.get("material_abc")
+    fixed = p["fixed_ab"] if grade in ("A", "B") else p["fixed_non_ab"]
     lower = upper = None
     rule_id, explanation = "", ""
     if small:
@@ -400,7 +433,7 @@ def calculate(item, package=None):
         explanation = "小件免数量审核，参考上限不作为拦截条件。"
     elif no_stock:
         lower, upper, rule_id = Decimal(0), Decimal(0), "UK-R02"
-        explanation = "子午线轮胎按本标准不备货。" if v2 else "子午线轮胎采用英国默认不备货规则。"
+        explanation = "命中不备货清单，库存上下限均为 0。" if current_v4 else "子午线轮胎按本标准不备货。" if v2 else "子午线轮胎采用英国默认不备货规则。"
     elif (manual or verify_fleet) and (g is None or m is None or x is None or y is None):
         explanation = FLAG_LABELS["NO_FLEET"] if verify_fleet else "用品精品按实际市场需求由审核人判断。"
     elif maintenance:
@@ -419,7 +452,7 @@ def calculate(item, package=None):
             rule_id, explanation = "UK-R05", "危包未达到常规分支条件，比较装车量比例与固定值。"
     else:
         require("avg_sales_3m", "avg_sales_6m", "replacement_target")
-        if not item.get("material_abc"):
+        if not grade:
             flags.append("ABC_MISSING")
             warnings.append("分类缺失，固定值仅作参考" if v2 else "分类缺失，固定值仅作为英国参考结果")
         if m == 0:
@@ -452,7 +485,9 @@ def calculate(item, package=None):
     raw_l, raw_u = lower, upper
     if lower is not None and upper is not None:
         lower, upper = uk_round(lower), uk_round(upper)
-        if lower > upper:
+        if current_v4:
+            lower = Decimal(0) if no_stock else max(Decimal(1),lower)
+        elif lower > upper:
             errors.append({"field": "rule", "message": "库存下限高于上限，请由规则负责人检查参数"})
     t, sea, air = (fields[k] for k in (supply_field, "sea_plan_qty", "air_plan_qty"))
     additional_supply = fields["on_hand_qty"] if v3 and not corrected_v3(package) else air
@@ -485,9 +520,13 @@ def calculate(item, package=None):
     if v2:
         sales_basis = turnover_sales_basis(item, fields, m) if november_30 else None
         timing = turnover_and_delay(fields, m, future, small, maintenance, p, v3, sales_basis)
+        if current_v4 and not small and m and future is not None:
+            timing['turnover_warning']=v4.turnover_warning(future,m,p)
         timing["advice"] = quantity_advice(mode, status, gap, item.get("uom") or "PCS", timing["delay_replenishment"])
         if timing.get("turnover_warning"):
             timing["advice"] += "；" + timing["turnover_warning"] + "预警"
+    if current_v4:
+        timing.update(v4_fields(item,package,lookup))
     return {
         **timing,
         **({'v3_revision': package['v3_revision']} if corrected_v3(package) else {}),
