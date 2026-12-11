@@ -1,4 +1,4 @@
-import {getLanguage, systemText} from './i18n'
+import {getLanguage, systemText, tr} from './i18n'
 import {useState} from 'react'
 import FileDownloadLink from './FileDownloadLink'
 import {BASE,localDay} from './api'
@@ -13,8 +13,8 @@ export default function V3TemplateDownload({versionId,warehouse,chooseMonth=fals
   const valid=!chooseMonth||/^\d{4}-\d{2}$/.test(month)
   return <>
     {chooseMonth&&<label className="template-month">{systemText("模板月份")}<input type="month" required value={month} onChange={e=>setMonth(e.target.value)}/></label>}
-    <FileDownloadLink className={versionId?'text-button':'secondary'} filename="Plan-V3.xlsx" iconSize={versionId?14:15} href={valid?BASE+'/template?'+params:undefined}>
-      {versionId?systemText("完整计划模板（V3）"):systemText("下载 V3 模板")}
+    <FileDownloadLink className={versionId?'text-button':'secondary'} filename="Plan-review.xlsx" iconSize={versionId?14:15} href={valid?BASE+'/template?'+params:undefined}>
+      {versionId?tr('完整计划模板','Full plan template'):tr('下载审核模板','Download review template')}
     </FileDownloadLink>
   </>
 }

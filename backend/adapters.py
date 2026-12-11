@@ -10,6 +10,7 @@ from openpyxl import load_workbook
 from .rules import number, serial, calculate, fingerprint
 from .rules import canonical_reason, sales_input_errors
 from .workbook_language import canonical_workbook_header
+from .import_adjustments import ADJUSTED_HEADERS, adjustment_header, note_difference, read_adjusted_quantity
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_ROWS = 10000
@@ -81,7 +82,7 @@ def plan_header(label):
     label = canonical_workbook_header(label)
     if isinstance(label, str):
         lines = label.splitlines()
-        if len(lines) > 1 and lines[0].strip() in PLAN_LABELS:
+        if len(lines) > 1 and (lines[0].strip() in PLAN_LABELS or lines[0].strip() in ADJUSTED_HEADERS):
             return lines[0].strip()
     return label
 
@@ -154,11 +155,12 @@ def normalize(item, row, sheet, filename, net_mode="NET_PROVIDED", legacy=False)
             item["net_supply_before_plan"] = "分项数量无效"
     return item
 
-def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROVIDED", sheet_name=None):
+def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROVIDED", sheet_name=None, *, reference_lookup=None):
     started=time.monotonic()
     plan_upload = kind == "plan"
-    if len(data) > MAX_BYTES:
-        raise ValueError("文件超过20MiB，请分批处理")
+    limit = 32*1024*1024 if kind in ('v3','plan','standard') and Path(filename).suffix.lower()=='.xlsx' else MAX_BYTES
+    if len(data) > limit:
+        raise ValueError(f"文件超过{limit//1024//1024}MiB，请分批处理")
     suffix = Path(filename).suffix.lower()
     mapping = mapping or {}
     labels = {key:plan_header(value) for key,value in mapping.items()} if kind == "plan" else mapping
@@ -167,12 +169,26 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     if net_mode not in ("NET_PROVIDED", "COMPONENTS"):
         raise ValueError("请选择明确的净供给口径")
     items, headers, issues = [], [], []
-    review_1130 = False
+    adjusted_quantities = []
+    review_1130 = review_v4 = False
 
     def add_item(item, row, sheet, formulas=None):
+        raw_adjustment = item.pop('trial_sea_qty', None)
         normalized = normalize(item, row, sheet, filename, net_mode, kind == "legacy")
         if kind in ("v2", "v3"):
-            normalized["source"]["adapter"] = "PLAN-V3-1130" if review_1130 else "PLAN-" + kind.upper()
+            normalized["source"]["adapter"] = "PLAN-V4-1211" if review_v4 else "PLAN-V3-1130" if review_1130 else "PLAN-" + kind.upper()
+        if normalized['material_code'] and canonical(raw_adjustment) not in (None, ''):
+            try:
+                adjusted = read_adjusted_quantity(raw_adjustment)
+                if review_v4:
+                    normalized['trial_sea_qty'] = adjusted
+                normalized['source_values']['trial_sea_qty'] = adjusted
+                if plan_upload:
+                    note_difference(adjusted_quantities, row, normalized['material_code'],
+                                    canonical(item.get('sea_plan_qty')), adjusted, blank_means_zero=kind != 'plan')
+            except ValueError:
+                issues.append({'row': row, 'material_code': normalized['material_code'], 'field': 'trial_sea_qty',
+                               'message': '调整后海运量须为非负数', 'repair_hint': '在「调整后计划」填写非负数量或留空，公式请重新计算后保存'})
         if kind == "v3" and normalized["material_code"]:
             for error in sales_input_errors(normalized):
                 issues.append({"row": row, "material_code": normalized["material_code"],
@@ -233,6 +249,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 raise ValueError("与英国0804模板不符，请使用标准表映射")
             from openpyxl.utils import column_index_from_string
             review_1130 = '未来装车量' in headers and FIELDS['open_order_net_qty'] in headers
+            review_v4 = review_1130 and ('首次审批是否同意' in headers or ('计划备注' in headers and '价格' in wb.sheetnames and '体积' in wb.sheetnames))
             if kind in ("standard", "plan") and (review_1130 or (
                     not mapping and (all(h in headers for h in V2_HEADERS.values()) or
                                      (ws.title == "审核表" and "近半年月均销量" in headers)))):
@@ -254,6 +271,12 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 elif kind == "v3":
                     raise ValueError("V3 审核表缺少列：未来装车量")
                 indices.update({key:headers.index(label) for key,label in REFERENCE_HEADERS.items() if label in headers})
+                if review_v4:
+                    indices.pop('large_value_flag',None)
+                    if '调整后计划' in headers:
+                        indices['trial_sea_qty']=headers.index('调整后计划')
+                    if '计划备注' in headers:
+                        indices['reason']=headers.index('计划备注')
                 if not plan_upload and kind != "v3" and "备注" in headers:
                     indices["source_note"] = headers.index("备注")
                 month_end = headers.index("当月销量")
@@ -268,6 +291,9 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 month_labels = headers[10:16]
             else:
                 indices = {key:headers.index(label) for key,label in source_columns(headers, labels).items()}
+            revised_header = adjustment_header(headers) if plan_upload else None
+            if revised_header:
+                indices['trial_sea_qty'] = headers.index(revised_header)
             for r, row_values in enumerate(rows, 2):
                 formula_values=next(formula_rows,())
                 if r>MAX_ROWS+1 or len(row_values)>100:raise ValueError("超过10000行或100列限制")
@@ -286,8 +312,10 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                         if item.get(key) is None:item[key]='公式没有缓存，请在Excel重新计算并保存'
                         if re.search(r'\[[^\]]+\][^!]*!',formula):item[key]='外部引用公式不接受，请提供核实后的数值'
                 if original_review:
+                    if review_v4:
+                        item['v4_supplied_averages']=[k for k in ('avg_sales_3m','avg_sales_6m') if isinstance(row_values[indices[k]],(float,int)) and k not in provenance]
                     if review_1130:
-                        item["source_schema"] = "V3-1130"
+                        item["source_schema"] = "V4-1211" if review_v4 else "V3-1130"
                         if '未来库存' in headers:
                             pos = headers.index('未来库存')
                             formula = formula_values[pos] if pos < len(formula_values) else None
@@ -297,7 +325,12 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     for pos, raw in enumerate(formula_values[month_end-6:month_end]):
                         if months[pos] is None and str(getattr(raw, "text", raw)).startswith("="):
                             months[pos] = "月销量公式缺少缓存"
-                    item["avg_sales_3m"], item["avg_sales_6m"] = v2_sales(months[-3:]), v2_sales(months)
+                    for key, series in (('avg_sales_3m',months[-3:]),('avg_sales_6m',months)):
+                        computed=v2_sales(series)
+                        # V4 reads L/M as stored. Author-entered Excel decimals can change a strict 3/9-month comparison.
+                        if not (review_v4 and computed!='月销量无效，请核对六个月明细' and
+                                isinstance(row_values[indices[key]],(int,float)) and key not in provenance):
+                            item[key]=computed
                     item["monthly_sales"] = dict(zip(month_labels, map(canonical, months)))
                     item["month_labels"] = month_labels
                     item["is_key_model"] = boolean(item.get("is_key_model")) is True
@@ -305,6 +338,11 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     item["monthly_sales"] = dict(zip(month_labels, map(canonical,row_values[10:16])))
                     item["month_labels"] = month_labels
                 add_item(item, r, ws.title, provenance)
+            if review_v4 and (reference_lookup is not None or {'价格','体积'}.issubset(wb.sheetnames)):
+                from .v4_sources import read_columns, sku
+                lookup=reference_lookup if reference_lookup is not None else read_columns(wb,{sku(i['material_code']) for i in items})
+                for item in items:
+                    item['v4_lookup']=lookup.get(sku(item['material_code']),[None,None])
             wb.close()
             formula_book.close()
         except (zipfile.BadZipFile, KeyError, StopIteration) as e:
@@ -320,12 +358,15 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             if len(headers) > 100:
                 raise ValueError("超过100列限制")
             columns = source_columns(headers, labels)
+            revised_header = adjustment_header(headers) if plan_upload else None
             for r, source in enumerate(reader, 2):
                 if r > MAX_ROWS+1:
                     raise ValueError("超过10000行限制")
                 if kind == "plan" and not any(value is not None and str(value).strip() for value in source.values()):
                     continue
                 item = {k: source.get(columns.get(k)) if k in columns else None for k in FIELDS}
+                if revised_header:
+                    item['trial_sea_qty'] = source.get(revised_header)
                 add_item(item, r, "CSV")
         except UnicodeDecodeError as e:
             raise ValueError("CSV需要使用UTF-8编码") from e
@@ -343,8 +384,9 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     for error in issues:
         error.update({'file':filename,'sheet':by_row[error['row']]['source']['sheet']})
     return {"items": items, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
-            "basis_code": "V3_1130_OPEN" if review_1130 else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
-            "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload}
+            "basis_code": "V4_1211_OPEN" if review_v4 else "V3_1130_OPEN" if review_1130 else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
+            "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload,
+            **({"plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}
 
 def legacy_evidence(path):
     data = Path(path).read_bytes()

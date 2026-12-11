@@ -8,19 +8,19 @@ import ActionFeedback,{type FeedbackMessage} from './ActionFeedback'
 import {periodLabel,defaultPlanTitle} from './periods'
 import WarehouseLabel,{WarehouseCatalog,WarehouseSelect} from './WarehouseLabel'
 import { easphubPlatformUrl } from "./platformLink";
-
 import wordmarkLight from './brand/mono-neutral-light.svg'
 import wordmarkDark from './brand/mono-neutral-dark.svg'
 import cubeLight from './brand/facet-blue-light.svg'
 import cubeDark from './easphub-symbol.svg'
 import './sign-in.css'
-import {lazy,Suspense,useState,useEffect,useLayoutEffect,FormEvent,useCallback,useRef,type CSSProperties,type ReactNode} from 'react'
+import {Fragment,lazy,Suspense,useState,useEffect,useLayoutEffect,FormEvent,useCallback,useRef,type CSSProperties,type ReactNode} from 'react'
 import {SidebarResize,useSidebarSize} from './SidebarResize'
 import {canPlan,canReview as hasReviewRole} from './roles'
 import {ArrowRight,ArrowUpRight,Plus,Search,ClipboardCheck,CheckCircle2,SlidersHorizontal,Database,Users,ChevronDown,Bell,Layers3,Eye,EyeOff,LayoutDashboard,History,Menu,PanelLeftClose,PanelLeftOpen,Sun,Moon,ChartColumn,UserRound,LockKeyhole} from 'lucide-react'
 import {api,setCsrf,planStateLabel,date,localDay,completedStates} from './api'
 import {Badge,Empty,Modal,Notice,useFormExit} from './ui'
-import type {MailDestination} from './PlanView'
+import type {PlanDestination} from './PlanView'
+import PlanOverview from './PlanOverview'
 import NotificationCenter,{NotificationPreview,defaultInbox,type InboxItem,type InboxPage} from './NotificationCenter'
 import {currentWeek,weekLabel} from './periods'
 import PasswordField from './PasswordField'
@@ -75,7 +75,8 @@ export default function App(){
  const [profileOpen,setProfileOpen]=useState(false)
  const flushUsage=useUsageTracking(checking||openingWorkspace?undefined:user?.id,profileOpen?'profile':view,batchId)
  const [planOrigin,setPlanOrigin]=useState('plans')
- const [mailDestination,setMailDestination]=useState<MailDestination|null>(null)
+ const [planDestination,setPlanDestination]=useState<PlanDestination|null>(null)
+ const [chosenPreview,setChosenPreview]=useState<string|null>()
  const listPosition=useRef({scroll:0,focusId:''})
  const restorePosition=useRef(false)
  const main=useRef<HTMLElement>(null)
@@ -107,7 +108,7 @@ export default function App(){
  useEffect(()=>{document.documentElement.dataset.eaMode=eaTheme;window.localStorage.setItem('easphub.app.theme',eaTheme)},[eaTheme])
  const notify=useCallback((text:string,tone:FeedbackMessage['tone']='success')=>setToast(previous=>({id:(previous?.id??0)+1,text,tone})),[])
  const dismissToast=useCallback(()=>setToast(null),[])
- useEffect(()=>setToast(null),[user?.id])
+ useEffect(()=>{setToast(null);setChosenPreview(undefined)},[user?.id])
  const fail=useCallback((e:any,showError:(message:string)=>void=setError)=>{showError(e.message||String(e));if(e.status===401){setLoginIntro(false);setSigningIn(false);setUser(null);setBatchId(null)}},[])
  const refreshInbox=useCallback(async():Promise<RefreshResult>=>{
   const epoch=++inboxEpoch.current
@@ -157,7 +158,7 @@ export default function App(){
   const url=new URL(window.location.href),id=url.searchParams.get('plan')
   if(!id||!/^[0-9a-f]{32}$/.test(id))return
   const section=url.searchParams.get('section'),round=url.searchParams.get('round')
-  const destination=(section==='released'||section==='returned')&&round&&/^[0-9a-f]{32}$/.test(round)?{section,round} as MailDestination:null
+  const destination=(section==='released'||section==='returned')&&round&&/^[0-9a-f]{32}$/.test(round)?{section,round} as PlanDestination:null
   for(const key of ['plan','section','round'])url.searchParams.delete(key)
   window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash)
   openBatch(id,true,destination)
@@ -170,19 +171,19 @@ export default function App(){
   if(name!==view&&!confirmed&&!leave())return
   setEaNavOpen(false)
   document.getElementById('ea-account-menu')?.removeAttribute('open')
-  if(name!==view){setUnsaved(false);restorePosition.current=false;window.scrollTo({top:0,behavior:'instant'})}
+  if(name!==view){setChosenPreview(undefined);setUnsaved(false);restorePosition.current=false;window.scrollTo({top:0,behavior:'instant'})}
   if(!keepScope){setScopeWarehouse('');setFromDay('');setToDay('');setScopePeriod('')}
   setView(name);setBatchId(null);setError('');setSearch('');setState(filter)
   if(['home','history','plans'].includes(name))void load()
  }
- function openBatch(id:string,confirmed=false,destination:MailDestination|null=null){
+ function openBatch(id:string,confirmed=false,destination:PlanDestination|null=null){
   if(view==='plan'&&batchId===id)return true
   if(!confirmed&&!leave())return false
   if(view!=='plan'){
    setPlanOrigin(view)
    listPosition.current={scroll:window.scrollY,focusId:document.activeElement?.id||''}
   }
-  setEaNavOpen(false);setUnsaved(false);setMailDestination(destination);setBatchId(id);setView('plan');setError('')
+  setEaNavOpen(false);setUnsaved(false);setPlanDestination(destination);setBatchId(id);setView('plan');setError('')
   window.scrollTo(0,0)
   return true
  }
@@ -233,16 +234,17 @@ export default function App(){
   if(view==='history')return b.updated_at.localeCompare(a.updated_at)
   return priority(a)-priority(b)||(canReview(a)?a.updated_at.localeCompare(b.updated_at):b.updated_at.localeCompare(a.updated_at))
  })
+ const previewId=chosenPreview===null?null:visible.find(b=>b.id===chosenPreview)?.id??visible.find(b=>b.summary.total>0)?.id??visible[0]?.id
  const platformUrl=easphubPlatformUrl(eaTheme)
  const plansLabel=systemText(reviewer?'计划复审':'计划列表')
  const section=view==='plan'?planOrigin:view
- const sectionName=section==='catalogs'?tr('分类清单','Classification lists'):section==='myUsage'?tr('我的使用情况','My usage'):section==='teamUsage'?tr('使用分析','Usage insights'):systemText(section==='history'?'历史记录':section==='plans'?plansLabel:section==='data'?'数据中心':section==='rules'?'审核标准':section==='accounts'?'人员与权限':section==='inbox'?'通知中心':'工作台')
+ const sectionName=section==='catalogs'?tr('分类清单','Classification lists'):section==='myUsage'?tr('我的工作记录','My work records'):section==='teamUsage'?tr('团队工作记录','Team work records'):systemText(section==='history'?'历史记录':section==='plans'?plansLabel:section==='data'?'数据中心':section==='rules'?'审核标准':section==='accounts'?'人员与权限':section==='inbox'?'通知中心':'工作台')
  return <WarehouseCatalog.Provider value={warehouses}><div ref={sidebar.shellRef} style={sidebar.width?{'--plan-sidebar-user-width':sidebar.width+'px'} as CSSProperties:undefined}
    className={'app-shell'+(eaNavOpen?' ea-sidebar-open':'')+(sidebar.collapsed?' sidebar-collapsed':'')}>
   {showRefreshProgress&&<div className="brand-wait-track shell-read-progress" aria-hidden="true"/>}
   <button className="ea-nav-backdrop" hidden={!eaNavOpen} type="button" aria-label={systemText("关闭导航")} onClick={()=>{setEaNavOpen(false);document.getElementById('ea-nav-toggle')?.focus()}}/><header className="main-nav" id="ea-app-navigation"><a className="brand" href="#" onClick={e=>{e.preventDefault();nav('home')}}><span className="ea-platform-logo" role="img" aria-label="EASPhub"/></a><div className="ea-app-identity"><ClipboardCheck size={18}/><div><strong>{systemText("计划审核")}</strong></div></div>
-   <nav aria-label={systemText("主导航")}><button className={section==='home'?'active':''} aria-current={section==='home'?'page':undefined} onClick={()=>nav('home')}><LayoutDashboard size={17}/>{systemText("工作台")}</button><button className={section==='plans'?'active':''} aria-current={section==='plans'?'page':undefined} onClick={()=>nav('plans')}><ClipboardCheck size={17}/>{plansLabel}</button><button className={section==='history'?'active':''} aria-current={section==='history'?'page':undefined} onClick={()=>nav('history')}><History size={17}/>{systemText("历史记录")}</button>{reviewer&&<ManagementMenu key={user.id} owner={user.id}><div className="dropdown"><button aria-current={section==='data'?'page':undefined} onClick={()=>nav('data')}><Database size={15}/>{systemText("数据中心")}</button><button aria-current={section==='rules'?'page':undefined} onClick={()=>nav('rules','all',true)}><SlidersHorizontal size={15}/>{systemText("审核标准")}</button><button aria-current={section==='catalogs'?'page':undefined} onClick={()=>nav('catalogs')}><Layers3 size={15}/>{tr('分类清单','Classification lists')}</button>{admin&&<button aria-current={section==='accounts'?'page':undefined} onClick={()=>nav('accounts')}><Users size={15}/>{systemText("人员与权限")}</button>}{admin&&<button aria-current={section==='teamUsage'?'page':undefined} onClick={()=>nav('teamUsage')}><ChartColumn size={15}/>{tr('使用分析','Usage insights')}</button>}</div></ManagementMenu>}</nav>
-   <div className="nav-right">{platformUrl && <a className="platform-back" href={platformUrl}>{systemText("← EASPhub 工作台")}</a>}<PersonalAccount key={user.id} user={user} onProfileChange={setProfileOpen} onUsage={admin?()=>nav('myUsage'):undefined} onPassword={()=>setPasswordOpen('manual')} onLogout={logout}
+   <nav aria-label={systemText("主导航")}><button className={section==='home'?'active':''} aria-current={section==='home'?'page':undefined} onClick={()=>nav('home')}><LayoutDashboard size={17}/>{systemText("工作台")}</button><button className={section==='plans'?'active':''} aria-current={section==='plans'?'page':undefined} onClick={()=>nav('plans')}><ClipboardCheck size={17}/>{plansLabel}</button><button className={section==='history'?'active':''} aria-current={section==='history'?'page':undefined} onClick={()=>nav('history')}><History size={17}/>{systemText("历史记录")}</button>{planner&&<button className={section==='myUsage'?'active':''} aria-current={section==='myUsage'?'page':undefined} onClick={()=>nav('myUsage')}><ChartColumn size={17}/>{tr('我的工作记录','My work records')}</button>}{reviewer&&<ManagementMenu key={user.id} owner={user.id}><div className="dropdown"><button aria-current={section==='data'?'page':undefined} onClick={()=>nav('data')}><Database size={15}/>{systemText("数据中心")}</button><button aria-current={section==='rules'?'page':undefined} onClick={()=>nav('rules','all',true)}><SlidersHorizontal size={15}/>{systemText("审核标准")}</button><button aria-current={section==='catalogs'?'page':undefined} onClick={()=>nav('catalogs')}><Layers3 size={15}/>{tr('分类清单','Classification lists')}</button>{admin&&<button aria-current={section==='accounts'?'page':undefined} onClick={()=>nav('accounts')}><Users size={15}/>{systemText("人员与权限")}</button>}{admin&&<button aria-current={section==='teamUsage'?'page':undefined} onClick={()=>nav('teamUsage')}><ChartColumn size={15}/>{tr('团队工作记录','Team work records')}</button>}</div></ManagementMenu>}</nav>
+   <div className="nav-right">{platformUrl && <a className="platform-back" href={platformUrl}>{systemText("← EASPhub 工作台")}</a>}<PersonalAccount key={user.id} user={user} onProfileChange={setProfileOpen} onUsage={planner?()=>nav('myUsage'):undefined} onPassword={()=>setPasswordOpen('manual')} onLogout={logout}
     onUpdate={updated=>{setUser((current:any)=>current?.id===updated.id?updated:current);notify(tr('头像已更新','Avatar updated'))}}/></div>
   </header>
   {!sidebar.collapsed&&<SidebarResize shellRef={sidebar.shellRef} onCommit={sidebar.saveWidth}/>}
@@ -250,10 +252,10 @@ export default function App(){
   <main ref={main} className="main-content">
    <Suspense fallback={<Busy/>}>
    {(error||planReadError||inboxReadError)&&<div className="dismiss-notice"><Notice message={error||planReadError||inboxReadError} tone="error"/><button onClick={()=>{if(error)setError('');else if(planReadError)setPlanReadError('');else setInboxReadError('')}} aria-label={systemText("关闭提示")}>×</button></div>}
-   {view==='plan'&&batchId?<PlanView key={batchId} batchId={batchId} initialVersion={batches.find(b=>b.id===batchId)?.current_id} mailDestination={mailDestination} user={user} backLabel={tr('返回'+sectionName,'Back to '+sectionName)} onBack={backToList} onUpdate={load} notify={notify} onDirty={setUnsaved} onOpenBatch={id=>openBatch(id,true)}/>:
+   {view==='plan'&&batchId?<PlanView key={batchId} batchId={batchId} initialVersion={batches.find(b=>b.id===batchId)?.current_id} planDestination={planDestination} user={user} backLabel={tr('返回'+sectionName,'Back to '+sectionName)} onBack={backToList} onUpdate={load} notify={notify} onDirty={setUnsaved} onOpenBatch={id=>openBatch(id,true)}/>:
     view==='inbox'?<NotificationCenter admin={admin} filters={inboxFilters} onFilter={setInboxFilters} warehouses={warehouses} onOpen={openNote} onChanged={refreshInbox}/>:view==='data'?<DataCenter warehouses={warehouses} notify={notify} user={user}/>:
     reviewer&&view==='catalogs'?<CatalogCenter onDirty={setUnsaved} notify={notify}/>:view==='rules'?<RuleCenter warehouses={warehouses} warehouse={scopeWarehouse} notify={notify} user={user} onDirty={setUnsaved}/>:
-    admin&&(view==='myUsage'||view==='teamUsage')?<UsageInsights key={view} scope={view==='myUsage'?'personal':'admin'}/>:view==='accounts'?<Accounts warehouses={warehouses} notify={notify} user={user}/>:
+    (view==='myUsage'||(admin&&view==='teamUsage'))?<UsageInsights key={view} scope={view==='myUsage'?'me':'team'} user={user} warehouses={warehouses} onLocate={(id,round,code)=>openBatch(id,false,{section:'material',round,code})}/>:view==='accounts'?<Accounts warehouses={warehouses} notify={notify} user={user}/>:
     <>
      <div className="page-heading"><div><h1>{view==='history'?systemText("历史记录"):view==='plans'?plansLabel:systemText("计划工作台")}</h1></div><div className="actions"><RefreshButton key={view} label={systemText("刷新计划")} pending={refresh} onRefresh={()=>load(true)}/>{planner&&<button data-usage-target="create" className="primary" disabled={!warehouses.length} onClick={()=>setNewOpen(true)}><Plus size={17}/>{systemText("新建计划")}</button>}</div></div>
      <div className="scope-controls">
@@ -264,7 +266,24 @@ export default function App(){
      </div>{view==='home'&&<div className="stats-strip"><button onClick={()=>nav('plans',reviewer||planner?'pending':'active',true)}><span className="stat-icon rose"><ClipboardCheck size={21}/></span><div><small>{reviewer&&!planner?systemText("等待复审"):reviewer||planner?systemText("待我处理"):systemText("进行中")}</small><strong>{taskCount}<em>{planUnit(taskCount)}</em></strong></div><ArrowUpRight size={16}/></button><button onClick={()=>nav('plans','RETURNED',true)}><span className="stat-icon coral"><History size={21}/></span><div><small>{systemText("退回修改")}</small><strong>{returnedCount}<em>{planUnit(returnedCount)}</em></strong></div><ArrowUpRight size={16}/></button><button onClick={()=>nav('history','completed',true)}><span className="stat-icon teal"><CheckCircle2 size={21}/></span><div><small>{systemText("已完成审核")}</small><strong>{closed.length}<em>{planUnit(closed.length)}</em></strong></div><ArrowUpRight size={16}/></button><div><span className="stat-icon blue"><Layers3 size={21}/></span><div><small>{systemText("授权仓库")}</small><strong>{warehouses.length}<em>{tr('个仓库',warehouses.length===1?'warehouse':'warehouses')}</em></strong></div></div></div>}
      <div className={view==='home'?'workspace-grid':''}><section className="panel"><div className="panel-heading"><div><h2>{view==='home'?(hasWorkQueue?systemText("我的待处理"):systemText("当前计划")):view==='history'?systemText("审核档案"):systemText("计划列表")}</h2><span>{visible.length} {planUnit(visible.length)}</span></div>{view==='home'&&<button className="text-button" onClick={()=>nav('plans','all',true)}>{systemText("全部计划")}<ArrowRight size={14}/></button>}</div>
       <div className="list-toolbar"><label className="search"><Search size={16}/><input aria-label={systemText("搜索计划名称、编号或仓库")} placeholder={systemText("搜索计划名称、编号或仓库")} value={search} onChange={e=>setSearch(e.target.value)}/></label><select aria-label={systemText("筛选计划状态")} value={state} onChange={e=>setState(e.target.value)}><option value="all">{systemText("全部状态")}</option>{view==='plans'&&hasWorkQueue&&<option value="pending">{systemText("待我处理")}</option>}{view==='plans'&&<option value="active">{systemText("进行中")}</option>}{view==='history'&&<option value="completed">{systemText("已完成审核")}</option>}{(view==='history'?[...closedFilters,'VOID']:view==='home'?homeStates:['DRAFT','SUBMITTED','IN_REVIEW','RETURNED',...closedFilters,'VOID']).map(s=><option key={s} value={s}>{planStateLabel(s)}</option>)}</select></div>
-      {visible.length?<div className="table-scroll"><table className="batch-table"><thead><tr><th>{systemText("计划 / 仓库")}</th><th>{systemText("状态")}</th><th>{reviewer&&view!=='history'?systemText("未复审"):systemText("计划行")}</th><th>{systemText("需关注")}</th><th>{systemText("更新时间")}</th><th/></tr></thead><tbody>{visible.map(b=><tr key={b.id}><td><button id={'plan-title-'+b.id} className="row-link" onPointerEnter={preparePlanView} onFocus={preparePlanView} onClick={()=>openBatch(b.id)}>{b.title}</button><small><WarehouseLabel code={b.warehouse} name={b.warehouse_name}/> <span>·</span> {b.number} <span>·</span> {periodLabel(b.period,b.period_info?.label)}</small></td><td><Badge value={b.state} label={b.state==='SUBMITTED'?systemText("待领取"):planStateLabel(b.state)}/>{b.reviewer_name&&<small>{b.reviewer_name}</small>}{b.state==='IN_REVIEW'&&!b.reviewer_id&&<small>{systemText("待领取")}</small>}</td><td className="mono">{reviewer&&view!=='history'?(['SUBMITTED','IN_REVIEW'].includes(b.state)?Math.max(0,b.summary.total-b.summary.reviewed):'—'):b.summary.total}</td><td><span className={b.summary.attention?'attention-count mono':'mono'}>{b.summary.attention}</span></td><td className="muted">{date(b.updated_at)}</td><td><button id={'plan-action-'+b.id} className="text-button" onPointerEnter={preparePlanView} onFocus={preparePlanView} onClick={()=>openBatch(b.id)}>{canReview(b)?(b.reviewer_id?systemText("继续复审"):systemText("查看并领取")):canEdit(b)?systemText("继续编辑"):systemText("查看")}<ArrowRight size={14}/></button></td></tr>)}</tbody></table></div>:<Empty title={awaitingWarehouse?tr('尚未分配仓库','No warehouse assigned yet'):listFilterActive?systemText("没有符合条件的计划"):view==='history'?systemText("暂无审核档案"):view==='home'&&hasWorkQueue?systemText("暂无待处理计划"):systemText("暂无计划")}>{awaitingWarehouse?<span>{tr('请联系管理员分配仓库权限。','Ask your administrator to assign you a warehouse.')}</span>:listFilterActive?<button className="text-button" onClick={clearFilters}>{systemText("清除筛选")}</button>:planner&&view!=='history'&&<button data-usage-target="create" className="secondary" disabled={!warehouses.length} onClick={()=>setNewOpen(true)}><Plus size={16}/>{systemText("新建计划")}</button>}</Empty>}
+      {visible.length?<div className="table-scroll plan-queue-scroll"><table className="batch-table">
+       <thead><tr><th>{systemText("计划 / 仓库")}</th><th>{systemText("状态")}</th><th>{reviewer&&view!=='history'?systemText("未复审"):systemText("计划行")}</th><th>{systemText("需关注")}</th><th>{systemText("更新时间")}</th><th/></tr></thead>
+       <tbody>{visible.map(b=>{
+        const expanded=b.id===previewId
+        return <Fragment key={b.id}><tr className={expanded?'overview-selected':undefined}>
+         <td><button id={'plan-title-'+b.id} className="row-link" onPointerEnter={preparePlanView} onFocus={preparePlanView} onClick={()=>openBatch(b.id)}>{b.title}</button>
+          <small><WarehouseLabel code={b.warehouse} name={b.warehouse_name}/> <span>·</span> {b.number} <span>·</span> {periodLabel(b.period,b.period_info?.label)}</small></td>
+         <td><Badge value={b.state} label={b.state==='SUBMITTED'?systemText("待领取"):planStateLabel(b.state)}/>{b.reviewer_name&&<small>{b.reviewer_name}</small>}{b.state==='IN_REVIEW'&&!b.reviewer_id&&<small>{systemText("待领取")}</small>}</td>
+         <td className="mono">{reviewer&&view!=='history'?(['SUBMITTED','IN_REVIEW'].includes(b.state)?Math.max(0,b.summary.total-b.summary.reviewed):'—'):b.summary.total}</td>
+         <td><span className={b.summary.attention?'attention-count mono':'mono'}>{b.summary.attention}</span></td><td className="muted">{date(b.updated_at)}</td>
+         <td><div className="plan-queue-actions"><button type="button" className="plan-preview-toggle" id={'preview-toggle-'+b.id} aria-expanded={expanded} aria-controls={expanded?'overview-'+b.id:undefined}
+          aria-label={tr('计划概览，','Plan overview, ')+b.title} onClick={()=>setChosenPreview(expanded?null:b.id)}><ChartColumn size={14}/>{tr('概览','Overview')}<ChevronDown size={12}/></button>
+          <button id={'plan-action-'+b.id} className="text-button" onPointerEnter={preparePlanView} onFocus={preparePlanView} onClick={()=>openBatch(b.id)}>{canReview(b)?(b.reviewer_id?systemText("继续复审"):systemText("查看并领取")):canEdit(b)?systemText("继续编辑"):systemText("查看")}<ArrowRight size={14}/></button></div></td>
+        </tr>{expanded&&<tr className="batch-overview-row"><td colSpan={6} id={'overview-'+b.id}>
+          <PlanOverview key={b.current_id} version={b.current_id} round={b.version} revision={b.revision} state={b.state}
+           onLocate={row=>openBatch(b.id,false,{section:'material',round:row.version_id,code:row.code})}/>
+        </td></tr>}</Fragment>
+       })}</tbody></table></div>:<Empty title={awaitingWarehouse?tr('尚未分配仓库','No warehouse assigned yet'):listFilterActive?systemText("没有符合条件的计划"):view==='history'?systemText("暂无审核档案"):view==='home'&&hasWorkQueue?systemText("暂无待处理计划"):systemText("暂无计划")}>{awaitingWarehouse?<span>{tr('请联系管理员分配仓库权限。','Ask your administrator to assign you a warehouse.')}</span>:listFilterActive?<button className="text-button" onClick={clearFilters}>{systemText("清除筛选")}</button>:planner&&view!=='history'&&<button data-usage-target="create" className="secondary" disabled={!warehouses.length} onClick={()=>setNewOpen(true)}><Plus size={16}/>{systemText("新建计划")}</button>}</Empty>}
      </section>{view==='home'&&<NotificationPreview data={inboxPreview} onOpen={openNote} onAll={()=>nav('inbox')}/>}</div>
     </>}
    </Suspense>
@@ -327,7 +346,7 @@ function Login({onLogin,eaTheme,onThemeChange,passwordChangedFor,languageControl
       </div>
       {error&&<Notice message={systemText(error)} tone="error"/>}
       <button type="submit" className="primary sign-in__submit" disabled={busy}>{busy?tr('正在登录…','Signing in…'):tr('登录','Sign in')}<ArrowRight size={17} aria-hidden="true"/></button>
-      <details className="usage-disclosure"><summary>{tr('使用统计说明','About usage statistics')}</summary><p>{tr('平台统计页面访问、操作次数和点击区域，仅管理员可查看。输入内容和屏幕画面不在统计范围内。','Only administrators can view page visits, action counts and click regions. The platform does not record what you type or capture your screen.')}</p></details>
+      <details className="usage-disclosure"><summary>{tr('使用统计说明','About usage statistics')}</summary><p>{tr('工作记录来自计划提交、复审和放行。管理员可看授权市场的团队记录。页面访问次数单独汇总。','Work records are based on submissions, reviews and releases. Administrators can view team records for their markets. Page visits are counted separately.')}</p></details>
      </form>
     </section>
    </div>

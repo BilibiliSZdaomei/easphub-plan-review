@@ -6,7 +6,7 @@ from backend.db import transaction,User,Rule,uid,now,audit
 from backend.rules import MODEL_V3, default_package
 from backend.auth import hasher, valid_password
 from backend.markets import EUROPE, LEGACY_DEFAULT, applies_to, register_markets, warehouse_config
-from backend.europe_default import ensure_europe_default
+from backend.standard_1211 import ensure_current_default as ensure_europe_default
 from argon2.exceptions import VerificationError
 
 def add_default_rules(db, admin_id, registered):

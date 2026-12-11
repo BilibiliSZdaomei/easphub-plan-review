@@ -8,13 +8,17 @@ action=${1:-install}
 die() { printf '%s\n' "$*" >&2; exit 1; }
 if [ "$(id -u)" != 0 ]; then die '请使用 sudo sh server.sh 运行。'; fi
 case "$state_dir" in /|*/../*|*/..|*/./*|*//*|*[!A-Za-z0-9_./-]*|'') die 'STATE_DIR 须为专用绝对路径。';; /*) ;; *) die 'STATE_DIR 需要绝对路径。';; esac
-case "$action" in install|start|stop|status|logs|restore-accounts|init-catalogs) ;; *) die '支持 install、start、stop、status、logs、restore-accounts、init-catalogs。';; esac
+case "$action" in install|start|stop|status|logs|restore-accounts|init-catalogs|init-v4|import-volumes) ;; *) die '支持 install、start、stop、status、logs、restore-accounts、init-catalogs、init-v4、import-volumes。';; esac
 account_bundle=''
 account_key=''
 case "$action" in
     init-catalogs)
         [ "$#" -eq 2 ] || die '用法：sudo sh server.sh init-catalogs /path/to/1130.xlsx'
         [ -f "$2" ] && [ -r "$2" ] || die '无法读取原始 1130 工作簿。' ;;
+    init-v4)
+        [ "$#" -eq 2 ] && [ -f "$2" ] && [ -r "$2" ] || die '用法：sudo sh server.sh init-v4 /path/to/1211.xlsx' ;;
+    import-volumes)
+        [ "$#" -eq 3 ] && [ -f "$2" ] && [ -r "$2" ] || die '用法：sudo sh server.sh import-volumes /path/to/volumes.csv YYYY-MM-DD' ;;
     install|restore-accounts)
         if [ "$#" -eq 3 ]; then
             account_bundle=$2
@@ -205,6 +209,8 @@ else
     [ -f "$config" ] || die '配置缺失，请先运行 install。'
     case "$action" in
         init-catalogs) compose run --rm --no-deps -T migrate python scripts/initialize_classification_catalogs.py --workbook /dev/stdin < "$2" ;;
+        init-v4) compose run --rm --no-deps -T migrate python scripts/import_v4_reference.py /dev/stdin < "$2" ;;
+        import-volumes) compose run --rm --no-deps -T migrate python scripts/import_part_volumes.py /dev/stdin --as-of "$3" < "$2" ;;
         restore-accounts) restore_accounts ;;
         start) compose up -d --wait --wait-timeout 300 database web worker ;;
         stop) compose stop web worker database ;;

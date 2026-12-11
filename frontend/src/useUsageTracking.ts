@@ -1,33 +1,12 @@
 import {useEffect,useRef} from 'react'
 import {BASE,sessionCsrf} from './api'
-import {usageTargets,type UsagePage,type UsageTarget} from './usage-labels'
-import {listenForFailures} from './usageSignals'
+type UsagePage='home'|'plans'|'detail'|'history'|'data'|'rules'|'accounts'|'inbox'|'profile'|'usage'
 
 type Device='mobile'|'desktop'
-type UsageEvent={kind:'view'|'pulse'|'click'|'repeat'|'error'|'validation';page:UsagePage;device:Device;target?:UsageTarget;x?:number;y?:number}
+type UsageEvent={kind:'view';page:UsagePage;device:Device}
 type Batch={batch_id:string;sent_at:number;events:UsageEvent[]}
 const device=():Device=>window.matchMedia('(max-width: 760px)').matches?'mobile':'desktop'
 const visible=()=>document.visibilityState==='visible'
-const interaction='button,a,summary,input,textarea,select,[role="button"],[role="tab"],[role="switch"],[role="option"]'
-
-function privateControl(el:Element){
-  return !!(el.closest('[data-usage-private]')||el.closest('[role="dialog"]')?.querySelector('[data-usage-private]'))
-}
-
-function targetFor(el:Element):UsageTarget {
-  const tag=el.closest<HTMLElement>('[data-usage-target]')?.dataset.usageTarget
-  if(tag&&Object.hasOwn(usageTargets,tag))return tag as UsageTarget
-  if(el.closest('#ea-account-menu,.profile-card,.avatar-editor'))return 'account'
-  if(el.closest('nav,.topbar,.ea-topbar,.stats-strip'))return 'navigation'
-  if(el.closest('.filter-tabs,.column-filter-menu,.list-toolbar,.scope-controls,.filter-active'))return 'filter'
-  if(el.closest('input,textarea'))return 'input'
-  if(el.closest('select'))return 'select'
-  if(el.closest('table'))return 'table'
-  if(el.closest(interaction))return 'button'
-  if(el.closest('[role="dialog"]'))return 'dialog'
-  return 'other'
-}
-
 function batchId(){
   const bytes=crypto.getRandomValues(new Uint8Array(16))
   bytes[6]=(bytes[6]&15)|64
@@ -38,12 +17,9 @@ function batchId(){
 
 function startUsage(initialPage:UsagePage,csrf:string){
   let page=initialPage, opened=false, closed=false, sending=false
-  let activeAt=0, lastPulse=-1, retryAt=0, delay=1500
+  let retryAt=0, delay=1500
   let current:Batch|null=null, timer:number|undefined
   const pending:UsageEvent[]=[]
-  let repeated:{control:Element;time:number;x:number;y:number;count:number}|null=null
-  let invalidForm:Element|null=null, invalidAt=0
-
   function schedule(ms:number){
     if(timer!==undefined||closed)return
     timer=window.setTimeout(()=>{timer=undefined;void flush()},ms)
@@ -67,64 +43,23 @@ function startUsage(initialPage:UsagePage,csrf:string){
       if(current||pending.length)schedule(Math.max(100,retryAt-Date.now()))
     }
   }
-  function add(kind:UsageEvent['kind'],extra:Partial<UsageEvent>={}){
-    if(closed||pending.length>=240)return
-    pending.push({kind,page,device:device(),...extra})
-    schedule(kind==='view'||pending.length>=40?120:900)
-  }
   function show(){
-    if(!opened&&visible()){opened=true;add('view')}
+    if(!closed&&!opened&&visible()&&pending.length<240){
+      opened=true
+      pending.push({kind:'view',page,device:device()})
+      schedule(120)
+    }
   }
-  function wake(){
-    if(!visible())return
-    activeAt=Date.now();show()
-    if(activeAt-lastPulse>=30000)pulse()
-  }
-  function pulse(){
-    if(visible()&&activeAt>lastPulse&&Date.now()-activeAt<30000){lastPulse=Date.now();add('pulse')}
-  }
-  function click(e:MouseEvent){
-    if(!visible()||!e.isTrusted||e.detail===0||!(e.target instanceof Element)||privateControl(e.target))return
-    const el=e.target,target=targetFor(el)
-    const x=Math.min(7,Math.max(0,Math.floor(e.clientX*8/Math.max(1,window.innerWidth))))
-    const y=Math.min(5,Math.max(0,Math.floor(e.clientY*6/Math.max(1,window.innerHeight))))
-    add('click',{target,x,y})
-    const control=el.closest(interaction)??el
-    // Repeated presses on steppers or row selections are normal plan editing.
-    if(control.closest('input,select,textarea,.plan-quantity,[role="spinbutton"]')){repeated=null;return}
-    const now=performance.now()
-    if(!repeated||control!==repeated.control||now-repeated.time>1000||Math.hypot(e.clientX-repeated.x,e.clientY-repeated.y)>24){
-      repeated={control,time:now,x:e.clientX,y:e.clientY,count:1}
-    }else if(++repeated.count===3){add('repeat',{target})}
-  }
-  function invalid(e:Event){
-    if(!visible()||!(e.target instanceof HTMLElement)||privateControl(e.target))return
-    const form=e.target.closest('form')??e.target
-    if(form===invalidForm&&performance.now()-invalidAt<600)return
-    invalidForm=form;invalidAt=performance.now()
-    add('validation',{target:targetFor(e.target)})
-  }
-  function visibility(){if(visible())wake();else void flush()}
-  const unlisten=listenForFailures(target=>{
-    const origin=page,originalDevice=device()
-    return kind=>add(kind,{page:origin,device:originalDevice,target})
-  })
+  function visibility(){if(visible())show();else void flush()}
   document.addEventListener('visibilitychange',visibility)
-  document.addEventListener('click',click,true)
-  document.addEventListener('invalid',invalid,true)
-  for(const name of ['pointerdown','keydown','scroll','wheel','touchstart'])document.addEventListener(name,wake,{capture:true,passive:true})
   window.addEventListener('pagehide',flush)
-  const interval=window.setInterval(pulse,30000)
-  wake()
+  show()
   return {
-    visit(next:UsagePage){page=next;opened=false;repeated=null;show()},
+    visit(next:UsagePage){page=next;opened=false;show()},
     close(){
-      // The old CSRF token binds the final batch to the session that produced it.
       void flush()
-      closed=true;window.clearInterval(interval);window.clearTimeout(timer);unlisten()
+      closed=true;window.clearTimeout(timer)
       document.removeEventListener('visibilitychange',visibility)
-      document.removeEventListener('click',click,true);document.removeEventListener('invalid',invalid,true)
-      for(const name of ['pointerdown','keydown','scroll','wheel','touchstart'])document.removeEventListener(name,wake,true)
       window.removeEventListener('pagehide',flush)
     },
     flush,

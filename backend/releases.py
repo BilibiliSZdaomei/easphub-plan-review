@@ -21,9 +21,11 @@ def status(row):
     return (row.get('decision') or {}).get('status')
 
 
-def released_versions(db, batch, version_id=None):
+def released_versions(db, batch, version_id=None, *, through_seq=None):
     query=select(Version).where(Version.batch_id==batch.id,
         (Version.state==SPLIT) | ((Version.state=='APPROVED') & (Version.id==batch.current_id)))
+    if through_seq is not None:
+        query = query.where(Version.seq <= through_seq)
     if version_id:
         version=db.scalar(query.where(Version.id==version_id))
         if version is None:raise HTTPException(404,'本计划没有该版的放行记录')
@@ -31,9 +33,14 @@ def released_versions(db, batch, version_id=None):
     return db.scalars(query.order_by(Version.seq))
 
 
-def release_rows(db, batch, version_id=None):
-    for version in released_versions(db,batch,version_id):
-        if version.state == 'APPROVED' and not all(status(r) in APPROVED for r in version.items):
+def round_can_release(version, current_id):
+    return version.state == SPLIT or (version.state == 'APPROVED' and version.id == current_id
+                                     and all(status(row) in APPROVED for row in version.items))
+
+
+def release_rows(db, batch, version_id=None, *, through_seq=None):
+    for version in released_versions(db,batch,version_id,through_seq=through_seq):
+        if not round_can_release(version,batch.current_id):
             continue
         for row in version.items:
             if status(row) in APPROVED:

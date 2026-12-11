@@ -14,7 +14,7 @@ from .db import *
 from .auth import role, scope
 from .roles import has_role
 from .api_common import context, once
-from .jobs import FILES, parse_upload
+from .jobs import FILES, validated_upload
 from .adapters import FIELDS, ENGLISH_FIELDS, MAX_BYTES, PLAN_QUANTITIES, normalize
 from .template_assets import WORKBOOK_TEMPLATES, dated_v3_template
 from .workbook_language import english_workbook
@@ -23,6 +23,7 @@ from .rules import fingerprint, number, is_v3_1130, default_package, upgrade_to_
 from . import services as svc
 from .markets import EUROPE, MARKET_NAMES, market_key
 from . import snapshot_scope
+from .import_adjustments import available_adjustments, selected_adjustments
 
 router=APIRouter()
 
@@ -82,8 +83,9 @@ async def upload(request:Request,file:UploadFile=File(...),warehouse:str=Form(..
     try:map_values=json.loads(mapping)
     except ValueError:raise HTTPException(422,'字段映射格式有误')
     svc.demand(isinstance(map_values,dict) and set(map_values)<=set(FIELDS),'字段映射包含未知字段')
-    blob=await file.read(MAX_BYTES+1)
-    svc.demand(len(blob)<=MAX_BYTES,'文件超过20MiB',413)
+    limit=32*1024*1024 if kind in ('plan','standard','v3') and (file.filename or '').lower().endswith('.xlsx') else MAX_BYTES
+    blob=await file.read(limit+1)
+    svc.demand(len(blob)<=limit,f'文件超过{limit//1024//1024}MiB',413)
     if kind=='plan' and version_id:
         batch,ver=svc.version_access(db,user,version_id,lock=False)
         svc.editable(user,batch,ver,ver.revision)
@@ -123,14 +125,17 @@ def job_access(db,user,job_id):
             svc.demand(unbound_upload and j.user_id == user.id, '无法确认该文件的计划权限', 403)
     return j
 
-def checked_import_result(job):
+def checked_import_result(db, job):
     result = job.result
-    if job.payload['kind'] == 'plan' and not job.committed_id and not result.get('plan_quantities_checked'):
-        # Older previews defaulted both empty quantities to zero. Recover the actual cells from the upload.
+    if job.payload['kind'] == 'plan' and not job.committed_id and not (
+            result.get('plan_quantities_checked') and result.get('plan_adjustments_checked')):
+        # Re-read the archived upload; old previews did not retain the user's adjustment cells.
         try:
-            checked = parse_upload(job.payload)
+            rule_id = job.payload.get('validation_rule_id')
+            rule = db.get(Rule, rule_id) if rule_id else None
+            checked = validated_upload(job.payload, rule.package if rule else None)
         except (FileNotFoundError, ValueError) as exc:
-            raise HTTPException(422, "请重新上传该计划文件以核对海运和空运数量") from exc
+            raise HTTPException(422, "请重新上传该计划文件以核对申报数量和调整后计划") from exc
         job.result = {**result, **checked}
     return job.result
 
@@ -139,9 +144,17 @@ def get_job(job_id:str,ctx=Depends(context,scope="function")):
     db,user=ctx;j=job_access(db,user,job_id);r=j.result or {}
     result={'id':j.id,'kind':j.kind,'state':j.state,'error':j.error,'attempts':j.attempts,'committed_id':j.committed_id}
     if j.kind=='import' and j.state=='DONE':
-        r=checked_import_result(j)
+        r=checked_import_result(db, j)
         result.update({'rows':len(r['items']),'plan_format':r.get('plan_format'),'headers':r['headers'],'issues':r['issues'][:100],'issues_total':len(r['issues']),'validation':r.get('validation',[])[:100],
                        'preview':r['items'][:8],'net_mode':r['net_mode'],'filename':j.payload['filename'],'sheet':r['items'][0]['source']['sheet'],'validation_total':len(r.get('validation',[]))})
+        if r.get('adjusted_quantities') and not j.committed_id:
+            released = set()
+            if j.payload.get('version_id'):
+                batch_id = db.scalar(select(Version.batch_id).where(Version.id == j.payload['version_id']))
+                batch = db.get(Batch, batch_id)
+                released = {row['input']['material_code'].casefold() for _, row in svc.releases.release_rows(db, batch)}
+            result['adjusted_quantities'] = available_adjustments(r, released)
+            result['adjustments_released'] = len(r['adjusted_quantities']) - len(result['adjusted_quantities'])
     if j.kind=='export' and j.state=='DONE':
         from .settings import API_PREFIX
         result.update({'filename':r['filename'],'rows':r['rows'],'download_url':f'{API_PREFIX}/jobs/{j.id}/download'})
@@ -170,7 +183,7 @@ def download(job_id:str,ctx=Depends(context,scope="function")):
 def import_errors(job_id:str,ctx=Depends(context,scope="function")):
     db,user=ctx;j=job_access(db,user,job_id);svc.demand(j.kind=='import','请选择导入文件');svc.demand(j.state=='DONE','请等待文件检查完成')
     buf=StringIO();w=csv.writer(buf);w.writerow(['文件','工作表','行号','物料号','字段','原因','修复提示'])
-    result=checked_import_result(j)
+    result=checked_import_result(db, j)
     for e in (result.get('issues',[])+result.get('validation',[])):
         values=[str(e[k]) if e.get(k) is not None else '' for k in ('file','sheet','row','material_code','field','message','repair_hint')]
         w.writerow(["'"+v if v.lstrip().startswith(('=','+','-','@')) else v for v in values])
@@ -181,7 +194,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
     db,user=ctx;j=job_access(db,user,job_id)
     def do():
         svc.demand(j.state=='DONE','文件检查尚未完成');svc.demand(not j.committed_id,'该文件任务已经确认，请查看已有结果',409)
-        result=checked_import_result(j)
+        result=checked_import_result(db, j)
         if result['issues']:
             issue=result['issues'][0]
             raise HTTPException(422, f"第 {issue['row']} 行 {issue['material_code']} · {issue['message']}")
@@ -198,12 +211,19 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
             sources=None if full else svc.plan_sources(db,ver)
             rows=[]
             rule=db.get(Rule,ver.rule_id)
+            if full and result['items'] and result['items'][0].get('source_schema')=='V4-1211':
+                svc.demand(rule.package.get('model')=='V4','这是 V4 模板，请先在草稿中更换计算依据为 V4。')
             if full and result['items'] and result['items'][0].get('source_schema')=='V3-1130':
                 svc.demand(is_v3_1130(rule.package),'这是 1130 模板。请先在草稿中更换计算依据为 1130，再导入。')
             released_codes={row['input']['material_code'].casefold() for _,row in svc.releases.release_rows(db,batch)}
             pending_input=[item for item in result['items'] if item['material_code'].casefold() not in released_codes]
             skipped=len(result['items'])-len(pending_input)
             svc.demand(pending_input or not skipped,'文件中的物料均已放行，当前修改稿已保留')
+            choices = available_adjustments(result, released_codes)
+            try:
+                adopted = selected_adjustments(choices, data.get('adjusted_sea_rows'))
+            except ValueError as error:
+                raise HTTPException(422, str(error)) from error
             previous={row['input']['material_code']:row for row in ver.items}
             for plan in pending_input:
                 old=previous.get(plan['material_code'],{})
@@ -212,7 +232,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
                     inp={**deepcopy(plan),'reference_origin':'plan_file'}
                     svc.require_current_sales(inp, rule.package, plan['source']['row'])
                     for key in ('reason_code','reason','air_reason'):
-                        if key in old.get('input',{}):
+                        if key in old.get('input',{}) and not (key=='reason' and plan.get('source_schema')=='V4-1211' and plan.get('reason')):
                             inp[key]=old['input'][key]
                 else:
                     inp=svc.plan_input(plan,sources,replace_plan=True,previous=old.get('input'))
@@ -229,6 +249,17 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
                             if not plan.get(key) and old['input'].get(key):
                                 inp[key]=old['input'][key]
                 inp['plan_source']={**plan['source'],'job_id':j.id,'sha256':result['file_hash']}
+                supplied_trial = plan['source_values'].get('trial_sea_qty')
+                if not full and rule.package.get('model') == 'V4' and supplied_trial is not None:
+                    inp['trial_sea_qty'] = supplied_trial
+                source_row = plan['source']['row']
+                if source_row in adopted:
+                    inp['sea_plan_qty'] = adopted[source_row]
+                    inp['plan_source']['sea_column'] = '调整后计划'
+                    # The original sea formula describes the old quantity, not the adopted adjustment.
+                    imported_formulas.pop('sea_plan_qty', None)
+                    if full and inp.get('source_formulas'):
+                        inp['source_formulas'].pop('sea_plan_qty', None)
                 if full: inp['source']=dict(inp['plan_source'])
                 inp.pop('plan_source_formulas',None)
                 if imported_formulas:inp['plan_source_formulas']=imported_formulas
@@ -237,6 +268,9 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
                     from .comparison import changed_fields
                     if not changed_fields(old['input'],inp,('source','source_values','source_formulas','plan_source','plan_source_formulas','reference_origin')) and not changed_fields(old['result'],row['result'],('input_hash',)):
                         row['decision']=deepcopy(old['decision'])
+                if old.get('return_requested') and rule.package.get('model') == 'V4':
+                    if supplied_trial is not None or (not full and old.get('updated_return_trial')):
+                        row['updated_return_trial'] = True
                 for key in ('return_requested','return_reason','previous_decision'):
                     if old.get(key):row[key]=old[key]
                 rows.append(row)
@@ -248,8 +282,8 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
             ver.items=rows;batch.updated_at=now();j.committed_id=ver.id;db.flush()
             svc.plan_undo.record(db,user,ver,undo_before,'导入计划')
             audit(db,user,'确认计划导入',j.warehouse,batch.id,ver.id,job_id=j.id,rows=len(rows),mode=mode,
-                  material_before=undo_before.rows,material_after=rows)
-            return {'version_id':ver.id,'revision':ver.revision,'skipped_released':skipped}
+                  adjusted_rows=len(choices),adopted_adjustments=len(adopted),material_before=undo_before.rows,material_after=rows)
+            return {'version_id':ver.id,'revision':ver.revision,'skipped_released':skipped,'adopted_adjustments':len(adopted)}
         role(user,import_role(kind))
         snapshot_scope.authorize(db,user,j.warehouse,write=True)
         svc.demand(data.get('name') and data.get('as_of') and data.get('basis'),'请填写快照名称、数据日期和净额口径说明')
@@ -257,7 +291,7 @@ def commit_import(job_id:str,data:dict,request:Request,ctx=Depends(context,scope
         try:date.fromisoformat(data['as_of'])
         except (ValueError,TypeError):raise HTTPException(422,'数据日期必须是有效的年月日')
         items=deepcopy(result['items'])
-        mode='OPEN_PROVIDED' if items and items[0].get('source_schema')=='V3-1130' else result['net_mode']
+        mode='OPEN_PROVIDED' if items and items[0].get('source_schema') in ('V3-1130','V4-1211') else result['net_mode']
         svc.demand(not (mode=='COMPONENTS' and data.get('demand_already_deducted')),'分项模式不能再次抵扣已扣过的需求')
         if kind in ('inventory','transit','onorder','targets'):
             base=db.get(Snapshot,data.get('base_snapshot_id'));svc.demand(base is not None and base.warehouse==snapshot_scope.stored(j.warehouse),'请选择同仓基础快照')
@@ -339,8 +373,12 @@ def template(kind:str='plan',version_id:str='',period:str='',ctx=Depends(context
             rule=svc.active_rule(db,code,required=False) if code else None
             package=rule.package if rule else upgrade_to_v3_1130(default_package('V3'))
         period=period or date.today().isoformat()[:7]
-        content=dated_v3_template(period,lang,package)
-        filename=quote(f'Plan-review-V3-{period}.xlsx' if lang=='en' else f'计划审核V3模板_{period}.xlsx')
+        from .db import V4Source
+        current=package.get('model')=='V4'
+        source=db.get(V4Source,package['v4_source']) if current else None
+        content=dated_v3_template(period,lang,package,source)
+        label='V4-1211' if current else 'V3'
+        filename=quote(f'Plan-review-{label}-{period}.xlsx' if lang=='en' else f'计划审核{label}模板_{period}.xlsx')
         return Response(content,media_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                         headers={'Content-Disposition':f"attachment; filename*=UTF-8''{filename}",'Cache-Control':'private, no-store'})
     if kind in WORKBOOK_TEMPLATES:
@@ -357,7 +395,7 @@ def template(kind:str='plan',version_id:str='',period:str='',ctx=Depends(context
 @router.post('/exports')
 def export(data:dict,request:Request,ctx=Depends(context,scope="function")):
     db,user=ctx
-    begin_report_snapshot(db,queue_export=True)
+    begin_report_snapshot(db,will_write=True)
     batch,ver=svc.version_access(db,user,data.get('version_id'))
     from .table_query import COLUMNS, query_items
     def do():

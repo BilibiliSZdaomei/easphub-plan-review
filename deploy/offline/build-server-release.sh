@@ -27,7 +27,7 @@ from zipfile import ZipFile
 from backend.api import app
 from backend.template_assets import dated_v3_template, WORKBOOK_TEMPLATES
 ui=json.loads(Path("frontend/dist/app-build.json").read_text())
-if (app.version,ui["version"],ui["base_path"],ui["review_model"]) != (sys.argv[1],sys.argv[1],"/apps/plan-review","V3"):
+if (app.version,ui["version"],ui["base_path"],ui["review_model"]) != (sys.argv[1],sys.argv[1],"/apps/plan-review","V4"):
     raise SystemExit("Wrong application or interface build")
 for template, _ in WORKBOOK_TEMPLATES.values():
     with ZipFile(template) as xlsx:
@@ -36,7 +36,9 @@ for template, _ in WORKBOOK_TEMPLATES.values():
 from backend.rules import default_package, upgrade_to_v3_1130
 assert dated_v3_template("2026-12", package=upgrade_to_v3_1130(default_package("V3")))
 assert dated_v3_template("2026-12")
-assert ui["ui_revision"] == 55
+assert dated_v3_template("2026-12",package=default_package("V4"))
+assert all(Path("scripts", name).is_file() for name in ("import_v4_reference.py", "import_part_volumes.py"))
+assert ui["ui_revision"] == 64
 import gzip
 assets = Path("frontend/dist/assets")
 for ext in ("js", "css"):
@@ -45,7 +47,7 @@ for ext in ("js", "css"):
     assert gzip.decompress(Path(str(entry) + ".gz").read_bytes()) == entry.read_bytes()
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0019"
+assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0021"
 assert Path("scripts/restore_accounts.py").is_file()
 assert Path("scripts/initialize_classification_catalogs.py").is_file()
 ' "$version"

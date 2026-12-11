@@ -12,6 +12,7 @@ from .workbook_language import english_workbook
 
 _DIRECTORY = Path(__file__).parent / "templates"
 WORKBOOK_TEMPLATES = {
+    "v4": (_DIRECTORY / "plan-review-v4-1211.xlsx", "计划审核V4-1211模板.xlsx"),
     "v3": (_DIRECTORY / "plan-review-v3.xlsx", "计划审核V3模板.xlsx"),
     "v3_1130": (_DIRECTORY / "plan-review-v3-1130.xlsx", "计划审核V3-1130模板.xlsx"),
     "plan": (_DIRECTORY / "replenishment-plan.xlsx", "补货计划模板.xlsx"),
@@ -19,14 +20,17 @@ WORKBOOK_TEMPLATES = {
 }
 
 
-def dated_v3_template(period, lang="zh", package=None):
+def dated_v3_template(period, lang="zh", package=None, source=None):
+    from .v4 import is_v4
+    current_v4 = is_v4(package or {})
     new_layout = package is not None and package.get('v3_revision') == '2026-11-30'
-    asset,_=WORKBOOK_TEMPLATES["v3_1130" if new_layout else "v3"]
+    asset,_=WORKBOOK_TEMPLATES["v4" if current_v4 else "v3_1130" if new_layout else "v3"]
     months = previous_sales_months(period)
     if new_layout:
         # Only the categories, thresholds and approved type exceptions used by Excel leave the server.
         config = {k: package[k] for k in ('params','keywords','overrides') if k in package}
-        return _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
+        content = _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
+        return _with_reference(content, source.payload) if current_v4 and source is not None else content
     render = english_workbook if lang == "en" else _month_headers
     return render(asset,asset.stat().st_mtime_ns,months)
 
@@ -77,7 +81,7 @@ def _configured_rules(data, config):
         words = (word.strip() for word in config['keywords'].get(key, []) if word.strip())
         for idx, word in enumerate(words, 3):
             changes.setdefault(idx, {})[column] = word
-    for idx, key in enumerate(_PARAMETER_ROWS, 3):
+    for idx, key in enumerate((*_PARAMETER_ROWS,*(k for k in ('large_volume_cm3','high_price_usd','medium_price_usd') if k in config['params'])), 3):
         changes.setdefault(idx, {})['H'] = config['params'][key]
     for idx, (code, group) in enumerate(config.get('overrides', {}).items(), 3):
         changes.setdefault(idx, {}).update(L=code,M=group)
@@ -101,6 +105,34 @@ def _configured_rules(data, config):
     grid[:] = sorted(grid, key=lambda row:int(row.get('r')))
     sheet.find(ns+'dimension').set('ref', f'A1:O{max(int(row.get("r")) for row in grid)}')
     return ET.tostring(sheet, encoding='utf-8')
+
+
+@lru_cache(maxsize=2)
+def _lookup_xml(payload):
+    from .v4_sources import unpack
+    from xml.sax.saxutils import escape
+    columns=[[],[]]
+    for code,pair in unpack(payload).items():
+        for idx,value in enumerate(pair):
+            if value is None:
+                continue
+            row=len(columns[idx])+2
+            columns[idx].append(f'<row r="{row}"><c r="A{row}" t="inlineStr"><is><t>{escape(code)}</t></is></c><c r="B{row}" t="n"><v>{value}</v></c></row>')
+    return [(len(c)+1,''.join(c).encode()) for c in columns]
+
+
+@lru_cache(maxsize=2)
+def _with_reference(content,payload):
+    output=BytesIO()
+    replacements=dict(zip(('xl/worksheets/sheet5.xml','xl/worksheets/sheet6.xml'),_lookup_xml(payload)))
+    with ZipFile(BytesIO(content)) as source, ZipFile(output,'w') as target:
+        for entry in source.infolist():
+            data=source.read(entry)
+            if entry.filename in replacements:
+                size,rows=replacements[entry.filename]
+                data=data.replace(b'ref="A1:B1"',f'ref="A1:B{size}"'.encode(),1).replace(b'</sheetData>',rows+b'</sheetData>',1)
+            target.writestr(entry,data)
+    return output.getvalue()
 
 
 @lru_cache(maxsize=8)

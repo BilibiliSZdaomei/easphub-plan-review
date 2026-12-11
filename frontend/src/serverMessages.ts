@@ -1,5 +1,7 @@
 /** Format server validation messages for display. Captured material numbers and file headers stay verbatim. */
 export function englishServerMessage(value: string, lookup: (fragment: string) => string): string | undefined {
+  const revisedRows = /^有 (\d+) 行调整后计划与海运计划不同，请先选择采用哪一列$/.exec(value)
+  if (revisedRows) return `Choose the declared sea quantities for ${revisedRows[1]} revised rows before importing.`
   if (value.startsWith('参数检查未通过：')) {
     return 'Check the rule parameters: ' + value.slice('参数检查未通过：'.length).split('；').map(lookup).join('; ')
   }

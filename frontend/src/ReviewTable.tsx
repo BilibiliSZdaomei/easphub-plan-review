@@ -256,7 +256,7 @@ export default function ReviewTable({ver,loadState,loadRows,rangeKey,visible,res
        onKeyDown={e=>{if(e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();const left=e.key==='ArrowLeft';reorder(c.key,orderedKeys[index+(left?-1:1)],left?'before':'after')}}}>
        <div className="column-full-head">
        <button className="column-sort" disabled={locked} draggable={movable} aria-keyshortcuts={movable?'Alt+ArrowLeft Alt+ArrowRight':undefined}
-        onClick={()=>sort(c.key)} title={(c.key==='override'?c.label+' · '+tr('记录本行提交时的提醒和历史例外终审。审批结果见「审批是否同意」。','Submission warnings and historical final overrides. See the approval decision for the outcome.'):c.label+systemText(" · 切换排序"))+(movable?' · '+dragHint:'')} aria-label={systemText("排序 ")+c.label}><span>{c.label}</span>
+        onClick={()=>sort(c.key)} title={(c.key==='override'?c.label+' · '+tr('记录本行提交时的提醒和历史例外终审。审批结果见「审批是否同意」。','Submission warnings and historical final overrides. See the approval decision for the outcome.'):c.key==='adjusted_decision'&&ver.rule?.model==='V4'?tr('按调整后海运量重算的系统建议。实际决定见「首次审批是否同意」。','System advice for the trial sea quantity. See Initial review decision for the signed outcome.'):c.label+systemText(" · 切换排序"))+(movable?' · '+dragHint:'')} aria-label={systemText("排序 ")+c.label}><span>{c.label}</span>
        </button>
        <div className="column-tools">
        <button className={'sort-control'+(state.sortKey===c.key?' is-sorted':'')} type="button" disabled={locked} onClick={()=>sort(c.key)}

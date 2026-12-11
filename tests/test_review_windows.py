@@ -1,5 +1,8 @@
+from copy import deepcopy
+
 from sqlalchemy import func, null, select
 
+from backend import version_rows
 from backend.api import TABLE_WINDOW
 from backend.db import Audit, SessionLocal, Version, backfill_row_counts
 from test_api import P, claim, clients, post, ready
@@ -8,6 +11,68 @@ from test_api import P, claim, clients, post, ready
 def ok(response):
     assert response.status_code == 200, response.text[:300]
     return response.json()
+
+
+def test_large_plan_review_rollback_retry_and_cached_windows(clients,monkeypatch):
+    planner,reviewer,_,outside=clients
+    _,draft=ready(planner)
+    base='/versions/'+draft['id']
+    with SessionLocal.begin() as db:
+        version=db.get(Version,draft['id'])
+        records=[]
+        for i in range(150):
+            row=deepcopy(version.items[i%len(version.items)])
+            row['id']=f'line-{i}'
+            row['input']['material_code']=f'PART-{i:03}'
+            records.append(row)
+        version.items=records
+    ok(post(planner,base+'/submit',{'revision':ok(planner.get(P+base))['revision']}))
+    initial=claim(reviewer,base)['revision']
+    # Exercise a cold worker and a transaction that fails after flushing an intermediate revision.
+    monkeypatch.setattr(version_rows,'_cache',version_rows.RevisionRows())
+    with SessionLocal() as db:
+        version=db.get(Version,draft['id'])
+        interim=deepcopy(version.items)
+        interim[0]['input']['material_code']='NEVER-COMMITTED'
+        version.items=interim
+        db.flush()
+        db.expire(version,['items'])
+        version_rows.hydrate_read_rows(db,[version],locked=True)
+        assert version.items[0]['input']['material_code']=='NEVER-COMMITTED'
+        assert version_rows.cached_rows(db,version) is None
+        db.rollback()
+    ids=['line-0','line-14','line-149']
+    window=dict(ids=ids,positions=[0,14,149],revision=initial)
+    before=ok(post(reviewer,base+'/table-rows',window))['items']
+    body=dict(ids=ids,revision=initial,decision='REJECTED',reason='待核对 "装箱量"')
+    def fail_commit(session):
+        raise RuntimeError('test interrupted commit')
+    with monkeypatch.context() as patch:
+        patch.setattr(SessionLocal.class_,'commit',fail_commit)
+        assert post(reviewer,base+'/reviews',body,'failed-write').status_code==500
+    assert ok(post(reviewer,base+'/table-rows',window))['items']==before
+    # The next successful write uses the very same revision the failed one would have used.
+    body.update(reason='核对完成',decision='APPROVED')
+    signed=ok(post(reviewer,base+'/reviews',body,'large-decision'))
+    assert signed['count']==3 and signed['revision']==initial+1
+    assert ok(post(reviewer,base+'/reviews',body,'large-decision'))==signed
+    assert post(reviewer,base+'/reviews',body,'stale-revision').status_code==409
+    assert post(reviewer,base+'/table-rows',window).status_code==409
+    window['revision']=signed['revision']
+    assert post(outside,base+'/table-rows',window).status_code==403
+    after=ok(post(reviewer,base+'/table-rows',window))['items']
+    assert all(r['decision']['reason']==body['reason'] for r in after)
+    assert after[0]['input']['material_code']=='PART-000'
+    with SessionLocal() as db:
+        version=db.get(Version,draft['id'])
+        assert version.items[149]['decision']==after[-1]['decision']
+        assert not version.items[1].get('decision') and version.items[1]['input']['material_code']=='PART-001'
+        assert sum(bool(r.get('decision')) for r in version.items)==version.row_counts['reviewed']==3
+        assert db.scalar(select(func.count(Audit.id)).where(Audit.version_id==version.id,Audit.action=='保存行复审'))==1
+    undone=ok(post(reviewer,base+'/undo',{'revision':signed['revision']}))
+    assert ok(post(reviewer,base+'/table-rows',{**window,'revision':undone['revision']}))['items']==before
+    redone=ok(post(reviewer,base+'/redo',{'revision':undone['revision']}))
+    assert ok(post(reviewer,base+'/table-rows',{**window,'revision':redone['revision']}))['items']==after
 
 
 def test_backfill_existing_sheets_does_not_modify_the_version(clients):

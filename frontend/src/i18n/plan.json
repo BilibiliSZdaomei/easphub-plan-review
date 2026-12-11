@@ -1,4 +1,7 @@
 {
+  "物料不在该版本中": "This material is not in the selected version.",
+  "请填写有效的正数单件体积": "Enter a positive unit volume.",
+  "该物料已有体积，请刷新概览": "A unit volume is already available. Refresh the overview.",
   "更换计算依据": "Change calculation basis",
   "重新加载快照": "Reload snapshots",
   "读取快照…": "Loading snapshots…",

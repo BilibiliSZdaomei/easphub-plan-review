@@ -1,4 +1,7 @@
 {
+  "大体积阈值（cm³）": "Bulky volume threshold (cm³)",
+  "大金额阈值（USD）": "High-value threshold (USD)",
+  "中金额起点（USD）": "Medium-value threshold (USD)",
   "尚未授权": "No warehouse access",
   "人员与权限": "People & permissions",
   "批量创建": "Create in bulk",

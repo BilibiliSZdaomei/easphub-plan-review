@@ -3,11 +3,12 @@ import json
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from collections import defaultdict
 import os
 import time
 import uuid
-from fastapi import APIRouter, FastAPI, Depends, Request, Response, HTTPException
+from fastapi import APIRouter, FastAPI, Depends, Query, Request, Response, HTTPException
 from fastapi.responses import RedirectResponse, FileResponse, JSONResponse
 from .http_compression import BuildAssets, PlanReadRoute
 from pydantic import BaseModel, Field, ConfigDict, ValidationError
@@ -28,6 +29,8 @@ from .jobs import start_workers, FILES
 from .governance import apply_governance
 from . import services as svc
 from . import review_ledger, releases
+from . import plan_overview, part_volumes, snapshot_scope
+from .version_rows import cached_rows
 from .table_query import query_items, table_item, column_choices, review_group_progress, COLUMNS
 from .review_columns import review_columns
 from .adapters import MAX_ROWS
@@ -50,7 +53,7 @@ async def lifespan(app):
         workers[0].set()
         for t in workers[1]:t.join(timeout=2)
 
-app=FastAPI(title='计划审核',version='2.5.1',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
+app=FastAPI(title='计划审核',version='2.6.0',lifespan=lifespan,docs_url=BASE_PATH+'/api/docs' if DEPLOY_ENV=='local' else None,openapi_url=BASE_PATH+'/api/openapi.json',redoc_url=None)
 PREFIX=API_PREFIX
 plan_reads=APIRouter(route_class=PlanReadRoute)
 
@@ -66,7 +69,7 @@ async def guards(request,call_next):
     length=request.headers.get('content-length')
     if length:
         if not length.isdigit():return JSONResponse({'detail':'请求长度无效'},400)
-        if int(length)>21*1024*1024:return JSONResponse({'detail':'请求超过文件大小限制'},413)
+        if int(length)>(33 if request.url.path.endswith('/imports') else 21)*1024*1024:return JSONResponse({'detail':'请求超过文件大小限制'},413)
     token=REQUEST_ID.set(rid)
     try:
         response=await call_next(request)
@@ -101,7 +104,7 @@ async def business_error(request,exc):
 @app.get(PREFIX+'/health')
 def health():
     ready=readiness()
-    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.5.1','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
+    return JSONResponse({'status':'ok' if ready else 'not_ready','app':'plan-review','version':'2.6.0','demo':DEMO,'database':engine.dialect.name},status_code=200 if ready else 503)
 
 @app.get('/health/live')
 def health_live():return {'status':'ok','app':'plan-review'}
@@ -226,6 +229,46 @@ def batch_workflow(batch_id:str,ctx=Depends(context,scope="function")):
     batch=svc.batch_access(db,user,batch_id)
     return {'items':milestones(db,batch)}
 
+@plan_reads.get(PREFIX+'/versions/{version_id}/overview')
+def version_overview(version_id:str, scope:Literal['plan','released']='plan',
+                     missing_page:int=Query(0, ge=0, le=1000000), ctx=Depends(context,scope="function")):
+    db,user=ctx
+    begin_report_snapshot(db)
+    batch,version=svc.version_access(db,user,version_id,lock=False,reuse_rows=True)
+    result=plan_overview.overview(db,batch,version,scope,missing_page)
+    result['can_fill']=bool(missing_page and has_role(user,'REVIEWER') and snapshot_scope.shared_access(db,user)[1])
+    return result
+
+
+class MissingVolume(BaseModel):
+    code: str = Field(min_length=1, max_length=255)
+    unit_cm3: str = Field(min_length=1, max_length=64)
+
+
+@app.post(PREFIX+'/versions/{version_id}/missing-volume')
+def fill_volume(version_id:str, data:MissingVolume, request:Request, ctx=Depends(context,scope="function")):
+    db,user=ctx
+    role(user,'REVIEWER')
+    snapshot_scope.authorize(db,user,EUROPE,write=True)
+    batch,version=svc.version_access(db,user,version_id,lock=False)
+    key=part_volumes.material_key(data.code)
+    svc.demand(any(part_volumes.material_key(r['input'].get('material_code'))==key for r in version.items),
+               '物料不在该版本中',404)
+    def save():
+        amount=part_volumes.positive_volume(data.unit_cm3)
+        svc.demand(amount is not None,'请填写有效的正数单件体积')
+        day=plan_overview.valuation_date(version)
+        svc.demand(not part_volumes.volumes_as_of(db,[key],day),'该物料已有体积，请刷新概览',409)
+        db.add(PartVolume(material_key=key,effective_on=day,unit_cm3=part_volumes.serial(amount),source='manual'))
+        try:
+            db.flush()
+        except IntegrityError:
+            raise HTTPException(409,'该物料已有体积，请刷新概览') from None
+        audit(db,user,'补录单件体积',batch.warehouse,batch.id,version.id,
+              material_code=data.code,unit_cm3=part_volumes.serial(amount),effective_on=day.isoformat())
+        return {'ok':True}
+    return once(db,user,request,data.model_dump(),save,replay_conflicts=True)
+
 @app.get(PREFIX+'/batches/{batch_id}/released.xlsx')
 def released_materials(batch_id:str,lang:str='zh',version_id:str='',ctx=Depends(context,scope="function")):
     db,user=ctx
@@ -338,7 +381,7 @@ def table_page(user,ver,package,q,filter,page,page_size,column_filters,sort_key,
 
 @app.get(PREFIX+'/versions/{version_id}')
 def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:int=30,column_filters:str='{}',sort_key:str='',sort_direction:str='asc',include_batch_context:bool=False,table_view:bool=False,include_column_options:bool=True,ctx=Depends(context,scope="function"),window_size:int=0):
-    db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False)
+    db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False,reuse_rows=True)
     rule=db.get(Rule,ver.rule_id)
     snap=db.get(Snapshot,ver.snapshot_id,options=[defer(Snapshot.items)]) if ver.snapshot_id else None
     latest_rule=svc.active_rule(db,batch.warehouse)
@@ -350,7 +393,7 @@ def get_version(version_id:str,q:str='',filter:str='all',page:int=1,page_size:in
             **table_page(user,ver,rule.package,q,filter,page,page_size,column_filters,sort_key,sort_direction,table_view,include_column_options,window_size),
             'columns':review_columns(db,batch,ver,rule,snap,FILES,COLUMNS),
             'snapshot':{'id':snap.id,'name':snap.name,'as_of':snap.as_of,'basis':snap.basis,'net_mode':snap.net_mode} if snap else None,
-            'rule':{'id':rule.id,'name':rule.name,'published_at':rule.published_at,'params':rule.package['params'],'model':rule.package.get('model','0804'),'v3_revision':rule.package.get('v3_revision'),'has_material_basis':bool(rule.package.get('master_data') or rule.package.get('target_policy'))},
+            'rule':{'id':rule.id,'name':rule.name,'published_at':rule.published_at,'params':rule.package['params'],'model':rule.package.get('model','0804'),'v3_revision':rule.package.get('v3_revision'),'v4_revision':rule.package.get('v4_revision'),'has_material_basis':bool(rule.package.get('master_data') or rule.package.get('target_policy'))},
             'latest_rule_id':latest_rule.id,'latest_rule_name':latest_rule.name}
 
 def filter_items(items,q='',filter='all'):
@@ -372,6 +415,7 @@ class RowWindow(BaseModel):
 @plan_reads.post(PREFIX+'/versions/{version_id}/table-rows')
 def table_rows(version_id:str,window:RowWindow,ctx=Depends(context,scope="function")):
     db,user=ctx
+    begin_report_snapshot(db)
     version=db.get(Version,version_id,options=[defer(Version.items)])
     svc.demand(version is not None,'版本不存在',404)
     batch=svc.batch_access(db,user,version.batch_id)
@@ -381,15 +425,20 @@ def table_rows(version_id:str,window:RowWindow,ctx=Depends(context,scope="functi
         not counts or counts.get('rejected') or counts.get('return_marked'))
     if window.positions is not None and not legacy and db.get_bind().dialect.name in ('mysql','sqlite'):
         svc.demand(len(window.positions)==len(window.ids) and all(0<=p<MAX_ROWS for p in window.positions),'行位置无效')
-        paths=[f'$[{p}]' for p in window.positions]
-        # Both databases support extracting several paths in one pass. Check revision in the same SELECT.
-        record=db.execute(select(func.json_extract(Version.items,*paths)).where(
-            Version.id==version.id,Version.revision==window.revision)).first()
-        svc.demand(record is not None,'计划已更新，请刷新',409)
-        value=record[0]
-        if isinstance(value,(str,bytes,bytearray)):
-            value=json.loads(value)
-        rows=[value] if len(paths)==1 else value
+        snapshot=cached_rows(db,version)
+        if snapshot is not None:
+            svc.demand(all(pos<len(snapshot) for pos in window.positions),'行位置与本版本不符')
+            rows=[snapshot[pos] for pos in window.positions]
+        else:
+            # A cold worker extracts the small window without decoding the whole version.
+            paths=[f'$[{pos}]' for pos in window.positions]
+            record=db.execute(select(func.json_extract(Version.items,*paths)).where(
+                Version.id==version.id,Version.revision==window.revision)).first()
+            svc.demand(record is not None,'计划已更新，请刷新',409)
+            value=record[0]
+            if isinstance(value,(str,bytes,bytearray)):
+                value=json.loads(value)
+            rows=[value] if len(paths)==1 else value
         svc.demand(isinstance(rows,list) and [r.get('id') if isinstance(r,dict) else None for r in rows]==window.ids,'行位置与本版本不符')
     else:
         svc.reopen_legacy_rejections(batch,version)
@@ -403,7 +452,7 @@ def table_rows(version_id:str,window:RowWindow,ctx=Depends(context,scope="functi
 @app.post(PREFIX+'/versions/{version_id}/column-options/{column}')
 def plan_column_options(version_id:str,column:str,column_filters:dict,q:str='',filter:str='all',ctx=Depends(context,scope="function")):
     db,user=ctx
-    _,version=svc.version_access(db,user,version_id,lock=False)
+    _,version=svc.version_access(db,user,version_id,lock=False,reuse_rows=True)
     return {'options':column_choices(version.items,column,q,filter,column_filters,version.state)}
 
 @app.get(PREFIX+'/versions/{version_id}/material-basis')
@@ -417,14 +466,24 @@ def material_basis(version_id:str,code:str,ctx=Depends(context,scope="function")
 @app.get(PREFIX+'/versions/{version_id}/items/{row_id}')
 def get_version_item(version_id:str,row_id:str,ctx=Depends(context,scope="function")):
     db,user=ctx
-    _,version=svc.version_access(db,user,version_id,lock=False)
+    _,version=svc.version_access(db,user,version_id,lock=False,reuse_rows=True)
     row=next((item for item in version.items if item['id']==row_id),None)
     svc.demand(row is not None,'本版本没有这条计划行',404)
     return table_item(row,version.state,package=db.get(Rule,version.rule_id).package)
 
+@app.post(PREFIX+'/versions/{version_id}/items/{row_id}/adjusted-advice')
+def adjusted_preview(version_id:str,row_id:str,data:dict,ctx=Depends(context,scope="function")):
+    db,user=ctx
+    _,ver=svc.version_access(db,user,version_id,lock=False,reuse_rows=True)
+    rule=db.get(Rule,ver.rule_id)
+    row=next((r for r in ver.items if r['id']==row_id),None)
+    svc.demand(row is not None,'本版本没有这条计划行',404)
+    amount,advice=svc.trial_quantity(row,rule,data.get('adjusted_plan'))
+    return {'adjusted_plan':amount,'advice':advice}
+
 @app.get(PREFIX+'/versions/{version_id}/selection')
 def select_rows(version_id:str,q:str='',filter:str='all',column_filters:str='{}',sort_key:str='',sort_direction:str='asc',ctx=Depends(context,scope="function")):
-    db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False)
+    db,user=ctx;batch,ver=svc.version_access(db,user,version_id,lock=False,reuse_rows=True)
     return {'ids':[r['id'] for r in query_items(ver.items,q,filter,column_filters,sort_key,sort_direction,reviewing=has_role(user,'REVIEWER') and ver.state in ('SUBMITTED','IN_REVIEW'),version_state=ver.state)]}
 
 @app.post(PREFIX+'/versions/{version_id}/selection')
@@ -533,7 +592,7 @@ def save_reviews(version_id:str,data:dict,request:Request,ctx=Depends(context,sc
     current=None
     def perform():
         nonlocal current
-        current=svc.review_access(db,user,version_id,data.get('revision'))
+        current=svc.review_access(db,user,version_id,data.get('revision'),decision_edit=True)
         return svc.review(db,user,version_id,data,access=current)
     def replay():
         nonlocal current
@@ -617,9 +676,11 @@ from .routes_rules import router as rules_router
 from .catalog_api import router as catalog_router
 from .catalog_publication import router as catalog_publication_router
 from .usage import router as usage_router
+from .work_records import router as work_records_router
 from .mail_delivery import router as mail_router
 app.include_router(data_router,prefix=PREFIX);app.include_router(rules_router,prefix=PREFIX)
 app.include_router(usage_router,prefix=PREFIX)
+app.include_router(work_records_router,prefix=PREFIX)
 app.include_router(mail_router,prefix=PREFIX)
 app.include_router(catalog_router,prefix=PREFIX)
 app.include_router(catalog_publication_router,prefix=PREFIX)

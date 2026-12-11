@@ -24,6 +24,8 @@
 !scripts/restore_accounts.py
 !scripts/initialize_classification_catalogs.py
 !scripts/backup_restore.py
+!scripts/import_v4_reference.py
+!scripts/import_part_volumes.py
 !deploy/
 !deploy/warehouses.example.json
 !deploy/Dockerfile
@@ -45,6 +47,7 @@
 !backend/templates/replenishment-plan.xlsx
 !backend/templates/plan-review-v3.xlsx
 !backend/templates/plan-review-v3-1130.xlsx
+!backend/templates/plan-review-v4-1211.xlsx
 
 # Deployment account packages are transferred privately.
 *.easphub

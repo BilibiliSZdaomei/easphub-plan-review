@@ -20,7 +20,8 @@ from .account_import import ROLE_NAMES, inspect_accounts
 from .account_email import normalize_email
 from .workflow_outbox import refresh_recipient_email
 from .catalog_store import clone_sheets
-from .rules import V3_1130_REVISION, is_v3_1130, upgrade_to_v3_1130
+from . import v4, v4_sources
+from .rules import upgrade_to_v4, V3_1130_REVISION, is_v3_1130, upgrade_to_v3_1130
 
 router=APIRouter()
 
@@ -256,7 +257,7 @@ def clone_rule(data:dict,request:Request,ctx=Depends(context,scope="function")):
         editable_scope(db,user,kind,code)
         source_model=source.package.get('model','0804')
         model=data.get('model',source_model)
-        allowed = ('0804', MODEL_V2, MODEL_V3)
+        allowed = ('0804', MODEL_V2, MODEL_V3, v4.MODEL)
         svc.demand(model in allowed[allowed.index(source_model):], '请选择基础标准的模型或更新的版本')
         if 'package' in data:
             package=data['package']
@@ -266,13 +267,16 @@ def clone_rule(data:dict,request:Request,ctx=Depends(context,scope="function")):
         else:
             package=deepcopy(source.package)
             if model != source_model:
-                package = upgrade_to_v3(package) if model == MODEL_V3 else upgrade_to_v2(package)
+                package = upgrade_to_v4(package) if model == v4.MODEL else upgrade_to_v3(package) if model == MODEL_V3 else upgrade_to_v2(package)
             if package.get('master_data') and (kind!='WAREHOUSE' or code!=package['master_data']['warehouse']):
                 package.pop('master_data')
         if model == MODEL_V3:
             package = upgrade_to_v3_1130(package) if data.get('v3_revision')==V3_1130_REVISION or is_v3_1130(source.package) else upgrade_to_v3(package)
+        if model == v4.MODEL:
+            svc.demand(package.get('v4_source')==upgrade_to_v4(source.package)['v4_source'],'数据源与基础标准不一致')
         if is_v3_1130(source.package):
-            svc.demand(package.get('keywords')==source.package['keywords'],'请在分类清单中维护分类')
+            original=upgrade_to_v4(source.package) if model==v4.MODEL else source.package
+            svc.demand(package.get('keywords')==original['keywords'],'请在分类清单中维护分类')
         check_master_scope(package,kind,code)
         name=data.get('name',(source.name+' · 新版本')[:100])
         note=data.get('note','')
@@ -311,6 +315,8 @@ def update_rule(rule_id:str,data:dict,ctx=Depends(context,scope="function")):
     editable_scope(db,user,r.scope,r.scope_code)
     package=data.get('package');svc.demand(isinstance(package,dict),'规则参数格式有误')
     errors=validate_package(package);svc.demand(not errors,{'message':'参数检查未通过','issues':errors})
+    if v4.is_v4(r.package):
+        svc.demand(v4.is_v4(package) and package.get('v4_source')==r.package['v4_source'],'请保留 V4 修订和数据源')
     if is_v3_1130(r.package):
         svc.demand(is_v3_1130(package),'1130 规则草稿不能降级')
         svc.demand(package.get('keywords')==r.package['keywords'],'请在分类清单中维护分类')
@@ -362,10 +368,10 @@ def dry_run(rule_id:str,data:dict,request:Request,ctx=Depends(context,scope="fun
                     'lower':result['lower'],'upper':result['upper'],'status':result['quantity_status'],
                     'review_mode':result['review_mode'],'flags':result['manual_flags'],'data_status':result['data_status'],
                     'future_qty':result['future_qty'], 'turnover_warning':result.get('turnover_warning'),
-                    'delay':result.get('delay_replenishment') is True}
+                    'delay':result.get('delay_replenishment') is True,**({'large_value_flag':result.get('large_value_flag',''),'audit_abc':result.get('audit_abc')} if result.get('v4_revision') else {})}
         for inp in snap.items:
-            before=outcome(calculate(inp,baseline.package),inp) if baseline else {}
-            b=calculate(inp,r.package);after=outcome(b,inp)
+            before=outcome(svc.plan_result(inp,baseline,snap.id),inp) if baseline else {}
+            b=svc.plan_result(inp,r,snap.id);after=outcome(b,inp)
             new_error=b['data_status']=='ERROR' and before.get('data_status')!='ERROR'
             if new_error:new_errors.append(inp['material_code'])
             if before!=after:

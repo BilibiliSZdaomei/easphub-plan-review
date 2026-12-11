@@ -38,6 +38,6 @@ const sizeFlags = new Set(['高单价大体积','高单价','大体积','大金�
 export function tableDisplay(key:string, value:unknown):string {
   const text = String(value ?? '')
   if (key==='size') return sizeFlags.has(text) ? systemText(text) : text
-  if (key==='attention' || key==='advice' || key==='turnover_warning') return planMessage(text)
+  if (key==='attention' || key==='advice' || key==='adjusted_decision' || key==='turnover_warning') return planMessage(text)
   return enumColumns.has(key) ? systemText(text) : text
 }
