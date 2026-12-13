@@ -9,6 +9,7 @@ import PlanReference, { referenceLabels } from '../PlanReference'
 import ReviewForm, { ReasonOptions } from '../ReviewForm'
 import ReviewPendingLabel from '../ReviewPendingLabel'
 import { ReviewProgress } from '../ReviewProgress'
+import PartService from './PartService'
 import { RowEvidence } from '../RowEvidence'
 import { usesOpenOrders } from '../stockBasis'
 import { Badge, DialogLayer, Notice } from '../ui'
@@ -24,6 +25,7 @@ function adjustmentValue(key: string, value: unknown) {
 
 export default function ItemDrawer({
   row,
+  warehouse,
   ver,
   tab,
   setTab,
@@ -40,6 +42,7 @@ export default function ItemDrawer({
   tab: string
   setTab: (tab: string) => void
   row: any
+  warehouse: string
   ver: any
   editable: boolean
   reviewing: boolean
@@ -202,6 +205,7 @@ export default function ItemDrawer({
               )}
             </div>
             <RowEvidence row={row} />
+            <PartService key={warehouse + i.material_code} warehouse={warehouse} code={i.material_code} />
             {row.submission_override && (
               <div className="advice-box">
                 <strong>
