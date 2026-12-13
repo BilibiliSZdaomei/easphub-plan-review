@@ -9,13 +9,10 @@ import {api,date,planStateLabel} from './api'
 import WarehouseLabel,{WarehouseSelect} from './WarehouseLabel'
 import {Busy,Empty,Notice} from './ui'
 import './notification-center.css'
+import NoticeThread from './NoticeThread'
 
-type Kind = 'SUBMITTED'|'TRANSFERRED'|'RETURNED'|'CLAIMED'|'FINALIZED'|'REMINDER'|'GENERAL'
-export type InboxItem = {id:string;version_id?:string;batch_id:string;warehouse:string;warehouse_name:string;title:string;number:string;
- state:string;reviewer_name:string|null;text:string;seen:boolean;at:string;kind:Kind;action:'CLAIM'|'REVIEW'|'EDIT'|null}
-type Tab='all'|'unread'|'action'
-export type InboxFilters={tab:Tab;kind:string;warehouse:string;page:number}
-export type InboxPage={items:InboxItem[];counts:Record<Tab,number>;page:number;size:number;total:number;unread_in_filter:number;before:string}
+import type { InboxFilters, InboxItem, InboxPage, Kind, Tab } from './inboxTypes'
+export type { InboxFilters, InboxItem, InboxPage } from './inboxTypes'
 export const defaultInbox:InboxFilters={tab:'all',kind:'',warehouse:'',page:1}
 const kinds:Record<Kind,string>={SUBMITTED:'计划提交',TRANSFERRED:'复审转交',RETURNED:'退回修改',CLAIMED:'复审领取',FINALIZED:'终审结果',REMINDER:'审核提醒',GENERAL:'计划动态'}
 const actions={CLAIM:'查看并领取',REVIEW:'继续复审',EDIT:'继续编辑'}
@@ -109,6 +106,7 @@ export default function NotificationCenter({filters,onFilter,warehouses,onOpen,o
     <div className="inbox-body"><div className="inbox-meta"><span className="inbox-kind" data-kind={n.kind}>{systemText(kinds[n.kind])}</span><WarehouseLabel code={n.warehouse} name={n.warehouse_name}/><time>{date(n.at)}</time></div>
      <button className="inbox-title" onClick={()=>onOpen(n)}>{n.title}</button><div className="inbox-text">{detail(n)}</div></div>
     <div className="inbox-actions"><span className="inbox-plan-state">{n.action==='CLAIM'?systemText("待领取"):n.state==='IN_REVIEW'&&n.reviewer_name?tr(n.reviewer_name+' 复审中','In review · '+n.reviewer_name):planStateLabel(n.state)}</span>
+      <NoticeThread note={n} describe={detail} label={item=>systemText(kinds[item.kind])} onOpen={onOpen}/>
       <button className="text-button" id={'notice-'+n.id} onClick={()=>onOpen(n)}>{n.action?systemText(actions[n.action]):systemText("查看计划")}<ArrowRight size={14}/></button>
       {!n.seen&&<button className="inbox-mark" disabled={writing} onClick={()=>mark(n)} aria-label={tr('标为已读 '+n.title,'Mark as read: '+n.title)} title={systemText("标为已读")}><Check size={15}/></button>}</div>
     </li>)}</ul>:!error&&(loading?<Busy text="正在读取通知…"/>:<Empty title={tab==='action'?systemText("暂无待处理通知"):tab==='unread'?systemText("暂无未读通知"):systemText("暂无通知")}/>)}

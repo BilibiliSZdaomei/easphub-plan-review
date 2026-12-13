@@ -1,0 +1,36 @@
+.notice-thread ol {
+  list-style: none;
+  padding: 0 0 0 8px;
+  margin: 0;
+}
+.notice-thread li {
+  position: relative;
+  padding: 10px 0 12px 18px;
+  border-left: 1px solid var(--ea-border-strong);
+  font-size: 13px;
+}
+.notice-thread li::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 14px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ea-border-strong);
+  outline: 4px solid var(--ea-base);
+}
+.notice-thread li[data-seen='false']::before {
+  background: var(--ea-action);
+}
+.notice-thread small {
+  font-size: 12px;
+  color: var(--ea-secondary);
+}
+.notice-thread p {
+  margin: 5px 0 0;
+  overflow-wrap: anywhere;
+}
+.notice-thread .page-navigator {
+  align-self: flex-end;
+}
