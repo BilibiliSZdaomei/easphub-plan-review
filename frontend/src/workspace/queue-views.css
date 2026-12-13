@@ -1,0 +1,34 @@
+.queue-views form,
+.saved-view {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.queue-views input,
+.saved-view button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.queue-views small {
+  font-size: 12px;
+  color: var(--ea-secondary);
+  display: block;
+}
+.saved-view {
+  border-top: 1px solid var(--ea-line);
+  padding-top: 10px;
+}
+.saved-view button:first-child {
+  display: block;
+  border-radius: 9px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding: 8px;
+}
+.saved-view button:hover {
+  background: var(--ea-hover);
+}
+.saved-view small {
+  margin-top: 4px;
+}

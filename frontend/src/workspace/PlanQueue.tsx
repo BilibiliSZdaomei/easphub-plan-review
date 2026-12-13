@@ -23,6 +23,7 @@ import type { PlanDestination } from '../plan/workflow'
 import PlanOverview from '../PlanOverview'
 import RefreshButton, { type RefreshResult } from '../RefreshButton'
 import SearchField from '../SearchField'
+import QueueViews from './QueueViews'
 import { Badge, Empty } from '../ui'
 import WarehouseLabel, { WarehouseSelect } from '../WarehouseLabel'
 import { StageTime } from '../Workflow'
@@ -287,6 +288,14 @@ export default function PlanQueue({
             )}
           </div>
           <div className="list-toolbar">
+            <QueueViews
+              key={user.id + view}
+              id={user.id}
+              view={view}
+              filters={filters}
+              apply={change}
+              warehouses={warehouses.map((w) => w.code)}
+            />
             <SearchField
               label={systemText('搜索计划名称、编号或仓库')}
               value={search}
