@@ -23,6 +23,7 @@ import { periodLabel } from './periods'
 import ActionDialog from './plan/ActionDialog'
 import AddMaterial from './plan/AddMaterial'
 import ItemDrawer from './plan/ItemDrawer'
+import useRevisit from './plan/Revisit'
 import { planQuery, planWriter } from './plan/planClient'
 import { usePlanProjection } from './plan/usePlanProjection'
 import { useQuickReview } from './plan/useQuickReview'
@@ -269,6 +270,7 @@ export default function PlanView({
     canReview(user.roles),
     batch?.current_id === ver?.id,
   )
+  const revisit = useRevisit(user.id, ver?.id)
   const visit = useReviewVisit(
     reviewing ? ver.id : undefined,
     {
@@ -847,6 +849,8 @@ export default function PlanView({
       onBulk={() => setBulkMode(true)}
       onHistory={() => setHistory(true)}
       onLedger={() => setLedgerOpen(true)}
+      onRevisit={revisit.show}
+      marks={revisit.count}
       onExport={(scope) => proceed(() => doExport(scope))}
       open={(action) => proceed(() => setDialog(action))}
     >
@@ -1170,6 +1174,20 @@ export default function PlanView({
           onClose={() => setHistory(false)}
         />
       )}
+      {revisit.dialog((id, ids) =>
+        proceed(async () => {
+          setBusy(true)
+          try {
+            await openIssue(id, ids)
+          } catch {
+            setError(
+              tr('无法打开标记行，请检查物料是否仍在本版。', 'Marked row unavailable. Check this version.'),
+            )
+          } finally {
+            setBusy(false)
+          }
+        }),
+      )}
       {ledgerOpen && (
         <ReviewLedger
           version={ver.id}
@@ -1389,7 +1407,7 @@ export default function PlanView({
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" size={14}/>
+            <ChevronDown aria-hidden="true" size={14} />
           </label>
           <span className="plan-page-range">
             <span>{systemText('显示')} </span>
@@ -1502,6 +1520,7 @@ export default function PlanView({
           reviewing={reviewing}
           position={position}
           total={queue.length}
+          marker={revisit.pin(detail.id, detail.input.material_code)}
           onMove={advance}
           onDirty={setDrawerDirty}
           onClose={closeDetail}

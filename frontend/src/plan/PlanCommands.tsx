@@ -1,6 +1,7 @@
 import {
   ArrowRightLeft,
   Download,
+  Bookmark,
   Ellipsis,
   FileDown,
   History,
@@ -24,6 +25,8 @@ type Props = {
   exporting: 'all' | 'filtered' | null
   onBulk: () => void
   onHistory: () => void
+  marks: number
+  onRevisit: () => void
   onLedger: () => void
   onExport: (scope: 'all' | 'filtered') => void
   open: (action: PlanDialog) => void
@@ -39,6 +42,8 @@ export function PlanCommands({
   exporting,
   onBulk,
   onHistory,
+  marks,
+  onRevisit,
   onLedger,
   onExport,
   open,
@@ -97,6 +102,15 @@ export function PlanCommands({
             >
               <ListChecks size={16} />
               {tr('操作记录', 'Activity history')}
+            </button>
+            <button
+              onClick={() => {
+                close()
+                onRevisit()
+              }}
+            >
+              <Bookmark size={16} />
+              {tr('稍后再看', 'Revisit')} · {marks}
             </button>
             <button
               onClick={() => {

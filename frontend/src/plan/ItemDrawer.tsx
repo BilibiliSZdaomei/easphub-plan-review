@@ -31,6 +31,7 @@ export default function ItemDrawer({
   reviewing,
   position,
   total,
+  marker,
   onMove,
   onDirty,
   onClose,
@@ -45,6 +46,7 @@ export default function ItemDrawer({
   reviewing: boolean
   position: number
   total: number
+  marker: React.ReactNode
   onMove: (index: number) => Promise<void>
   onDirty: (v: boolean) => void
   onClose: () => void
@@ -126,6 +128,7 @@ export default function ItemDrawer({
             <CopyMaterial code={String(i.material_code)} />
             <h2>{i.material_name || '—'}</h2>
             <span>{i.material_abc || systemText('未分类')}</span>
+            {marker}
           </div>
           <button
             className="icon-button"
