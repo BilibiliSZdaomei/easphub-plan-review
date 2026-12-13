@@ -1,0 +1,18 @@
+.selection-sheet textarea {
+  width: 100%;
+  font: 13px/1.6 monospace;
+  white-space: pre;
+  tab-size: 12;
+  overflow: auto;
+}
+.selection-sheet button[aria-pressed='true'] {
+  color: var(--ea-action);
+  background: var(--ea-selection);
+}
+.selection-sheet button[aria-pressed] {
+  margin-right: 5px;
+}
+.selection-sheet small {
+  font-size: 12px;
+  color: var(--ea-secondary);
+}

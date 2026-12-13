@@ -33,6 +33,7 @@ import { FocusControls, usePlanFocus } from './PlanFocus'
 import { planMessage } from './planMessages'
 import { PlanOverviewSummary } from './PlanOverview'
 import { PlanHistoryControls, useQuantityDraft, type HistoryDirection } from './PlanUndo'
+import SelectionSheet from './plan/SelectionSheet'
 import { saved as readPreference, remember } from './preferences'
 import ReleasedLines from './ReleasedLines'
 import ReviewLedger from './ReviewLedger'
@@ -1231,6 +1232,15 @@ export default function PlanView({
                   </button>
                 </>
               )}
+              {!!selected.size && (
+                <SelectionSheet
+                  selection={selected}
+                  version={ver.id}
+                  revision={ver.revision}
+                  busy={busy}
+                  proceed={proceed}
+                />
+              )}
               {canBulkReview && (
                 <button
                   disabled={busy || !selected.size}
@@ -1389,7 +1399,7 @@ export default function PlanView({
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" size={14}/>
+            <ChevronDown aria-hidden="true" size={14} />
           </label>
           <span className="plan-page-range">
             <span>{systemText('显示')} </span>
