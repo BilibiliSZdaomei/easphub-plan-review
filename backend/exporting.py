@@ -11,6 +11,7 @@ from openpyxl.workbook.properties import CalcProperties
 from .rules import number, default_package, corrected_v3, is_v3_1130, FLAG_LABELS, PARAM_LABELS, MODEL_V2, MODEL_V3, REASON_LABELS
 from .table_query import decision_label
 from .governance import effective_input
+from .v4 import minimum_stock
 
 COLS=[('material_code','物料号'),('material_name','物料名称'),('sea_plan_qty','海运计划'),('air_plan_qty','空运计划'),('net_supply_before_plan','审核前净额'),('future_qty','未来库存（公式）'),('lower','库存下限（公式）'),('upper','库存上限（公式）'),('quantity_status','系统数量结论（公式）'),('review_mode','审核方式'),('data_status','数据状态（公式）'),('manual_flags','审核时人工关注'),('suggested_sea_qty','建议海运量（公式）'),('residual_excess','剩余超储（公式）'),('reason','计划说明'),('air_reason','空运说明'),('decision','人工决定（留档）'),('reviewer_name','审核人'),('review_reason','复审依据'),('replacement_target','更换率目标库存'),('sales_target','销量目标库存'),('reason_code','计划原因类别'),('review_reason_code','复审原因类别'),('source_file','基础数据文件'),('source_row','基础数据行'),('plan_file','计划文件'),('plan_row','计划源行'),('material_abc','物料分类ABC'),('is_key_model','是否重点车型'),('fleet_qty','装车量'),('avg_sales_3m','三个月月均销量'),('avg_sales_6m','六个月月均销量'),('m','月均销量最大值（公式）'),('pipeline_days','管道库存可用周转天数（口径待确认）'),('future_days','下单后周转天数（口径待确认）'),('on_hand_qty','在库数量'),('replacement_rate','稳态更换率'),('quantity_step','订货步长'),('material_type','物料类型'),('original_status','审核时数量结论（留档）'),('original_data','审核时数据状态（留档）'),('original_lower','审核时库存下限（留档）'),('original_upper','审核时库存上限（留档）'),('original_future','审核时未来库存（留档）'),('submission_reason','带问题提交说明'),('submission_user','提交确认人'),('submission_at','提交确认时间'),('final_exception','例外终审说明'),('in_transit_qty','在途数量'),('on_order_qty','在订数量'),('uom','计量单位')]
 NUMERIC={'sea_plan_qty','air_plan_qty','net_supply_before_plan','future_qty','lower','upper','suggested_sea_qty','residual_excess','replacement_target','sales_target','source_row','plan_row','fleet_qty','avg_sales_3m','avg_sales_6m','m','on_hand_qty','replacement_rate','quantity_step','original_lower','original_upper','original_future','in_transit_qty','on_order_qty'}
@@ -318,11 +319,11 @@ def export_workbook(payload, files=None, *, append_activity=None):
             ref=f"'计算依据'!{raw}{idx}"
             rounded=f'ROUND(ROUND({ref},10),0)'
             if current_v4 and col=='G':
-                rounded=f'IF(\'计算依据\'!C{idx}=1,0,MAX(1,{rounded}))'
+                rounded=f'IF(\'计算依据\'!C{idx}=1,0,MAX({minimum_stock(package)},{rounded}))'
             formula(ws,f'{col}{idx}',f'IF(ISNUMBER({ref}),{rounded},"")',n(r.get('lower' if col=='G' else 'upper')))
         # Live validation for source fields. Missing optional values stay distinct from zero.
         errors=[f'{R("A")}=""',f'AND({R("B")}="",{R("AM")}="")',f'COUNT({t},{sea},{air},{step})<>4',f'{sea}<0',f'{air}<0',f'{step}<=0',f'ROUND({sea}/{step},10)<>ROUND({sea}/{step},0)',f'ROUND({air}/{step},10)<>ROUND({air}/{step},0)',f'{w}>1',f'AND(G{idx}="",D{idx}<>1)',f'AND(G{idx}="UK-R08",{key}<>"是",{key}<>"否")',f'AND(ISNUMBER({R("G")}),ISNUMBER({R("H")}),{R("G")}>{R("H")})']
-        if current_v4: errors.pop()  # V4 treats a 1..0 range as an ordinary quantity comparison.
+        if current_v4: errors.pop()  # Historical V4 results keep their original quantity comparison.
         for field in ('AD','AE','AF','AK','T','U') + (('AJ','BA') if v2 else ()):
             ref=R(field);errors.append(f'AND({ref}<>"",OR(NOT(ISNUMBER({ref})),{ref}<0))')
         if current_v3:

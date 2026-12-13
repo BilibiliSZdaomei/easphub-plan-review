@@ -1,0 +1,81 @@
+export type PlanDestination =
+  | { section: 'released' | 'returned' | 'notice' | 'round'; round: string }
+  | { section: 'material'; round: string; code: string }
+
+export type PlanDialog =
+  | ''
+  | 'submit'
+  | 'transfer'
+  | 'rejectPlan'
+  | 'finalize'
+  | 'return'
+  | 'basis'
+  | 'add'
+  | 'import'
+  | 'review'
+  | 'reason'
+  | 'delete'
+  | 'copy'
+  | 'void'
+
+type Round = {
+  state: string
+  owner: string
+  reviewer_id: string | null
+}
+
+// The queue only lists current rounds. A deep link can also open a historical one.
+export function reviewAccess(round: Round | null, userId: string, reviewer: boolean, current = true) {
+  const reviewStage = current && !!round && ['SUBMITTED', 'IN_REVIEW'].includes(round.state)
+  const eligible = reviewStage && reviewer && round.owner !== userId
+  const canClaim = eligible && !round.reviewer_id
+  const reviewing = eligible && round.reviewer_id === userId
+  return { reviewStage, eligible, canClaim, reviewing }
+}
+
+export type ReviewCounts = {
+  total: number
+  reviewed: number
+  review_approved?: number
+  review_exception?: number
+  rejected: number
+  return_marked: number
+}
+
+// One decimal for fractional progress. Only the last saved decision can yield 100%.
+export function reviewPercentage(reviewed: number, total: number): string {
+  if (!total || !reviewed) return '0%'
+  if (reviewed === total) return '100%'
+  const raw = (100 * reviewed) / total
+  if (raw < 0.1) return '<0.1%'
+  if (raw > 99.9) return '>99.9%'
+  return Math.round(raw * 10) / 10 + '%'
+}
+
+// Keep the toolbar, final review explanation and confirmation dialog on the same totals.
+export function reviewOutcome(counts: ReviewCounts) {
+  const progress = {
+    total: counts.total,
+    reviewed: counts.reviewed,
+    pending: counts.total - counts.reviewed,
+    approved: counts.review_approved ?? 0,
+    exception: counts.review_exception ?? 0,
+    rejected: counts.rejected,
+    returned: counts.return_marked,
+  }
+  const approvedCount = progress.approved + progress.exception
+  const rejectedCount = progress.rejected + progress.returned
+  const splitReady =
+    approvedCount > 0 && rejectedCount > 0 && progress.total === approvedCount + rejectedCount
+  const allApproved = progress.total > 0 && approvedCount === progress.total && rejectedCount === 0
+  return { approvedCount, rejectedCount, splitReady, allApproved, progress }
+}
+
+export type ReviewTotals = ReturnType<typeof reviewOutcome>['progress']
+export type Handoff = {
+  id: string
+  at: string
+  sender: string
+  recipient: string
+  progress: ReviewTotals | null
+}

@@ -1,0 +1,170 @@
+.display-controls {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  color: var(--ea-secondary);
+}
+
+.ea-topbar .ea-topbar__actions {
+  gap: 16px;
+}
+
+/* A larger hit area sits around the same 32px track on touch screens. */
+.preference-pair {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 88px;
+  height: 44px;
+  align-items: center;
+  justify-items: stretch;
+  border-radius: var(--ea-radius-control);
+}
+
+.preference-pair::before,
+.preference-pair::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.preference-pair::before {
+  inset-inline: 0;
+  height: 32px;
+  border-radius: inherit;
+  background: var(--ea-hover);
+}
+
+.preference-pair::after {
+  left: 3px;
+  height: 26px;
+  width: calc(50% - 3px);
+  border-radius: 7px;
+  background: var(--ea-option-fill);
+  box-shadow: var(--ea-option-shadow);
+  transition: transform 200ms var(--ea-ease);
+}
+
+.preference-pair[data-right='true']::after {
+  transform: translateX(100%);
+}
+
+.preference-pair label {
+  position: relative;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font: 600 12px/1 var(--ea-font);
+  color: inherit;
+  user-select: none;
+  cursor: pointer;
+}
+
+.preference-pair label:first-child {
+  padding-left: 3px;
+}
+.preference-pair label:last-child {
+  padding-right: 3px;
+}
+.preference-pair input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  transition: none;
+}
+.preference-pair label > span {
+  display: grid;
+  place-items: center;
+  height: 26px;
+  width: 100%;
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+  pointer-events: none;
+  transition: color 130ms ease, transform 110ms var(--ea-ease);
+}
+.preference-pair input:checked + span {
+  color: var(--ea-action-hover);
+}
+.preference-pair input:focus-visible + span {
+  outline: 2px solid var(--ea-action);
+  outline-offset: 1px;
+}
+.preference-pair label:active > span {
+  transform: scale(0.94);
+}
+.preference-shortcut {
+  display: none;
+}
+
+@media (hover: hover) {
+  .preference-pair label:hover input:not(:checked) + span {
+    color: var(--ea-ink);
+  }
+}
+@media (min-width: 761px) and (pointer: fine) {
+  .preference-pair {
+    width: 82px;
+    height: 34px;
+  }
+  .sign-in .preference-pair {
+    height: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .ea-topbar .ea-topbar__actions {
+    gap: 10px;
+    margin-inline-start: auto;
+  }
+  .ea-topbar .inbox-bell {
+    width: 44px;
+    height: 44px;
+  }
+  .ea-topbar .inbox-bell b {
+    top: 3px;
+    right: 0;
+  }
+}
+@media (max-width: 440px) {
+  .display-controls {
+    gap: 6px;
+  }
+  .app-shell > .ea-topbar {
+    padding-inline: 8px 12px;
+    gap: 6px;
+  }
+  .sign-in .sign-in__header {
+    padding-inline: 12px;
+    gap: 6px;
+  }
+  .sign-in .sign-in__wordmark {
+    max-width: min(31vw, 100% - 182px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preference-pair::after,
+  .preference-pair label > span {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .preference-pair input:checked + span {
+    outline: 1px solid Highlight;
+    text-decoration: underline;
+  }
+  .preference-pair input:focus-visible + span {
+    outline: 2px dashed ButtonText;
+  }
+}

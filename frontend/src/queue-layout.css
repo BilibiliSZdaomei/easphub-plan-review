@@ -1,0 +1,87 @@
+/* This panel also lives alongside the notification rail. Fit the queue to
+   the panel rather than assuming it gets the whole viewport. */
+.plan-queue-scroll .batch-table { width:100%; min-width:0; table-layout:fixed; }
+.batch-table :is(th,td):not([colspan]) { padding-inline:12px; white-space:normal; overflow-wrap:anywhere; }
+.batch-table th:first-child,.batch-table td:first-child:not([colspan]) { padding-inline-start:20px; min-width:0; }
+.batch-table th:nth-child(2) { width:13%; }
+.batch-table th:is(:nth-child(3),:nth-child(4)) { width:9%; }
+.batch-table th:nth-child(5) { width:19%; }
+.batch-table th:last-child { width:21%; }
+.batch-table .row-link { text-align:start; font-size:14px; font-weight:620; line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
+.batch-table td small { white-space:normal; line-height:1.6; }
+.batch-table .plan-queue-actions { gap:8px; flex-wrap:wrap; }
+.batch-table .plan-preview-toggle,.batch-table .queue-open { min-height:32px; padding-inline:9px; border-radius:8px; }
+.batch-table .queue-open { background:var(--ea-action-soft); font-weight:600; }
+.batch-table .overview-selected .queue-open { background:var(--ea-action); color:var(--ea-action-fg); }
+.batch-table .overview-selected .queue-open:hover { background:var(--ea-action-hover); }
+.batch-table .plan-preview-toggle[aria-expanded=true] { background:var(--ea-selection); }
+.batch-table tr.overview-selected>td:first-child { box-shadow:inset 3px 0 var(--ea-action); }
+.batch-table .batch-overview-row .overview-details { background:color-mix(in srgb,var(--ea-action) 4%,var(--ea-base)); padding-block:14px 12px; }
+.batch-table .overview-grid strong { color:var(--ea-secondary); font-weight:580; }
+.batch-table .overview-grid li { line-height:1.75; }
+.batch-table .overview-coverage { padding-top:9px; }
+.batch-table .overview-number { letter-spacing:-.025em; }
+.batch-table .overview-abc-bar { height:6px; }
+@container overview-queue (max-width:970px) {
+ .plan-queue-scroll .batch-table,.batch-table .queue-rows,.batch-table .batch-overview-row,.batch-table .batch-overview-row>td[colspan] {
+  display:block; width:100%; min-width:0;
+ }
+ .batch-table .queue-rows>tr,.batch-table .queue-rows>tr>td { height:auto; }
+ .batch-table thead { position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap; }
+ .batch-table .queue-rows>tr:not(.batch-overview-row) {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto auto;
+  grid-template-areas:"plan plan plan state" "time lines attention actions"; align-items:center;
+  gap:10px clamp(12px,2cqi,22px); padding:16px 20px; border-bottom:1px solid var(--ea-line);
+ }
+ .batch-table tr.overview-selected { box-shadow:inset 3px 0 var(--ea-action); background:color-mix(in srgb,var(--ea-action) 6%,var(--ea-base)); }
+ .batch-table .queue-rows>tr>td:not([colspan]) { padding:0; min-width:0; text-align:start; position:static; border:0; background:none; box-shadow:none; }
+ .batch-table td:nth-child(1) { grid-area:plan; }
+ .batch-table td:nth-child(2) { grid-area:state; justify-self:end; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
+ .batch-table td:nth-child(3) { grid-area:lines; }
+ .batch-table td:nth-child(4) { grid-area:attention; }
+ .batch-table td:nth-child(5) { grid-area:time; font-size:12px; font-variant-numeric:tabular-nums; }
+ .batch-table td:nth-child(6) { grid-area:actions; }
+ .batch-table td:nth-child(2) small { margin:0; }
+ .batch-table td[data-label] { display:flex; gap:6px; align-items:baseline; font-weight:620; font-variant-numeric:tabular-nums; }
+ .batch-table td[data-label]::before { content:attr(data-label); font:400 12px var(--ea-font); color:var(--ea-secondary); }
+ .batch-table .plan-queue-actions { gap:5px; }
+ .batch-table .row-link { font-size:15px; }
+ .batch-table .batch-overview-row>td[colspan] { border-bottom:1px solid var(--ea-line); }
+}
+@container overview-queue (max-width:610px) {
+ .batch-table .queue-rows>tr:not(.batch-overview-row) {
+  grid-template-columns:auto auto minmax(0,1fr); padding:13px 14px;
+  grid-template-areas:"plan plan plan" "state lines attention" "time time time" "actions actions actions";
+  gap:8px 16px;
+ }
+ .batch-table td:nth-child(2) { justify-self:start; }
+ .batch-table td:nth-child(5) small { display:inline; margin-inline-start:8px; }
+ .batch-table .plan-queue-actions { justify-content:space-between; gap:6px; }
+ .batch-table .batch-overview-row .overview-details { padding:12px 14px; }
+ .batch-table .overview-grid { gap:12px; }
+ .batch-table .overview-coverage { gap:4px 10px; }
+}
+@container overview-queue (max-width:360px) {
+ .batch-table .queue-rows>tr:not(.batch-overview-row) {
+  grid-template-columns:1fr 1fr; grid-template-areas:"plan plan" "state state" "lines attention" "time time" "actions actions";
+ }
+ .batch-table .overview-grid { grid-template-columns:minmax(0,1fr); }
+ .batch-table .plan-queue-actions > button { white-space:normal; }
+}
+@media (hover:hover) and (pointer:fine) {
+ .batch-table .queue-open:hover { text-decoration:none; background:var(--ea-selection); }
+ .batch-table .queue-open:hover svg { translate:2px 0; }
+ .stats-strip > button:hover .stat-icon { transform:translateY(-2px); }
+ .stats-strip > button:hover > svg { color:var(--ea-action); translate:2px -2px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+ .queue-open svg,.stats-strip > button > svg,.stats-strip .stat-icon,.plan-preview-toggle svg:last-child {
+  transition:transform .22s var(--ea-ease),translate .22s var(--ea-ease),color .14s;
+ }
+ .batch-table .overview-details,.overview-missing { animation:ea-reveal .19s var(--ea-ease); }
+ .overview-grid .overview-abc-bar { transform-origin:left; animation:ea-measure .32s var(--ea-ease); }
+ @keyframes ea-measure { from { transform:scaleX(.2); opacity:.55; } }
+}
+@media (pointer:coarse) {
+ .batch-table :is(.plan-preview-toggle,.queue-open) { min-height:44px; }
+}

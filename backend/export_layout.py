@@ -38,19 +38,23 @@ FIELDS_BY_HEADER.update({v:k for k,v in V3_1130_HEADERS.items()})
 NS = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 
 
-def export_layout_reference(db, version, warehouse, snapshot):
-    """Capture just the identity of the source sheet at enqueue time, also for empty filters."""
-    from sqlalchemy import select
-    from .db import Job
-
+def _layout_sources(items):
     originals, quantities = set(), set()
-    for row in version.items:
+    for row in items:
         inp = row['input']
         for key, bucket in [('source', originals), ('plan_source', quantities)]:
             src = inp.get(key) or {}
             if src.get('job_id'):
                 bucket.add((src['job_id'], src.get('sheet'), src.get('sha256'), FORMATS.get(src.get('adapter'), 'plan')))
-    refs = originals or quantities
+    return originals or quantities
+
+
+def export_layout_reference(db, version, warehouse, snapshot, snapshot_rows=None):
+    """Capture just the identity of the source sheet at enqueue time, also for empty filters."""
+    from sqlalchemy import select
+    from .db import Job
+
+    refs = snapshot_rows.project(_layout_sources) if snapshot_rows else _layout_sources(version.items)
     if len(refs) > 1:
         return {'fallback': '本版本合并了多份来源，使用统一模板', 'format': next(iter(refs))[3] if len({r[3] for r in refs}) == 1 else None, 'mixed': True}
     if refs:
@@ -204,7 +208,7 @@ def select_layout(payload, files, v3, v2, november_30=False):
     default_kind = 'v4' if (payload.get('rule_package') or {}).get('model')=='V4' else 'v3_1130' if november_30 else 'v3' if v3 else 'v2' if v2 else 'plan'
     kind = ref.get('format') or default_kind
     if default_kind=='v4' and kind!='v4':
-        return standard_layout('v4'),'v4','使用 V4-1211 审核模板',False
+        return standard_layout('v4'),'v4','使用 V4 审核模板，按计划绑定的标准版本计算',False
     if november_30 and kind in ('v2','v3','legacy'):
         return standard_layout(default_kind),default_kind,'已切换审核标准，使用本版未清口径模板',False
     fallback = ref.get('fallback') or '手工计划或历史来源无可用版式，使用平台模板'

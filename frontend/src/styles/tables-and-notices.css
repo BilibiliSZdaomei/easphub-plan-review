@@ -1,0 +1,226 @@
+.table-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+table,
+.batch-table td,
+.plan-table td,
+.expanded-table td,
+.preview-box td {
+  font-size: 13px;
+}
+thead,
+.plan-table thead th,
+.plan-table thead th.check-cell,
+.plan-table thead th.material-col {
+  background: var(--ea-base);
+}
+th,
+.plan-table th,
+.preview-box th {
+  color: var(--ea-muted);
+  font-size: 12px;
+  font-weight: 600;
+  border-color: var(--ea-line);
+}
+td {
+  border-color: var(--ea-line);
+}
+tbody tr:hover,
+.batch-table tbody tr:hover {
+  background: var(--ea-hover);
+}
+td small,
+.batch-table td small,
+.plan-table .material-col small {
+  font-size: 12px;
+  color: var(--ea-muted);
+}
+td small span,
+.plan-table .material-col small span {
+  color: var(--ea-muted);
+}
+.row-link,
+.material-link {
+  font-size: 13px;
+  color: var(--ea-ink);
+}
+.badge,
+.role-tags span {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--ea-hover);
+  color: var(--ea-secondary);
+  font-size: 12px;
+}
+.badge.within,
+.badge.approved {
+  background: var(--ea-success-soft);
+  color: var(--ea-success);
+}
+.badge.draft,
+.badge.manual,
+.badge.submitted,
+.badge.in_review {
+  background: var(--ea-selection);
+  color: var(--ea-action);
+}
+.badge.error {
+  background: var(--ea-danger-soft);
+  color: var(--ea-danger);
+}
+.keyword-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.keyword-candidates summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.candidate-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1rem;
+  max-height: 12rem;
+  overflow: auto;
+  padding: 0.5rem 0;
+}
+.candidate-list .check-row {
+  margin: 0;
+}
+.badge.verify,
+.badge.below,
+.badge.above,
+.badge.returned,
+.badge.exception_approved {
+  background: var(--ea-warning-soft);
+  color: var(--ea-warning);
+}
+.badge.exempt,
+.badge.void {
+  background: var(--ea-hover);
+  color: var(--ea-muted);
+}
+.text-coral,
+.dismiss-notice > button {
+  color: var(--ea-danger);
+}
+.count-dot {
+  border-radius: 100px;
+  background: var(--ea-hover);
+  color: var(--ea-secondary) !important;
+}
+.todo-list button {
+  border-color: var(--ea-line);
+  font-size: 13px;
+}
+.todo-filter {
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--ea-line);
+}
+.todo-filter .check-row {
+  width: fit-content;
+  margin: 0 !important;
+  align-items: center !important;
+  color: var(--ea-secondary);
+}
+.todo-filter .check-row input {
+  margin: 0;
+}
+.todo-list button:hover {
+  background: var(--ea-hover);
+}
+.todo-list small {
+  font-size: 12px;
+}
+.todo-dot.seen {
+  background: var(--ea-muted);
+}
+.quiet-state,
+.empty,
+.filtered-empty,
+.busy {
+  color: var(--ea-muted);
+}
+.empty h3,
+.quiet-state strong {
+  color: var(--ea-ink);
+  font-size: 15px;
+}
+.quiet-state p,
+.empty p {
+  color: var(--ea-secondary);
+  font-size: 13px;
+}
+.guide-card {
+  padding: 22px;
+}
+.guide-step {
+  color: var(--ea-secondary);
+  font-size: 13px;
+}
+.guide-step span {
+  color: var(--ea-action);
+  border-color: var(--ea-border);
+  font-size: 11px;
+}
+.guide-note {
+  border-color: var(--ea-line);
+  color: var(--ea-muted);
+  font-size: 12px;
+}
+.notice {
+  border: 0;
+  border-radius: 12px;
+  color: var(--ea-warning);
+  background: var(--ea-warning-soft);
+  font-size: 13px;
+}
+.notice.error {
+  color: var(--ea-danger);
+  background: var(--ea-danger-soft);
+}
+.notice.success {
+  color: var(--ea-success);
+  background: var(--ea-success-soft);
+}
+.toast {
+  z-index: 160;
+  background: var(--ea-base);
+  color: var(--ea-ink);
+  border: 1px solid var(--ea-line);
+  border-radius: 14px;
+  box-shadow: var(--ea-shadow-pop);
+  font-size: 13px;
+}
+.toast > svg {
+  color: var(--ea-success);
+}
+.stepper {
+  background: var(--ea-base);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--ea-shadow-card);
+  padding: 14px 20px;
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.stepper > div {
+  color: var(--ea-muted);
+  font-size: 13px;
+}
+.stepper > div > span:first-child {
+  border: 0;
+  background: var(--ea-hover);
+  font-size: 12px;
+}
+.stepper .current {
+  color: var(--ea-action);
+}
+.stepper .current > span:first-child {
+  background: var(--ea-action);
+  color: var(--ea-action-fg);
+}

@@ -1,0 +1,211 @@
+.stepper .done {
+  color: var(--ea-success);
+}
+.stepper > i {
+  background: var(--ea-line);
+}
+.step-arrow {
+  color: var(--ea-muted);
+  padding: 0 24px;
+}
+.basis-line,
+.basis-line > span:first-child,
+.plan-bottom-note,
+.toolbar-hint,
+.table-footer {
+  color: var(--ea-muted);
+  font-size: 12px;
+}
+.basis-line small,
+.basis-line .text-button,
+.plan-bottom-note .text-button {
+  font-size: 12px;
+}
+.review-progress b {
+  color: var(--ea-action);
+}
+.separator {
+  color: var(--ea-border-strong);
+}
+.filter-tabs {
+  margin: 14px 18px;
+  padding: 2px;
+  width: fit-content;
+  max-width: calc(100% - 36px);
+  border: 0;
+  border-radius: 9px;
+  background: var(--ea-hover);
+  gap: 2px;
+}
+.filter-tabs button {
+  min-height: 32px;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--ea-secondary);
+  border-radius: 7px;
+}
+.filter-tabs button span {
+  color: var(--ea-muted);
+  font-size: 12px;
+}
+.filter-tabs button.active {
+  background: var(--ea-base);
+  color: var(--ea-ink);
+  box-shadow: 0 1px 3px #0000001f;
+}
+.filter-tabs button.active::after {
+  display: none;
+}
+.filter-tabs button.active span {
+  color: var(--ea-secondary);
+}
+.plan-table .quantity-input {
+  font: 400 13px var(--ea-font);
+  min-height: 34px;
+  height: auto;
+  background: var(--ea-base);
+  border-color: var(--ea-border);
+  border-radius: 8px;
+}
+.plan-table .quantity-input:hover {
+  border-color: var(--ea-border-strong);
+}
+.plan-table .quantity-input.edited {
+  background: var(--ea-warning-soft);
+  border-color: var(--ea-warning);
+}
+.plan-table .interval,
+.plan-table .attention-cell,
+.plan-table .badge,
+.plan-table .text-button {
+  font-size: 12px;
+}
+.plan-table .interval,
+.plan-table .attention-cell {
+  color: var(--ea-secondary);
+}
+.attention-cell b {
+  background: var(--ea-warning-soft);
+  color: var(--ea-warning);
+  font-size: 11px;
+}
+.explained {
+  color: var(--ea-success);
+}
+.plan-table tbody tr.selected,
+.plan-table tr.selected :is(td, th),
+.version-list > div.selected {
+  background: var(--ea-selection);
+}
+.selection-bar,
+.table-query-state {
+  background: var(--ea-selection);
+  color: var(--ea-action);
+  border-color: var(--ea-line);
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.selection-bar button,
+.selection-bar .text-button {
+  font-size: 12px;
+}
+.save-bar {
+  left: calc(50% + var(--plan-sidebar-width) / 2);
+  max-width: calc(100vw - var(--plan-sidebar-width) - 40px);
+  width: 760px;
+  border: 1px solid var(--ea-border);
+  border-radius: 16px;
+  color: var(--ea-ink);
+  background: var(--ea-base);
+  box-shadow: var(--ea-shadow-pop);
+  flex-wrap: wrap;
+}
+.unsaved-dot {
+  background: var(--ea-warning);
+}
+.issue-list {
+  font-size: 12px;
+  color: var(--ea-danger);
+}
+.issue-list button:hover {
+  background: var(--ea-danger-soft);
+}
+.version-list small,
+.event-list small {
+  color: var(--ea-muted);
+  font-size: 12px;
+}
+.event-list > div {
+  font-size: 13px;
+}
+.event-list i {
+  background: var(--ea-action);
+}
+.historical-context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ea-action-soft);
+  color: var(--ea-ink);
+  font-size: 13px;
+}
+.version-activity {
+  min-width: 0;
+}
+.version-activity > .panel-heading {
+  padding: 0 0 8px;
+  margin-bottom: 10px;
+}
+.version-activity h3 {
+  font-size: 14px;
+  margin: 0;
+}
+.version-activity .event-list p {
+  margin: 4px 0;
+  color: var(--ea-secondary);
+  overflow-wrap: anywhere;
+}
+.version-activity details {
+  padding: 4px 0;
+}
+.version-activity summary {
+  cursor: pointer;
+  color: var(--ea-action);
+}
+.history-panel .history-grid {
+  max-height: 410px;
+}
+.workspace-grid > .panel {
+  min-width: 0;
+  container: plan-queue / inline-size;
+}
+.batch-table .attention-count {
+  color: var(--ea-warning);
+}
+.stats-strip .stat-icon.coral {
+  color: var(--ea-warning);
+  background: var(--ea-warning-soft);
+}
+@container plan-queue (max-width: 760px) {
+  .batch-table td,
+  .batch-table th {
+    padding-inline: 8px;
+  }
+  .batch-table td:first-child {
+    min-width: 152px;
+    white-space: normal;
+  }
+  .batch-table td:first-child small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .batch-table td:last-child {
+    position: sticky;
+    right: 0;
+    background: var(--ea-base);
+  }
+}

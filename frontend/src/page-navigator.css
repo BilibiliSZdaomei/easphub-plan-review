@@ -1,0 +1,63 @@
+.plan-view .page-capacity { position:relative; }
+.plan-view .table-footer .page-capacity select {
+  appearance:none;
+  padding-right:24px;
+  font-size:13px;
+  font-weight:500;
+  cursor:pointer;
+}
+.plan-view .page-capacity svg { position:absolute; right:6px; pointer-events:none; }
+.page-navigator,
+.page-navigator .page-number,
+.page-navigator .page-total {
+  display:inline-flex;
+  align-items:center;
+  flex:none;
+  gap:4px;
+  color:var(--ea-secondary);
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.page-navigator { margin-inline-start:auto; }
+.page-navigator button {
+  display:inline-grid;
+  place-items:center;
+  width:30px;
+  height:30px;
+  padding:0;
+  border-radius:8px;
+  color:var(--ea-secondary);
+}
+.page-navigator button:disabled { opacity:.35; }
+.page-navigator button:enabled:hover { background:var(--ea-hover); color:var(--ea-action); }
+.page-navigator .page-number input {
+  box-sizing:border-box;
+  min-width:0;
+  min-height:30px;
+  height:30px;
+  padding:0 2px;
+  text-align:center;
+  border-radius:8px;
+  background:var(--ea-subtle);
+  border-color:transparent;
+  color:var(--ea-ink);
+  font-size:13px;
+  font-weight:600;
+}
+.page-navigator .page-number input:hover { border-color:var(--ea-border-strong); }
+.page-navigator .page-number input:focus { background:var(--ea-base); border-color:var(--ea-action); }
+.page-navigator .page-number input[aria-invalid] { border-color:var(--ea-danger); box-shadow:none; }
+.page-number input[aria-invalid] + .page-total { color:var(--ea-danger); }
+.page-navigator .page-total { justify-content:center; }
+.page-navigator .page-go { color:var(--ea-action); background:var(--ea-selection); }
+@media (max-width:600px) {
+ .page-navigator,.page-navigator .page-number { gap:2px; }
+ .page-navigator button { width:26px; }
+}
+@media (pointer:coarse) {
+ .page-navigator button,.page-navigator .page-number input { min-height:40px; min-width:36px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+ .page-navigator button { transition:background-color 120ms ease, color 120ms ease; }
+}

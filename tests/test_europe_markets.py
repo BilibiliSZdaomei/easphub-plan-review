@@ -94,6 +94,10 @@ def test_market_and_warehouse_rule_override(clients):
         rule=ok(post(reviewer,'/rules',{'source_id':source['id'],'scope':scope,'scope_code':code,'name':code+' 本地标准'}))
         path='/rules/'+rule['id']
         trial=ok(post(reviewer,path+'/dry-run',{'snapshot_id':sid,'revision':rule['revision']}))
+        affected=ok(reviewer.get(P+path+'/coverage',params={'at':trial['proof']['at']}))
+        tested=next(x for x in affected if x['warehouse']=='DE_NSC')
+        assert tested['state']=='tested' and tested['rows']>0
+        assert reviewer.get(P+path+'/coverage?at=stale').status_code==409
         ok(post(reviewer,path+'/publish',{'revision':trial['revision'],'reason':'本地试算核对'}))
         coverage=ok(reviewer.get(P+'/rules'))['coverage']
         assert coverage=={**initial['coverage'],'DE_NSC':rule['id']}

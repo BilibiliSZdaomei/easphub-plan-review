@@ -1,0 +1,126 @@
+"""Apply import selections to an isolated draft before commit."""
+
+from copy import deepcopy
+
+from fastapi import HTTPException
+
+from .. import releases
+from ..adapters import PLAN_QUANTITIES
+from ..db import (
+    Rule,
+    uid,
+)
+from ..exceptions import demand
+from ..import_adjustments import available_adjustments, selected_adjustments
+from ..plans import calculation as plan_calculation
+from ..rules import is_v3_1130
+
+
+def prepare_plan_import(db, batch, ver, j, result, data):
+    """Stage exactly the rows to be committed. Owned by the request, never mutate the old version."""
+    if j.payload.get("version_id") and j.payload.get("validation_rule_id"):
+        demand(j.payload["validation_rule_id"] == ver.rule_id, "草稿标准已变更，请重新上传并检查文件", 409)
+    full = result.get("plan_format") in ("legacy", "v2", "v3")
+    mode = data.get("mode", "replace")
+    demand(
+        mode in ("replace", "update_quantities") and not (full and mode == "update_quantities"),
+        "导入方式与文件不符",
+    )
+    update = mode == "update_quantities"
+    sources = None if full else plan_calculation.plan_sources(db, ver)
+    rows = []
+    rule = db.get(Rule, ver.rule_id)
+    if full and result["items"] and result["items"][0].get("source_schema") == "V4-1211":
+        demand(rule.package.get("model") == "V4", "这是 V4 模板，请先在草稿中更换计算依据为 V4。")
+    if full and result["items"] and result["items"][0].get("source_schema") == "V3-1130":
+        demand(is_v3_1130(rule.package), "这是 1130 模板。请先在草稿中更换计算依据为 1130，再导入。")
+    released_codes = {row["input"]["material_code"].casefold() for _, row in releases.release_rows(db, batch)}
+    pending_input = [
+        item for item in result["items"] if item["material_code"].casefold() not in released_codes
+    ]
+    skipped = len(result["items"]) - len(pending_input)
+    demand(pending_input or not skipped, "文件中的物料均已放行，当前修改稿已保留")
+    choices = available_adjustments(result, released_codes)
+    try:
+        adopted = selected_adjustments(choices, data.get("adjusted_sea_rows"))
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    previous = {row["input"]["material_code"]: row for row in ver.items}
+    for plan in pending_input:
+        old = previous.get(plan["material_code"], {})
+        imported_formulas = dict(plan.get("source_formulas") or {})
+        if full:
+            inp = {**deepcopy(plan), "reference_origin": "plan_file"}
+            plan_calculation.require_current_sales(inp, rule.package, plan["source"]["row"])
+            for key in ("reason_code", "reason", "air_reason"):
+                if key in old.get("input", {}) and not (
+                    key == "reason" and plan.get("source_schema") == "V4-1211" and plan.get("reason")
+                ):
+                    inp[key] = old["input"][key]
+        else:
+            inp = plan_calculation.plan_input(plan, sources, replace_plan=True, previous=old.get("input"))
+            if update and old:
+                prior_input = old["input"]
+                for key in PLAN_QUANTITIES:
+                    if plan["source_values"].get(key) in (None, "") and plan[key] == "0":
+                        inp[key] = prior_input.get(key, "0")
+                        prior_formula = prior_input.get("plan_source_formulas", {}).get(key)
+                        if prior_formula:
+                            imported_formulas[key] = {
+                                **prior_formula,
+                                "source": prior_formula.get("source") or prior_input.get("plan_source"),
+                            }
+                for key in ("reason", "reason_code", "air_reason"):
+                    if not plan.get(key) and old["input"].get(key):
+                        inp[key] = old["input"][key]
+        inp["plan_source"] = {**plan["source"], "job_id": j.id, "sha256": result["file_hash"]}
+        supplied_trial = plan["source_values"].get("trial_sea_qty")
+        if not full and rule.package.get("model") == "V4" and supplied_trial is not None:
+            inp["trial_sea_qty"] = supplied_trial
+        source_row = plan["source"]["row"]
+        if source_row in adopted:
+            inp["sea_plan_qty"] = adopted[source_row]
+            inp["plan_source"]["sea_column"] = "调整后计划"
+            # The original sea formula describes the old quantity, not the adopted adjustment.
+            imported_formulas.pop("sea_plan_qty", None)
+            if full and inp.get("source_formulas"):
+                inp["source_formulas"].pop("sea_plan_qty", None)
+        if full:
+            inp["source"] = dict(inp["plan_source"])
+        inp.pop("plan_source_formulas", None)
+        if imported_formulas:
+            inp["plan_source_formulas"] = imported_formulas
+        row = {
+            "id": old.get("id") or uid(),
+            "input": inp,
+            "result": plan_calculation.plan_result(inp, rule, ver.snapshot_id),
+            "decision": None,
+        }
+        if old.get("decision"):
+            from ..comparison import changed_fields
+
+            if not changed_fields(
+                old["input"],
+                inp,
+                (
+                    "source",
+                    "source_values",
+                    "source_formulas",
+                    "plan_source",
+                    "plan_source_formulas",
+                    "reference_origin",
+                ),
+            ) and not changed_fields(old["result"], row["result"], ("input_hash",)):
+                row["decision"] = deepcopy(old["decision"])
+        if old.get("return_requested") and rule.package.get("model") == "V4":
+            if supplied_trial is not None or (not full and old.get("updated_return_trial")):
+                row["updated_return_trial"] = True
+        for key in ("return_requested", "return_reason", "previous_decision"):
+            if old.get(key):
+                row[key] = old[key]
+        rows.append(row)
+    if update:
+        imported = {row["input"]["material_code"]: row for row in rows}
+        rows = [imported.pop(code, old) for code, old in previous.items()] + list(imported.values())
+        demand(len(rows) <= 10000, "单批最多10000行")
+    return rows, full, mode, skipped, choices, adopted

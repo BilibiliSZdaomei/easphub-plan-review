@@ -1,4 +1,5 @@
 import {tr, systemText} from './i18n'
+import {CreationPreview} from './Workflow'
 import WarehouseLabel from './WarehouseLabel'
 import {FormEvent,useRef,useState} from 'react'
 import {api} from './api'
@@ -7,7 +8,7 @@ import {Modal,Notice,useFormExit} from './ui'
 
 export default function CopyPlan({batch,version,onClose,onCreated}:{
  batch:{id:string;title:string;period:string;warehouse:string;warehouse_name:string}
- version:{id:string;seq:number;revision:number;summary:{total:number};snapshot:{name:string}|null;latest_rule_id:string;latest_rule_name?:string}
+ version:{id:string;seq:number;revision:number;summary:{total:number};snapshot:{id:string;name:string}|null;latest_rule_id:string;latest_rule_name?:string}
  onClose:()=>void;onCreated:(id:string)=>void
 }){
  const [initialTitle]=useState(()=>batch.title.slice(0,113)+tr(' · 副本',' · Copy'))
@@ -37,6 +38,7 @@ export default function CopyPlan({batch,version,onClose,onCreated}:{
   <label>{systemText("新计划名称")}<input required maxLength={120} disabled={busy} value={title} onChange={e=>setTitle(e.target.value)}/></label>
   <div className="form-grid"><label>{systemText("周期类型")}<select value={kind} disabled={busy} onChange={e=>changeKind(e.target.value)}><option value="month">{systemText("月计划")}</option><option value="week">{systemText("周计划")}</option></select></label>
    <label>{systemText("计划周期")}<input aria-label={systemText("计划周期")} type={kind} disabled={busy} value={period} required onChange={e=>setPeriod(e.target.value)}/>{kind==='week'&&period&&<small>{weekLabel(period)}</small>}</label></div>
+  <CreationPreview copy warehouse={batch.warehouse} period={period} snapshot={version.snapshot?.id}/>
   <div className="modal-actions"><button type="button" className="secondary" disabled={busy} onClick={close}>{systemText("取消")}</button><button className="primary" disabled={busy||!title.trim()||!period}>{busy?systemText("正在创建…"):systemText("创建新草稿")}</button></div>
  </form></Modal>
 }

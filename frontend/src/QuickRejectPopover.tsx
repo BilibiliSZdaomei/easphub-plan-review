@@ -14,7 +14,7 @@ type Props = {
   busy: boolean
   error?: string
   onConfirm: () => void
-  onClose: () => void
+  onClose: (discard?:boolean) => void
 }
 
 const focusable = 'button:not(:disabled),textarea:not(:disabled),input:not(:disabled)'
@@ -146,7 +146,7 @@ export default function QuickRejectPopover({id, anchor, code, reason, onReasonCh
     <RejectionReasonEditor value={reason} onChange={onReasonChange} disabled={busy}/>
     {error && <Notice tone="error" message={error}/>}
     <div className="quick-reject-footer">
-      <button type="button" className="text-button" disabled={busy} onClick={() => { anchor.focus({preventScroll:true}); onClose() }}>{tr('取消', 'Cancel')}</button>
+      <button type="button" className="text-button" disabled={busy} onClick={() => { anchor.focus({preventScroll:true}); onClose(true) }}>{tr('取消', 'Cancel')}</button>
       <button type="submit" className="primary compact" disabled={busy}>{busy ? tr('正在保存…', 'Saving…') : reason.trim() ? tr('确认不批准', 'Confirm rejection') : tr('无备注不批准', 'Reject without a note')}</button>
     </div>
   </form>, host)

@@ -1,52 +1,143 @@
-import {tr} from './i18n'
-import {Check,Clock3} from 'lucide-react'
+import { Check } from 'lucide-react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { tr } from './i18n'
+import { reviewPercentage, type ReviewTotals } from './plan/workflow'
 import './review-progress.css'
 
-type Group = {reviewed:number;pending:number}
-type Tab = (string|number)[]
+type Progress = Pick<ReviewTotals, 'reviewed' | 'total'>
 
-export function ReviewProgress({reviewed,total}:{reviewed:number;total:number}) {
-  const raw=total?100*reviewed/total:0
-  const percentage=raw>0&&raw<0.1?'<0.1':raw>99.9&&reviewed<total?'>99.9':String(Math.round(raw*10)/10)
-  const label=tr(`已复审 ${reviewed}/${total} 行`,`Reviewed ${reviewed}/${total} lines`)
-  return <div className="review-progress-meter" title={tr(`剩余 ${total-reviewed} 行`,`${total-reviewed} remaining`)}>
-    <span>{label}</span><progress aria-label={label} value={reviewed} max={total||1}/><strong>{percentage}%</strong>
-  </div>
-}
-
-export function ReviewTabs({tabs,groups,selected,busy,onSelect}:{tabs:Tab[];groups?:Record<string,Group>;selected:string;busy:boolean;onSelect:(key:string)=>void}) {
-  const [category,suffix]=selected.split('/')
-  const activeCategory=category==='reviewed'?'all':category
-  const activeStage=category==='reviewed'?'reviewed':suffix
-  const labels={reviewed:tr('已审','Reviewed'),pending:tr('待审','Pending')}
-  return <div className="review-filters" data-usage-target="filter">
-    <div className="review-categories" role="group" aria-label={tr('物料状态','Material status')}>
-      {tabs.map(([id,label,total])=>{
-        const key=String(id)
-        const progress=groups?.[key]??{reviewed:0,pending:0}
-        const count=groups?progress.reviewed+progress.pending:total
-        const active=activeCategory===key
-        return <div key={key} className="review-category" data-active={active||undefined}>
-          <button type="button" className="review-category-total" disabled={busy}
-            aria-pressed={active&&!activeStage} onClick={()=>onSelect(key)}>
-            <span>{label}</span><b>{count}</b>
-          </button>
-          {groups&&<div className="review-stages">
-            {(['reviewed','pending'] as const).map(stage=>{
-              const pressed=active&&activeStage===stage
-              const name=`${label} · ${labels[stage]} ${progress[stage]}`
-              const Icon=stage==='reviewed'?Check:Clock3
-              return <button key={stage} type="button" data-stage={stage} aria-label={name} title={name}
-                aria-pressed={pressed} disabled={busy||(!progress[stage]&&!pressed)}
-                onClick={()=>onSelect(pressed?key:key+'/'+stage)}>
-                <Icon size={12} strokeWidth={stage==='reviewed'?2.5:2} aria-hidden="true"/>
-                {key==='all'&&<span>{labels[stage]}</span>}<b>{progress[stage]}</b>
-              </button>
-            })}
-          </div>}
-        </div>
-      })}
+export function ReviewProgress({ reviewed, total }: Progress) {
+  const percentage = reviewPercentage(reviewed, total)
+  const pending = total - reviewed
+  const complete = total > 0 && pending === 0
+  const label = tr('复审进度', 'Review progress')
+  const summary = tr(
+    `本版已复审 ${reviewed}/${total} 行，待审 ${pending} 行`,
+    `Reviewed ${reviewed} of ${total} lines in this version, ${pending} pending`,
+  )
+  return (
+    <div className="review-progress-meter" data-complete={complete || undefined} title={summary}>
+      <span className="review-progress-label">{label}</span>
+      <span className="review-track">
+        <progress
+          aria-label={label}
+          aria-valuetext={percentage + ' · ' + summary}
+          value={reviewed}
+          max={total || 1}
+        />
+        <span aria-hidden="true" style={{ transform: 'scaleX(' + (total ? reviewed / total : 0) + ')' }} />
+      </span>
+      <strong key={reviewed}>{percentage}</strong>
     </div>
-  </div>
+  )
 }
 
+type Handoff = {
+  rejected: number
+  exceptions: number
+  last_code?: string
+  last_reviewer?: string
+}
+// Reserve the space above and below the scrolling grid, even when the footer
+// wraps after a save. This avoids hiding column headers behind the pinned meter.
+export function ReviewStatus({ focused, children }: { focused: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (focused || !ref.current) return
+    const status = ref.current
+    const plan = status.closest<HTMLElement>('.plan-view')
+    const main = status.closest<HTMLElement>('.main-content')
+    const grid = plan?.querySelector<HTMLElement>('.plan-scroll')
+    if (!plan || !main || !grid) return
+
+    const bar = main.parentElement?.querySelector<HTMLElement>('.ea-topbar')
+    const footer = main.nextElementSibling
+    const measure = () => {
+      const chrome = bar?.offsetHeight ?? 0
+      const below =
+        plan.getBoundingClientRect().bottom -
+        grid.getBoundingClientRect().bottom +
+        parseFloat(getComputedStyle(main).paddingBottom) +
+        (footer?.getBoundingClientRect().height ?? 0)
+      const height = chrome + status.offsetHeight + Math.ceil(below) + 8
+      status.style.setProperty('--review-top', chrome + 'px')
+      grid.style.setProperty('--review-reserved', height + 'px')
+    }
+    const observer = new ResizeObserver(measure)
+    for (const element of [
+      bar,
+      status,
+      plan.querySelector('.table-footer'),
+      plan.querySelector('.plan-bottom-note'),
+      footer,
+    ]) {
+      if (element) observer.observe(element)
+    }
+    measure()
+    return () => {
+      observer.disconnect()
+      status.style.removeProperty('--review-top')
+      grid.style.removeProperty('--review-reserved')
+    }
+  }, [focused])
+  return (
+    <div ref={ref} className="plan-review-status">
+      {children}
+    </div>
+  )
+}
+
+export function HandoffProgress({ data, progress }: { data?: Handoff; progress: ReviewTotals }) {
+  const { reviewed, total, pending } = progress
+  return (
+    <div className="review-progress-row">
+      <ReviewProgress reviewed={reviewed} total={total} />
+      <div className="qa-amounts qa-handoff">
+        <span>
+          {tr('已审', 'Reviewed')} {reviewed} / {total}
+        </span>
+        {total > 0 && pending === 0 ? (
+          <b className="review-progress-done">
+            <Check size={14} aria-hidden="true" />
+            {tr('待终审', 'Ready for final review')}
+          </b>
+        ) : (
+          <b>
+            {tr('待审', 'Pending')} {pending}
+          </b>
+        )}
+        {data && (
+          <>
+            <span>
+              {tr('不批准', 'Rejected')} {data.rejected}
+            </span>
+            <span>
+              {tr('例外', 'Exceptions')} {data.exceptions}
+            </span>
+            {data.last_code && (
+              <span className="review-last-line" title={data.last_code + ' · ' + data.last_reviewer}>
+                {tr('上次处理', 'Last reviewed')} {data.last_code} · {data.last_reviewer}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function ProgressStrip({ counts }: { counts: ReviewTotals }) {
+  const parts = [
+    tr(`已审 ${counts.reviewed}/${counts.total} 行`, `${counts.reviewed}/${counts.total} reviewed`),
+    tr(`待审 ${counts.pending}`, `${counts.pending} pending`),
+    tr(`批准 ${counts.approved}`, `${counts.approved} approved`),
+    tr(`例外批准 ${counts.exception}`, `${counts.exception} exceptions`),
+    tr(`不批准 ${counts.rejected}`, `${counts.rejected} rejected`),
+  ]
+  if (counts.returned) parts.push(tr(`退回修改 ${counts.returned}`, `${counts.returned} changes requested`))
+  return (
+    <div className="review-counts">
+      {parts.map((part, i) => (i === 0 ? <strong key={i}>{part}</strong> : <span key={i}>{part}</span>))}
+    </div>
+  )
+}

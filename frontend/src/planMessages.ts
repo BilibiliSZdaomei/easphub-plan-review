@@ -1,5 +1,16 @@
 import {getLanguage, systemText, systemMessage} from './i18n'
 
+const receiptText:Record<string,string>={
+  '计划量不能使用百分比，请改为数量格式并核对数值':'Enter a quantity instead of a percentage. Check the number after changing the cell format.',
+  '计划量不能为负数':'Plan quantities cannot be negative.',
+  '请核对原值，填非负数量，公式先重算并保存':'Check the value and enter a non-negative quantity. Recalculate formulas and save the file.',
+  '公式没有缓存，请在Excel重新计算并保存':'The formula has no saved result. Recalculate and save it in Excel.',
+  '外部引用公式不接受，请提供核实后的数值':'Replace external references with verified values.',
+  '调整后海运量须为非负数':'Revised sea quantity must be non-negative.',
+  '在「调整后计划」填写非负数量或留空，公式请重新计算后保存':'Enter a non-negative revised quantity or leave it blank. Recalculate formulas before saving.',
+  '请核对并填写 1130 未清数量（在途＋在订－缺货），无则填 0':'Enter net outstanding (in transit + on order − shortages), or 0 for none.',
+  '核对源文件后重新导入':'Check the source file and import it again.',
+}
 // Only generated recommendations and validation messages use these patterns.
 // Captured quantities, material numbers and reviewer comments remain verbatim.
 const quantityRules: [string, string][] = [
@@ -11,6 +22,7 @@ const quantityRules: [string, string][] = [
 ]
 export function planMessage(message: string): string {
   if (!message || getLanguage() !== 'en') return message
+  if (Object.prototype.hasOwnProperty.call(receiptText,message)) return receiptText[message]
   const exact = systemText(message)
   if (exact !== message) return exact
   const returned = '上轮要求修改 · '

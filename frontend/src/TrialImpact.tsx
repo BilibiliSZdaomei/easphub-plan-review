@@ -4,6 +4,7 @@ import {ChevronLeft,ChevronRight} from 'lucide-react'
 import {api,flagLabels,fmt,labels} from './api'
 import {Busy,Notice} from './ui'
 
+import {RuleCoverage} from './RuleCoverage'
 type Outcome = {replacement_rate?:string;replacement_target?:string;sales_target?:string;lower:number|null;upper:number|null;status:string;review_mode?:string;data_status?:string;flags?:string[];delay?:boolean;future_qty?:string|null;turnover_warning?:string|null}
 type Impact = {material_code:string;material_name?:string;before:Outcome;after:Outcome;new_error_messages?:string[]}
 type Result = {items:Impact[];total:number;recorded:number;changed:number;page_size:number}
@@ -46,6 +47,7 @@ export default function TrialImpact({ruleId,proof}:{ruleId:string;proof:Trial}) 
  },[q,page,ruleId,proof.at,proof.changed,proof.new_errors.length,attempt,errorsOnly])
  const pages=result?Math.max(1,Math.ceil(result.total/result.page_size)):1
  return <div className="trial-result">
+  <RuleCoverage ruleId={ruleId} at={proof.at}/>
   <div>{tr(`试算 ${proof.rows} 行 · 变化 `,`Tested: ${proof.rows} · Changed: `)}<strong>{proof.changed}</strong>{tr(' 行 · 新增错误 ',' · New errors: ')}<strong className={proof.new_errors.length?'text-coral':''}>{proof.new_errors.length}</strong>{tr(' 行','')}</div>
   {(proof.baseline_name||proof.snapshot_name)&&<p className="muted">{proof.baseline_name&&tr('对比 ','Compared with ')+proof.baseline_name}{proof.snapshot_name&&' · '+proof.snapshot_name}</p>}
   {(proof.changed>0||proof.new_errors.length>0)&&<>

@@ -37,7 +37,7 @@ export default function WindowedRows({rows,pageIds,loadRows,columns,inert,childr
   const loader=useRef(loadRows)
   useLayoutEffect(()=>{loader.current=loadRows},[loadRows])
   const [failed,setFailed]=useState(''),[retry,setRetry]=useState(0)
-  const visibleIds=ids.slice(first,last)
+  const visibleIds=useMemo(()=>ids.slice(first,last),[ids,first,last])
   const missing=pageIds?visibleIds.findIndex(id=>!byId.has(id)):-1
   const onscreen=virtual?Math.max(0,rowAt(offsets,viewport.top)-first+1):0
   const visibleMissing=visibleIds.findIndex((id,i)=>i>=onscreen&&!byId.has(id))
@@ -69,33 +69,38 @@ export default function WindowedRows({rows,pageIds,loadRows,columns,inert,childr
   useLayoutEffect(()=>{
     if(!virtual||!body.current)return
     const elements=Array.from(body.current.querySelectorAll<HTMLTableRowElement>('tr[data-material-row]'))
-    const observer=new ResizeObserver(()=>{
+    const observer=new ResizeObserver(entries=>{
       let changed=false
-      elements.forEach(el=>{
-        const height=el.getBoundingClientRect().height,id=el.dataset.materialRow
+      for(const entry of entries){
+        const el=entry.target as HTMLTableRowElement
+        const height=entry.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height
+        const id=el.dataset.materialRow
         if(id && height>0 && heights.current.get(id)!==height){
           heights.current.set(id,height)
           changed=true
         }
-      })
+      }
       if(changed)measure(n=>n+1)
     })
-    elements.forEach(el=>observer.observe(el))
+    elements.forEach(el=>observer.observe(el,{box:'border-box'}))
     return ()=>observer.disconnect()
   },[virtual,rows,first,last])
-  function spacer(height:number){
-    return height>0?<tr aria-hidden="true" className="row-spacer"><td colSpan={columns} style={{height,padding:0,border:0,lineHeight:0}}/></tr>:null
-  }
-  return <tbody ref={body} inert={inert}>
-    {virtual&&spacer(offsets[first])}
-    {visibleIds.map((id,i)=>{
+  // Wheel and trackpad events frequently move a few pixels within the same row.
+  // Keep the existing cells while the visible range and data are unchanged.
+  const visibleRows=useMemo(()=>visibleIds.map((id,i)=>{
       const row=byId.get(id)
       if(row)return children(row)
       return <tr key={id} aria-busy={!failed} className="row-placeholder" style={{height:ESTIMATE}}>
         <td colSpan={columns}>{i===messageRow&&(failed?<><span role="alert">{failed} </span>
           <button className="text-button" onClick={()=>setRetry(n=>n+1)}>{tr('重试','Retry')}</button></>:tr('正在读取…','Loading…'))}</td>
       </tr>
-    })}
+    }),[visibleIds,byId,children,columns,messageRow,failed])
+  function spacer(height:number){
+    return height>0?<tr aria-hidden="true" className="row-spacer"><td colSpan={columns} style={{height,padding:0,border:0,lineHeight:0}}/></tr>:null
+  }
+  return <tbody ref={body} inert={inert}>
+    {virtual&&spacer(offsets[first])}
+    {visibleRows}
     {virtual&&spacer(offsets[ids.length]-offsets[last])}
   </tbody>
 }

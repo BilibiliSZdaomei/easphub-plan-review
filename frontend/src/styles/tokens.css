@@ -1,0 +1,83 @@
+/* EASPhub Apple application alignment v1.1.
+   Visual reference: brand/components/EASPhub-工作平台原型.html. */
+:root {
+  --ea-canvas: #f5f5f7;
+  --ea-base: #ffffff;
+  --ea-option-fill: var(--ea-base);
+  --ea-option-shadow: 0 1px 3px rgb(24 37 61 / 13%), 0 0 0 0.5px rgb(24 37 61 / 5%);
+  --ea-subtle: #efeff4;
+  --ea-hover: rgba(120, 120, 128, 0.11);
+  --ea-pressed: rgba(120, 120, 128, 0.2);
+  --ea-ink: #1d1d1f;
+  --ea-secondary: rgba(60, 60, 67, 0.74);
+  --ea-muted: #6a6a78;
+  --ea-border: rgba(60, 60, 67, 0.13);
+  --ea-border-strong: rgba(60, 60, 67, 0.26);
+  --ea-line: rgba(60, 60, 67, 0.1);
+  --ea-action: #386ebd;
+  --ea-action-hover: #2f5fa5;
+  --ea-action-pressed: #284f8b;
+  --ea-action-fg: #ffffff;
+  --ea-action-soft: #f3f6fb;
+  --ea-selection: #e9eff8;
+  --ea-success: #248a3d;
+  --ea-warning: #a85800;
+  --ea-danger: #d70015;
+  --ea-success-soft: rgba(52, 199, 89, 0.14);
+  --ea-warning-soft: rgba(255, 149, 0, 0.16);
+  --ea-danger-soft: rgba(255, 59, 48, 0.13);
+  --ea-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 20px rgba(0, 0, 0, 0.06);
+  --ea-shadow-hover: 0 2px 5px rgba(0, 0, 0, 0.05), 0 16px 40px rgba(0, 0, 0, 0.12);
+  --ea-shadow-raise: 0 1px 3px rgba(0, 0, 0, 0.05), 0 10px 28px rgba(0, 0, 0, 0.07);
+  --ea-shadow-pop: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 12px 44px rgba(0, 0, 0, 0.18);
+  --ea-material-chrome: rgba(255, 255, 255, 0.74);
+  --ea-material-sidebar: rgba(233, 233, 238, 0.8);
+  --ea-grid-line: rgba(60, 60, 67, 0.035);
+  --ea-radius-card: 16px;
+  --ea-radius-control: 10px;
+  --ea-radius-pill: 100px;
+  --ea-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ea-font:
+    'EA Inter', 'EA Sarasa', 'Inter', 'Sarasa UI SC', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Microsoft YaHei UI', system-ui, sans-serif;
+  color-scheme: light;
+  font-family: var(--ea-font);
+  font-synthesis: none;
+}
+:root[data-ea-mode='dark'],
+:root[data-theme='dark'],
+html.easp-theme-dark {
+  --ea-canvas: #000000;
+  --ea-base: #1c1c1e;
+  --ea-option-fill: color-mix(in srgb, var(--ea-selection), var(--ea-action) 10%);
+  --ea-option-shadow: 0 1px 3px rgb(0 0 0 / 25%), inset 0 0 0 1px rgb(255 255 255 / 7%);
+  --ea-subtle: #2c2c2e;
+  --ea-hover: rgba(120, 120, 128, 0.22);
+  --ea-pressed: rgba(120, 120, 128, 0.34);
+  --ea-ink: #ffffff;
+  --ea-secondary: rgba(235, 235, 245, 0.62);
+  --ea-muted: #a5a5b5;
+  --ea-border: rgba(120, 120, 128, 0.34);
+  --ea-border-strong: rgba(120, 120, 128, 0.58);
+  --ea-line: rgba(120, 120, 128, 0.22);
+  --ea-action: #9bbef0;
+  --ea-action-hover: #bad1f6;
+  --ea-action-pressed: #d3e1fa;
+  --ea-action-fg: #232329;
+  --ea-action-soft: #2d2f39;
+  --ea-selection: #343945;
+  --ea-success: #30d158;
+  --ea-warning: #ffb340;
+  --ea-danger: #ff6961;
+  --ea-success-soft: rgba(48, 209, 88, 0.18);
+  --ea-warning-soft: rgba(255, 159, 10, 0.18);
+  --ea-danger-soft: rgba(255, 69, 58, 0.18);
+  --ea-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 4px 16px rgba(0, 0, 0, 0.5);
+  --ea-shadow-hover: 0 0 0 0.5px rgba(255, 255, 255, 0.13), 0 14px 36px rgba(0, 0, 0, 0.62);
+  --ea-shadow-raise: 0 0 0 0.5px rgba(255, 255, 255, 0.08), 0 10px 26px rgba(0, 0, 0, 0.52);
+  --ea-shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 16px 48px rgba(0, 0, 0, 0.72);
+  --ea-material-chrome: rgba(28, 28, 30, 0.74);
+  --ea-material-sidebar: rgba(28, 28, 30, 0.76);
+  --ea-grid-line: rgba(235, 235, 245, 0.04);
+  color-scheme: dark;
+}

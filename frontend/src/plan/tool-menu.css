@@ -1,0 +1,17 @@
+@media (prefers-reduced-motion:no-preference) {
+  .plan-flyout { animation:plan-flyout-in 110ms ease-out; }
+  @keyframes plan-flyout-in { from { opacity:0; translate:0 -3px; } }
+}
+
+/* Shared popovers live outside scrolling tables and toolbars. */
+.plan-flyout {
+  position:fixed; z-index:200; width:320px; max-width:calc(100vw - 16px); overflow:auto; overscroll-behavior:contain;
+  background:var(--ea-base); color:var(--ea-ink); border-radius:13px; border:1px solid var(--ea-border);
+  box-shadow:0 10px 34px rgb(22 35 55 / 15%),0 2px 4px rgb(22 35 55 / 6%); padding:9px; font-size:13px;
+}
+.plan-flyout:focus { outline:none; }
+.plan-flyout-heading { display:flex; justify-content:space-between; align-items:center; padding:0 2px 6px 9px; gap:6px; font-size:14px; }
+.plan-flyout-heading .icon-button { padding:4px; width:28px; height:28px; }
+.plan-flyout button { font-size:13px; }
+.plan-flyout:where(:not(.flyout-dates)) button:hover:enabled,.plan-flyout summary:hover { background:var(--ea-hover); }
+.plan-flyout:where(:not(.flyout-dates)) button[aria-pressed=true] { color:var(--ea-action); background:var(--ea-selection); font-weight:600; }

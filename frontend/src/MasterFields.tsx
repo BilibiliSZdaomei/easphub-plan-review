@@ -91,7 +91,8 @@ function EditClass({name,policy,onClose,onApply}:{name:string;policy:Policy;onCl
   </form></Modal>
 }
 
-export default function MasterFields({config,warehouse,disabled,onChange}:{config:GovernanceConfig;warehouse?:string;disabled:boolean;onChange:(patch:GovernanceConfig)=>void}){
+export default function MasterFields({config,warehouse,disabled,onChange,initiallyOpen=false}:{config:GovernanceConfig;warehouse?:string;disabled:boolean;onChange:(patch:GovernanceConfig)=>void;initiallyOpen?:boolean}){
+  const [open,setOpen]=useState(initiallyOpen)
   const [q,setQ]=useState(''),[page,setPage]=useState(0),[edit,setEdit]=useState<string|null>(null),[importing,setImport]=useState(false),[group,setGroup]=useState<string|null>(null)
   const items=config.master_data?.items||{}, policy=config.target_policy
   const keys=Object.keys(items),filtered=keys.filter(k=>(k+' '+(items[k].material_name||'')).toLowerCase().includes(q.trim().toLowerCase()))
@@ -99,9 +100,10 @@ export default function MasterFields({config,warehouse,disabled,onChange}:{confi
   function applyItems(next:Items){if(warehouse)onChange({master_data:Object.keys(next).length?{warehouse,items:next}:undefined})}
   function applyPolicy(next?:Policy){onChange({target_policy:next})}
   return <>
-    <details className="rule-details"><summary>{systemText("物料主数据")}{warehouse?tr(` · ${keys.length} 项`,` · ${keys.length} materials`):''}</summary>
+    <details className="rule-details master-data" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{systemText("物料主数据")}{warehouse?tr(` · ${keys.length} 项`,` · ${keys.length} materials`):''}</summary>
       {!warehouse?<p>{systemText("选择「指定仓库」后可维护物料主数据。")}</p>:<>
-        <div className="actions master-actions"><input aria-label={systemText("查找物料主数据")} placeholder={systemText("物料号或备件描述")} value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/>
+        <div className="actions master-actions"><input aria-label={systemText("查找物料主数据")} placeholder={systemText("物料号或备件描述")} value={q}
+          onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)e.preventDefault()}} onChange={e=>{setQ(e.target.value);setPage(0)}}/>
           {!disabled&&<><button type="button" className="secondary" onClick={()=>setEdit('')}>{systemText("新增物料")}</button><button type="button" className="secondary" onClick={()=>setImport(true)}>{systemText("批量导入")}</button></>}</div>
         {visible.length>0?<div className="table-scroll"><table><thead><tr><th>{systemText("物料号")}</th><th>{systemText("备件描述")}</th><th>{systemText("分类")}</th><th>{systemText("稳态更换率")}</th><th>{systemText("两项目标")}<br/>{systemText("更换率 / 销量")}</th><th/></tr></thead>
           <tbody>{visible.map(k=><tr key={k}><td>{k}</td><td>{items[k].material_name||'—'}</td><td>{items[k].material_abc||'—'}</td><td>{rates(items[k].replacement_rate)}</td><td>{items[k].replacement_target??'—'} / {items[k].sales_target??'—'}</td><td>{!disabled&&<><button type="button" className="text-button" onClick={()=>setEdit(k)}>{systemText("编辑")}</button><button type="button" className="text-button" onClick={()=>{if(window.confirm(tr('从本草稿移除物料 '+k+'？','Remove '+k+' from this draft?'))){const next={...items};delete next[k];applyItems(next)}}}>{systemText("移除")}</button></>}</td></tr>)}</tbody></table></div>:<p>{q?systemText("未找到匹配物料"):systemText("尚未录入物料")}</p>}

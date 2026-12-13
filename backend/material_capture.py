@@ -1,9 +1,10 @@
 """Append row evidence to the same transaction as its business audit entry."""
+
 import hashlib
 import json
 import zlib
 
-from .db import MaterialEvent
+from .models import MaterialEvent
 
 
 def material_key(code):
@@ -17,10 +18,10 @@ def handoff_snapshot(record):
 def _fields(row):
     fields = {}
     for name, value in row.items():
-        if name == 'id':
+        if name == "id":
             continue
-        if name in ('input', 'result', 'decision') and isinstance(value, dict) and value:
-            fields.update((name + '.' + key, item) for key, item in value.items())
+        if name in ("input", "result", "decision") and isinstance(value, dict) and value:
+            fields.update((name + "." + key, item) for key, item in value.items())
         else:
             fields[name] = value
     return fields
@@ -35,23 +36,23 @@ def _delta(prior, current):
 
 
 def _affected(before, after, include_unchanged):
-    old = {row['id']: row for row in before}
+    old = {row["id"]: row for row in before}
     for row in after:
-        prior = old.pop(row['id'], None)
+        prior = old.pop(row["id"], None)
         if prior is None:
-            yield row, 'added', {}, _fields(row)
+            yield row, "added", {}, _fields(row)
         elif row is not prior and row != prior:
             left, right = _delta(prior, row)
-            yield row, 'updated', left, right
+            yield row, "updated", left, right
         elif include_unchanged:
-            yield row, 'context', {}, {}
+            yield row, "context", {}, {}
     for removed in old.values():
-        yield removed, 'removed', _fields(removed), {}
+        yield removed, "removed", _fields(removed), {}
 
 
 def record_lines(db, event, rows, before, after, include_unchanged):
     if rows is not None:
-        changes = ((row, 'context', {}, {}) for row in rows)
+        changes = ((row, "context", {}, {}) for row in rows)
     else:
         changes = _affected(before or (), after or (), include_unchanged)
     # Use bounded executemany batches rather than putting thousands of rows in the audit JSON.
@@ -60,14 +61,25 @@ def record_lines(db, event, rows, before, after, include_unchanged):
     connection = db.connection()
     records = []
     for row, op, left, right in changes:
-        code = str(row['input']['material_code'])
+        code = str(row["input"]["material_code"])
         snapshot = None
-        if event.action == '转交复审':
-            snapshot = zlib.compress(json.dumps(row, ensure_ascii=False, separators=(',', ':')).encode(), 1)
-        records.append(dict(audit_id=event.id,row_id=row['id'],batch_id=event.batch_id,
-                            version_id=event.version_id,material_key=material_key(code),code=code,
-                            name=str(row['input'].get('material_name') or ''),operation=op,
-                            before=left,after=right,snapshot=snapshot))
+        if event.action == "转交复审":
+            snapshot = zlib.compress(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode(), 1)
+        records.append(
+            dict(
+                audit_id=event.id,
+                row_id=row["id"],
+                batch_id=event.batch_id,
+                version_id=event.version_id,
+                material_key=material_key(code),
+                code=code,
+                name=str(row["input"].get("material_name") or ""),
+                operation=op,
+                before=left,
+                after=right,
+                snapshot=snapshot,
+            )
+        )
         if len(records) == 64:
             connection.execute(insert, records)
             records.clear()

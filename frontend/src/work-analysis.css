@@ -1,0 +1,339 @@
+.work-records .eff-tabs {
+  flex-wrap: wrap;
+  column-gap: clamp(14px, 2cqw, 28px);
+  row-gap: 2px;
+}
+.wi {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  font-size: 14px;
+}
+.wi :is(h3, p) {
+  margin: 0;
+}
+.wi h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.wi-filters,
+.wi-switcher,
+.wi-panel header,
+.wi-upload,
+.wi-upload :is(label, a, button),
+.wi-compare,
+.wi-compare label,
+.work-records .wi-link,
+.wi-pair,
+.wi-example {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wi-filters,
+.wi-switcher,
+.wi-panel header,
+.wi-upload,
+.wi-compare,
+.wi-compare label {
+  flex-wrap: wrap;
+}
+.wi-switcher,
+.wi-panel header,
+.wi-pair {
+  justify-content: space-between;
+}
+.wi-filters {
+  font-size: 13px;
+  min-height: 28px;
+}
+.wi-filters select,
+.wi-panel select {
+  max-width: min(245px, 100%);
+  min-height: 32px;
+  padding-block: 2px;
+}
+.work-records .wi-link,
+.wi-upload a {
+  background: none;
+  color: var(--ea-action);
+  font-size: 13px;
+  padding: 5px 0;
+  text-decoration: none;
+  gap: 5px;
+}
+.wi-link:hover,
+.wi-upload a:hover {
+  text-decoration: underline;
+}
+.wi-tag {
+  background: var(--ea-selection);
+  color: var(--ea-action);
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.wi-panel,
+.wi > .wi-summary {
+  background: var(--ea-base);
+  border: 1px solid var(--ea-line);
+  border-radius: var(--ea-radius-card);
+  min-width: 0;
+}
+.wi-panel {
+  padding: 18px 22px;
+}
+.wi-panel header {
+  margin-bottom: 12px;
+}
+.wi-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 0;
+}
+.wi > .wi-summary {
+  padding: 18px 0;
+}
+.wi-summary > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding-inline: 22px;
+  border-inline-start: 1px solid var(--ea-line);
+  overflow-wrap: anywhere;
+}
+.wi-summary > div:first-child {
+  border: 0;
+}
+.wi-panel .wi-summary > div:first-child {
+  padding-inline-start: 0;
+}
+.wi-summary span,
+.wi-note,
+.wi-blank,
+.wi-compare label {
+  color: var(--ea-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.wi-summary strong {
+  font-size: clamp(20px, 2.4cqw, 27px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+}
+.wi-summary > div:first-child strong {
+  color: var(--ea-action);
+}
+.wi-panel .wi-summary strong {
+  font-size: 20px;
+}
+.wi-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.wi .wi-note {
+  font-size: 12px;
+  margin-top: 12px;
+}
+.wi-blank {
+  padding: 24px 8px;
+  text-align: center;
+  background: var(--ea-subtle);
+  border-radius: 10px;
+}
+.wi-scroll {
+  overflow: auto;
+  max-height: 510px;
+}
+.wi .wi-scroll table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 650px;
+  width: 100%;
+  table-layout: auto;
+  font-size: 13px;
+}
+.wi .wi-scroll :is(th, td) {
+  text-align: end;
+  position: static;
+  background: transparent;
+  color: var(--ea-ink);
+  font-weight: 400;
+  border: none;
+  border-bottom: 1px solid var(--ea-line);
+  padding: 12px 10px;
+  height: auto;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.wi .wi-scroll thead th {
+  background: var(--ea-subtle);
+  font-size: 12px;
+  color: var(--ea-secondary);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.wi .wi-scroll th:first-child {
+  text-align: start;
+  white-space: normal;
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+.wi .wi-scroll tbody tr:hover {
+  background: var(--ea-subtle);
+}
+.wi .wi-scroll tbody th {
+  font-weight: 500;
+}
+.wi-rate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 90px;
+}
+.wi-rate:only-child {
+  justify-content: end;
+}
+.wi-rate i {
+  width: clamp(32px, 5cqw, 85px);
+  background: var(--ea-subtle);
+  border-radius: 4px;
+  overflow: hidden;
+  margin-right: auto;
+}
+.wi-rate b {
+  display: block;
+  height: 5px;
+  border-radius: 4px;
+  background: var(--ea-action);
+  opacity: 0.78;
+}
+.wi-pair,
+.wi-example {
+  font-size: 13px;
+  text-align: start;
+  padding: 10px 0;
+  min-height: 41px;
+  border-bottom: 1px solid var(--ea-line);
+  overflow-wrap: anywhere;
+}
+.wi-pair:last-child,
+.wi-example:last-child {
+  border: 0;
+}
+.wi-pair span + span {
+  text-align: end;
+}
+.wi-pair b,
+.wi-example b {
+  font-weight: 550;
+}
+.wi-pair small {
+  margin-inline-start: 10px;
+  display: inline-block;
+}
+.wi-example {
+  background: transparent;
+  width: 100%;
+  border-radius: 0;
+  color: var(--ea-ink);
+}
+.wi-example:hover {
+  color: var(--ea-action);
+  background: var(--ea-subtle);
+}
+.wi-example span:first-child {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+}
+.wi-example svg,
+.wi-panel p[role='status'] {
+  color: var(--ea-action);
+}
+.wi-panel p[role='alert'] {
+  color: var(--wr-return);
+}
+.wi-upload,
+.wi-compare {
+  gap: 12px 24px;
+  font-size: 13px;
+  margin-block: 14px;
+}
+.wi-upload input[type='checkbox'] {
+  min-height: 0;
+}
+@container work-dashboard (max-width:820px) {
+  .wi-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wi-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wi-summary > div:nth-child(odd) {
+    border: 0;
+  }
+  .wi-panel .wi-summary > div:nth-child(odd) {
+    padding-inline-start: 0;
+  }
+  .wi-panel {
+    padding: 15px;
+  }
+  .wi-summary > div {
+    padding-inline: 14px;
+  }
+  .work-records .eff-tabs button {
+    font-size: 13px;
+  }
+  .work-records .eff-tabs button svg {
+    display: none;
+  }
+}
+@container work-dashboard (max-width:470px) {
+  .wi-switcher small {
+    width: 100%;
+  }
+  .wi-filters select {
+    max-width: 45%;
+  }
+  .wi .wi-scroll th:first-child {
+    min-width: 80px;
+  }
+  .wi .wi-scroll table {
+    font-size: 12px;
+  }
+  .wi-pair small {
+    display: block;
+  }
+}
+
+.wi button.wi-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  font-size: 13px;
+  color: var(--ea-action);
+  padding: 0;
+  background: none;
+  text-align: start;
+}
+.wi-source[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.wi .wi-scroll .wi-drill {
+  background: var(--ea-subtle);
+  text-align: start;
+  padding: 14px 20px;
+  white-space: normal;
+}
+.wi-drill-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}

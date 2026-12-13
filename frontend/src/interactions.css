@@ -1,0 +1,182 @@
+@import './queue-layout.css';
+@import './workspace-fit.css';
+:root {
+ --ea-halo:color-mix(in srgb,var(--ea-action) 16%,transparent);
+ --ea-soft-line:color-mix(in srgb,var(--ea-action) 9%,var(--ea-line));
+ --ea-glide:cubic-bezier(.2,.8,.22,1);
+}
+.main-nav .management .dropdown button[aria-current="page"],.main-nav nav>button.active {
+ background:color-mix(in srgb,var(--ea-action) 11%,var(--ea-base));
+}
+.main-nav nav button[aria-current="page"]::before { animation:none; }
+.main-nav .management .dropdown button[aria-current="page"] svg { color:var(--ea-action); }
+.app-shell :is(.panel,.stats-strip):not(.plan-table-panel) { outline:1px solid var(--ea-line); outline-offset:-1px; }
+.stats-strip strong,.stage-count,.table-footer,.review-progress-meter { font-variant-numeric:tabular-nums; }
+.stats-strip .stat-icon { border-radius:12px; }
+.stats-strip>button:focus-visible { outline-offset:-3px; border-radius:var(--ea-radius-control); }
+:where(.scope-controls,.list-toolbar) select { cursor:pointer; }
+:where(.scope-controls,.list-toolbar) select:disabled { cursor:default; }
+.main-content :is(.list-toolbar,.scope-controls) select:focus-visible,.modal :is(input,select,textarea):focus-visible,
+.drawer :is(select,textarea):focus-visible { border-color:var(--ea-action); box-shadow:0 0 0 3px var(--ea-halo); }
+.list-toolbar .query-field { display:flex; min-width:0; gap:8px; cursor:text; padding:0 9px 0 11px; }
+.list-toolbar .query-field>svg,.query-field button,.query-field kbd { flex:none; }
+.list-toolbar .query-field:focus-within { background:var(--ea-base); color:var(--ea-action); border-color:var(--ea-action); box-shadow:0 0 0 3px var(--ea-halo); }
+.list-toolbar .query-field input { flex:1; min-width:0; outline:none; box-shadow:none; }
+.query-field kbd,.query-clear {
+ display:grid; place-items:center; height:21px; width:21px; color:var(--ea-secondary);
+ background:var(--ea-base); font:500 12px var(--ea-font); border-radius:6px; border:1px solid var(--ea-line);
+}
+.query-field:focus-within kbd { visibility:hidden; }
+.query-field .query-clear { width:24px; height:24px; border:0; background:var(--ea-hover); border-radius:50%; }
+.query-field .query-clear:hover { background:var(--ea-selection); color:var(--ea-action); }
+@media (pointer:coarse),(max-width:600px) {
+ .query-field kbd { display:none; }
+ .query-field .query-clear { width:32px; height:32px; }
+}
+@media(max-width:740px) {
+ .stats-strip>button,.stats-strip>div { padding:13px; min-height:82px; gap:10px; }
+ .stats-strip .stat-icon { width:34px; height:34px; }
+ .stats-strip strong { font-size:23px; }
+ .stats-strip strong em { display:inline; margin-left:5px; }
+ .stats-strip>button>svg { display:none; }
+ .main-content:not([data-view=plan]) .list-toolbar .query-field { flex:1 1 195px; width:auto; }
+}
+@media(max-width:440px) {
+ .stats-strip>button,.stats-strip>div { padding:10px; gap:7px; }
+ .stats-strip strong em { font-size:10px; }
+}
+@media (hover:hover) and (pointer:fine) {
+ .list-toolbar .query-field:not(:focus-within):hover { border-color:var(--ea-border-strong); }
+ :is(.issue-counts,.issue-groups) button:hover { background-color:var(--ea-hover); }
+ :is(.plan-head-tools,.plan-commands,.drawer-queue,.modal-actions) button:enabled:hover svg:not(.spin),
+ .main-nav nav button:not([aria-current]):hover svg { color:inherit; }
+ .layout-table .quick-row-actions button:enabled:hover:not([aria-disabled=true]) { box-shadow:0 0 0 3px color-mix(in srgb,currentColor 11%,transparent); }
+ .layout-table tbody tr:hover td.material-code-col .material-code-value { color:var(--ea-action); }
+ .layout-table .plan-quantity button:enabled:hover { background:color-mix(in srgb,var(--freight-ink) 10%,var(--ea-base)); }
+ .plan-table-panel .table-footer button:enabled:hover { color:var(--ea-action); }
+ .sign-in__submit:enabled:hover>svg { translate:3px 0; }
+}
+.layout-table tbody tr:focus-within:has(.quantity-input:focus) { --row-bg:color-mix(in srgb,var(--ea-action) 6%,var(--row-rest)); }
+.layout-table tbody tr.selected:focus-within:has(.quantity-input:focus) { --row-bg:var(--ea-selection); }
+.plan-table-panel .layout-table .plan-quantity.edited { background:color-mix(in srgb,var(--ea-warning) 8%,var(--ea-base)); }
+.plan-table-panel .layout-table .plan-quantity:focus-within { box-shadow:0 0 0 2px color-mix(in srgb,var(--freight-ink) 24%,transparent); }
+.layout-table .plan-quantity.edited .quantity-input { font-weight:650; }
+.plan-table-panel .layout-table .plan-quantity input:focus { background:transparent; outline:0; box-shadow:none; }
+.plan-view .save-bar .save-keys { color:var(--ea-secondary); font-size:12px; }
+.plan-view .save-bar kbd {
+ font:500 11px var(--ea-font); padding:2px 5px; background:var(--ea-hover); border-radius:5px;
+ color:var(--ea-secondary); border:1px solid var(--ea-line); margin-inline-end:4px;
+}
+@media (max-width:1060px),(pointer:coarse) {
+ .plan-view .save-bar .save-keys { display:none; }
+}
+@media (max-width:520px) {
+ .plan-view:not(.is-focused) .save-bar { left:10px; bottom:10px; width:calc(100% - 20px); }
+ .plan-view .save-bar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; padding:8px 12px; }
+ .plan-view .save-bar>span:first-child { grid-column:1/-1; }
+ .plan-view .save-bar .spacer { display:none; }
+ .plan-view .save-bar button { padding-inline:6px; white-space:normal; justify-content:center; }
+}
+.plan-table-panel .layout-table .plan-quantity:has(:invalid:focus) { border-color:var(--ea-danger); }
+.plan-view:not(.is-focused) .plan-review-status { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 16px; justify-content:space-between; }
+.plan-view .qa-handoff { font-variant-numeric:tabular-nums; color:var(--ea-secondary); }
+.plan-view .qa-handoff b { color:var(--ea-action); }
+.flyout-filters .qa-purpose summary { color:var(--ea-action); }
+.plan-view .stepper .current span { font-variant-numeric:tabular-nums; }
+.plan-view .plan-table-header { padding-block:13px; }
+.plan-view.is-focused .plan-table-header { padding-block:7px; }
+.plan-view.is-focused .plan-table-header:focus-visible { outline-offset:-3px; }
+.plan-view.is-focused .draft-issues { margin-top:6px; }
+.plan-view .issue-counts button,.plan-view .issue-groups button { min-height:26px; border-radius:6px; padding:4px 8px; font-size:12px; }
+.plan-view .issue-counts button[aria-expanded=true] { box-shadow:inset 0 0 0 1px var(--ea-halo); }
+.plan-view .draft-issues:has(.issue-details) { border-color:color-mix(in srgb,var(--ea-action) 28%,var(--ea-line)); }
+.plan-view .issue-details ul,.drawer-body,.modal-body { scrollbar-width:thin; scrollbar-color:var(--ea-border-strong) transparent; }
+.plan-view .issue-details ul[aria-busy=true] { opacity:.6; }
+.plan-view .issue-details li button:focus-visible { outline-offset:-2px; }
+.plan-view .issue-details li+li { border-top:1px solid var(--ea-line); }
+:where(.modal,.drawer) .icon-button:focus-visible { outline-offset:-1px; }
+.ui-dialog-layer .modal-head,.ui-dialog-layer .drawer-head { border-color:var(--ea-line); }
+.drawer-head .material-copy { display:flex; align-items:center; flex-wrap:wrap; gap:4px; margin-block:-3px 3px; }
+.drawer-head .material-copy .material-code-value { color:var(--ea-action); font-size:13px; font-weight:600; user-select:all; overflow-wrap:anywhere; }
+.material-copy button { color:var(--ea-secondary); display:inline-grid; place-items:center; width:26px; height:26px; border-radius:7px; }
+.material-copy button:hover { background:var(--ea-selection); color:var(--ea-action); }
+.material-copy [role=status]:not(:empty) { color:var(--ea-secondary); font-size:12px; }
+.drawer .drawer-queue { padding-block:3px; }
+.drawer .drawer-queue .text-button { min-height:30px; border-radius:7px; padding-inline:8px; }
+.drawer .drawer-tabs {
+ position:relative; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0;
+ isolation:isolate; padding:3px; border-radius:11px;
+}
+.drawer-tabs[data-index="1"] { --ea-tab-offset:100%; }
+.drawer-tabs[data-index="2"] { --ea-tab-offset:200%; }
+.drawer-tabs[data-index="3"] { --ea-tab-offset:300%; }
+.drawer .drawer-tabs::before { content:""; position:absolute; inset:3px auto 3px 3px; width:calc((100% - 6px)/4);
+ z-index:-1; background:var(--ea-option-fill); border-radius:7px; box-shadow:var(--ea-option-shadow); transform:translateX(var(--ea-tab-offset,0%)); }
+.drawer .drawer-tabs button { padding:8px 4px; line-height:1.35; white-space:normal; overflow-wrap:anywhere; }
+.drawer .drawer-tabs button.active { color:var(--ea-action-hover); font-weight:600; background:transparent; box-shadow:none; }
+.drawer .drawer-tabs button:focus-visible { outline-offset:-2px; }
+.drawer-body { scroll-padding-block:14px 65px; }
+.drawer .drawer-result { border-color:var(--ea-soft-line); }
+.drawer-body .advice-box:not(.exception) { background:var(--ea-action-soft); color:var(--ea-secondary); }
+.drawer-body .advice-box:not(.exception) strong { color:var(--ea-ink); }
+@media(prefers-reduced-motion:no-preference) {
+ @keyframes ea-reveal { from { opacity:.3; translate:0 4px; } to { opacity:1; translate:0 0; } }
+ @keyframes ea-soft-in { from { opacity:.42; } }
+ @keyframes ea-check { from { stroke-dashoffset:24; } to { stroke-dashoffset:0; } }
+ .plan-view .save-bar,.selection-bar,.issue-details,.plan-view .plan-overview-summary,
+ .main-nav .management[open] .dropdown,.column-filter-panel,.quick-table-feedback,
+ .material-copy [role=status]:not(:empty) { animation:ea-reveal .18s var(--ea-glide); }
+ .plan-view .issue-details ul,.plan-view .draft-issues .qa-impact,.overview-grid,
+ .qa-purpose[open]>.qa-picker,.issue-peek,.material-standards li { animation:ea-soft-in .17s ease-out; }
+ .drawer .drawer-tabs::before { transition:transform .23s var(--ea-glide); }
+ .drawer .drawer-tabs button,.draft-issues .issue-counts button,.draft-issues .issue-groups button,
+ .overview-switch button,.plan-shortcuts button,.plan-tool-trigger,.list-toolbar .query-field,
+ .stats-strip>button,.quick-row-actions button,.layout-table .plan-quantity,.query-clear,
+ .scope-controls :is(input,select),.list-toolbar select,.material-copy button {
+  transition:background-color .14s ease-out,border-color .14s ease-out,color .14s ease-out,box-shadow .15s ease-out;
+ }
+ .issue-counts button::after,.draft-issues-head svg,.sign-in__submit svg { transition:transform .2s var(--ea-glide),translate .2s var(--ea-glide); }
+ .row-decision-receipt svg path,.refresh-control[data-refresh-state=success] svg path,.material-copy button .lucide-check path {
+  stroke-dasharray:24; animation:ea-check .24s ease-out;
+ }
+}
+@media (forced-colors:active) {
+ .drawer-tabs button.active,.issue-counts button[aria-expanded=true] { outline:2px solid Highlight; outline-offset:-2px; }
+}
+@media (prefers-reduced-motion:reduce) {
+ .stats-strip > button:hover :is(.stat-icon,svg),.queue-open:hover svg,.sign-in__submit:enabled:hover>svg { transform:none; translate:none; }
+}
+
+/* Enter on mount, including lazy screens. Never animate a scrolling table or
+   a parent of sticky/fixed controls, and never delay the controls themselves. */
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+ @keyframes ea-heading-in { from { opacity:.45; transform:translateY(6px); } }
+ @keyframes ea-settle {
+  from { opacity:.5; scale:.82; }
+  65% { scale:1.06; }
+  to { opacity:1; scale:1; }
+ }
+ .main-content .page-heading h1 { animation:ea-heading-in .22s var(--ea-glide); }
+ .main-content .page-heading .actions,.main-content>.scope-controls,
+ .plan-view.is-focused .plan-table-header,.inbox-controls,.work-records .eff-tabs {
+  animation:ea-soft-in .22s var(--ea-glide);
+ }
+ .stats-strip .stat-icon { animation:ea-heading-in .24s var(--ea-glide) backwards; }
+ .stats-strip > :nth-child(2) .stat-icon { animation-delay:35ms; }
+ .stats-strip > :nth-child(3) .stat-icon { animation-delay:70ms; }
+ .stats-strip > :nth-child(4) .stat-icon { animation-delay:105ms; }
+ .inbox-bell b, .query-clear svg, .review-progress-done svg, .save-bar .unsaved-dot {
+  animation:ea-settle .25s var(--ea-glide);
+ }
+ .inbox-dot { transition:scale .18s var(--ea-glide),background-color .2s ease; }
+ .inbox-dot.seen { scale:0; }
+ .inbox-preview-list>button, .plan-view .plan-shortcuts button span {
+  transition:background-color .16s ease;
+ }
+ .action-feedback[data-tone=success]>svg path, .review-progress-done svg path {
+  stroke-dasharray:24; animation:ea-check .26s ease-out;
+ }
+ .plan-view .query-field>svg { transition:transform .2s var(--ea-glide),color .15s; }
+ .plan-view .query-field:focus-within>svg { transform:scale(1.08); }
+ .table-query-state, .empty>svg { animation:ea-reveal .19s var(--ea-glide); }
+}

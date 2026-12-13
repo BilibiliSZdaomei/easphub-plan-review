@@ -1,7 +1,7 @@
 import {getLanguage, systemText, tr} from './i18n'
 import {api} from './api'
 import {tableDisplay} from './planMessages'
-import {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
 import './column-filter.css'
@@ -79,29 +79,58 @@ export default function ColumnFilterMenu({column, anchor, optionsPath, filters, 
   },[optionsPath,filters,revision,retry])
   const optionLabel=(opt:Option)=>!opt.value?systemText('（空白）'):percent?display(opt.value)+'%':tableDisplay(column.key,opt.label)
   const needle=search.trim().toLocaleLowerCase()
-  const found=options.filter(opt=>optionLabel(opt).toLocaleLowerCase().includes(needle)||(!percent&&opt.value.includes(needle)))
-  const checked=new Set(choice ?? options.map(opt=>opt.value))
+  const language=getLanguage(),searching=Boolean(needle)
+  const labels=useMemo(()=>searching?options.map(opt=>optionLabel(opt).toLocaleLowerCase()):[],
+    [options,searching,language,column.key,percent])
+  const found=useMemo(()=>needle?options.filter((opt,i)=>labels[i].includes(needle)||(!percent&&opt.value.includes(needle))):options,
+    [needle,labels,options,percent])
+  const checked=useMemo(()=>new Set(choice ?? options.map(opt=>opt.value)),[choice,options])
   const allFound=found.length>0&&found.every(opt=>checked.has(opt.value))
   function toggle(changes:string[],on:boolean){
     const next=new Set(checked)
     for(const value of changes){if(on)next.add(value);else next.delete(value)}
     setChoice([...next])
   }
+  const dismissRef=useRef(onClose)
+  useLayoutEffect(()=>{dismissRef.current=onClose},[onClose])
   useLayoutEffect(()=>{
     const el=menu.current
-    if(!el)return
-    function position(){
-      if(!el)return
-      const rect=anchor.getBoundingClientRect(),margin=8
-      const left=Math.min(window.innerWidth-el.offsetWidth-margin,Math.max(rect.right-el.offsetWidth,margin))
-      const top=rect.bottom+el.offsetHeight+margin<=window.innerHeight ? rect.bottom+4
-        : Math.max(margin,Math.min(rect.top-el.offsetHeight-4,window.innerHeight-el.offsetHeight-margin))
+    const grid=anchor.closest<HTMLElement>('.plan-scroll')
+    const table=anchor.closest('table')
+    if(!el||!grid||!table)return
+    const cell=anchor.closest('th')
+    const name=table.querySelector<HTMLElement>('th.material-col')
+    const code=table.querySelector<HTMLElement>('th.material-code-col')
+    const check=table.querySelector<HTMLElement>('th.check-cell')
+    const actions=table.querySelector<HTMLElement>('th.review-actions')
+    const position=()=>{
+      const rect=anchor.getBoundingClientRect()
+      const bounds=grid.getBoundingClientRect()
+      const width=document.documentElement.clientWidth
+      const height=document.documentElement.clientHeight
+      // A header under a frozen column is no longer a visible anchor. Closing
+      // here must not focus it again, or the grid will jump back horizontally.
+      const frozen=table.dataset.pinName==='true'?name:table.dataset.pinCode==='true'?code:check
+      const pinned=(cell===name&&table.dataset.pinName==='true')||(cell===code&&table.dataset.pinCode==='true')
+      const leftEdge=pinned?bounds.left:frozen?.getBoundingClientRect().right??bounds.left
+      const rightEdge=table.dataset.pinActions==='true'?actions?.getBoundingClientRect().left??bounds.right:bounds.right
+      if(!rect.width||rect.right<=leftEdge||rect.left>=rightEdge||
+        rect.bottom<=Math.max(0,bounds.top)||rect.top>=Math.min(height,bounds.bottom)){
+        dismissRef.current()
+        return
+      }
+      const margin=8
+      const left=Math.min(width-el.offsetWidth-margin,Math.max(bounds.left,rect.right-el.offsetWidth))
+      const top=rect.bottom+el.offsetHeight+margin<=height ? rect.bottom+4
+        : Math.max(margin,Math.min(rect.top-el.offsetHeight-4,height-el.offsetHeight-margin))
       el.style.left=Math.max(margin,left)+'px'
       el.style.top=top+'px'
     }
     position()
     const resize=new ResizeObserver(position)
     resize.observe(el)
+    resize.observe(grid)
+    resize.observe(anchor)
     window.addEventListener('resize',position)
     window.addEventListener('scroll',position,true)
     return ()=>{resize.disconnect();window.removeEventListener('resize',position);window.removeEventListener('scroll',position,true)}
@@ -144,7 +173,7 @@ export default function ColumnFilterMenu({column, anchor, optionsPath, filters, 
   }
   const unit=percent?(getLanguage()==='en'?' (%)':'（%）'):''
   return createPortal(<form className="column-filter-menu" ref={menu} role="dialog" aria-label={systemText("筛选 ")+systemText(column.label)}
-    onSubmit={e=>{e.preventDefault();apply()}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();close()}}}>
+    onSubmit={e=>{e.preventDefault();apply()}} onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.stopPropagation();close()}}}>
     <div className="column-filter-heading"><strong>{systemText(column.label)}</strong><button type="button" className="icon-button" aria-label={systemText("关闭筛选")} onClick={close}><X size={15}/></button></div>
     <div className="filter-sort">{(['asc','desc'] as const).map(dir=><button type="button" key={dir} aria-pressed={sortDirection===dir} onClick={()=>{anchor.focus({preventScroll:true});onSort(dir)}}>{dir==='asc'?'↑ ':'↓ '}{systemText(dir==='asc'?'升序':'降序')}</button>)}
       {sortDirection&&<button type="button" onClick={()=>{anchor.focus({preventScroll:true});onSort(null)}}>{tr('清除排序','Clear sort')}</button>}

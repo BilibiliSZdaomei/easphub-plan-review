@@ -1,0 +1,244 @@
+/* Shared filters on the workbench, review list and archive. */
+.main-content .scope-controls {
+  gap: 8px;
+  min-width: 0;
+}
+.scope-choice, .scope-controls .tool-dates {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  color: var(--ea-secondary);
+}
+.scope-choice > svg {
+  position: absolute;
+  pointer-events: none;
+  left: 12px;
+}
+.scope-choice > svg:last-child {
+  left: auto;
+  right: 10px;
+}
+.main-content .scope-choice select, .scope-controls .tool-dates {
+  min-height: 36px;
+  max-width: min(100%, 300px);
+  min-width: 0;
+  background: var(--ea-base);
+  border: 1px solid var(--ea-border);
+  border-radius: var(--ea-radius-control);
+  color: var(--ea-ink);
+  font: 500 13px/1.4 var(--ea-font);
+  padding: 7px 32px 7px 36px;
+  appearance: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.scope-controls .tool-dates {
+  gap: 8px;
+  padding-inline: 11px 10px;
+}
+.scope-controls .tool-dates span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scope-controls .tool-dates svg {
+  flex: none;
+  color: var(--ea-secondary);
+}
+.scope-controls .tool-dates svg:last-child {
+  margin-inline-start: auto;
+  transition: transform 160ms var(--ea-ease);
+}
+.scope-controls .tool-dates[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.main-content .scope-choice select:hover, .scope-controls .tool-dates:hover:enabled {
+  border-color: var(--ea-border-strong);
+  background-color: var(--ea-base);
+  color: var(--ea-ink);
+}
+.main-content .scope-choice[data-active] select,
+.scope-controls .tool-dates:is([data-active],[aria-expanded=true]) {
+  color: var(--ea-action-hover);
+  background-color: var(--ea-action-soft);
+  border-color: color-mix(in srgb, var(--ea-action) 38%, transparent);
+}
+.scope-choice[data-active] svg, .scope-controls .tool-dates[data-active] svg {
+  color: var(--ea-action);
+}
+.scope-choice option {
+  color: var(--ea-ink);
+  background: var(--ea-base);
+}
+.main-content .queue-status { margin-inline-start:auto; }
+.main-content .queue-status select {
+  padding-left: 12px;
+  min-height: 38px;
+}
+.scope-reset {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  color:var(--ea-secondary);
+  padding:0 10px;
+  min-height:36px;
+  border-radius:var(--ea-radius-control);
+  font-size:13px;
+  white-space:nowrap;
+}
+.scope-reset:hover { background:var(--ea-hover); color:var(--ea-ink); }
+
+/* Calendar and direct entry share one draft until Apply. */
+.plan-flyout.flyout-dates {
+  width: 360px;
+  max-width: calc(100% - 16px);
+  padding: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.flyout-dates .plan-flyout-heading { padding: 0 0 10px 2px; }
+.date-picker { display:grid; gap:10px; min-width:0; }
+.date-shortcuts {
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px;
+}
+.date-shortcuts button {
+  flex:auto;
+  padding:5px 6px;
+  min-height:30px;
+  color:var(--ea-secondary);
+  background:var(--ea-subtle);
+  border-radius:7px;
+  font-size:12px;
+  white-space:nowrap;
+}
+.date-shortcuts button[aria-pressed=true] {
+  color:var(--ea-action-hover);
+  background:var(--ea-selection);
+  font-weight:600;
+}
+.date-shortcuts button:hover, .date-month button:hover { color:var(--ea-action); background:var(--ea-hover); }
+.date-month, .date-commands {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+.date-month { margin-bottom:-6px; }
+.date-month strong { font-size:14px; }
+.date-month button {
+  display:grid;
+  place-items:center;
+  color:var(--ea-secondary);
+  padding:0;
+  width:34px;
+  height:32px;
+  border-radius:8px;
+}
+.date-grid {
+  display:grid;
+  grid-template-columns:repeat(7, minmax(0, 1fr));
+  text-align:center;
+  gap:3px 0;
+}
+.date-grid > span { color:var(--ea-muted); font-size:12px; line-height:24px; }
+.date-grid button {
+  position:relative;
+  display:grid;
+  place-items:center;
+  min-height:32px;
+  padding:0;
+  color:var(--ea-ink);
+  border-radius:8px;
+}
+.date-grid button[data-outside] { color:var(--ea-muted); }
+.date-grid button::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+.date-grid button[data-range]::before { background:var(--ea-selection); }
+.date-grid button[data-first]::before { left:50%; }
+.date-grid button[data-last]::before { right:50%; }
+.date-grid button span {
+  position:relative;
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  border-radius:9px;
+}
+.date-grid button[aria-current=date] span {
+  box-shadow:inset 0 0 0 1px var(--ea-action);
+  color:var(--ea-action-hover);
+  font-weight:600;
+}
+.date-grid button:hover span { color: var(--ea-action-hover); background:var(--ea-hover); }
+.date-grid button[data-edge] span {
+  background:var(--ea-action);
+  color:var(--ea-action-fg);
+  font-weight:600;
+}
+.date-grid button:focus-visible { outline-offset:-1px; z-index:1; }
+.date-fields {
+  display:grid;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+  gap:6px;
+  align-items:center;
+  color:var(--ea-muted);
+  padding-top:12px;
+  border-top:1px solid var(--ea-line);
+}
+.date-fields input[type=date] {
+  width:100%;
+  min-width:0;
+  font-size:13px;
+  padding:5px 7px;
+}
+.date-error { color:var(--ea-danger); font-size:12px; }
+.date-commands > :first-child { margin-right:auto; padding-inline:4px; }
+.date-commands button { min-height:34px; }
+@media (max-width:760px) {
+  .main-content .scope-controls {
+    display:flex;
+    flex-wrap:wrap;
+  }
+  .scope-controls .scope-choice { flex:1 1 110px; }
+  .scope-controls .scope-choice:first-child { flex-basis:145px; }
+  .main-content .scope-controls .scope-choice select { width:100%; max-width:none; }
+  .scope-controls .tool-dates { flex:1 1 118px; max-width:100%; }
+  .main-content[data-view=home] .scope-controls:not(:has(.scope-reset)) .scope-choice { flex-grow:2; }
+  .scope-reset span {display:none;}
+  .scope-reset {width:40px; justify-content:center;}
+  .scope-controls .tool-dates[data-active] { flex-basis:214px; }
+  .main-content .queue-status { max-width: min(46%,185px); }
+  .main-content .queue-status select { max-width:100%; }
+  .main-content .panel:has(.plan-queue-scroll)>.list-toolbar .query-field { flex: 1 1 46%; min-width:0; }
+}
+@media (pointer:coarse), (max-width:640px) {
+  .scope-controls .tool-dates,.main-content .scope-choice select,.scope-controls .scope-reset { min-height:44px; }
+  .date-grid button, .date-month button { min-height:38px; }
+  .date-shortcuts button { min-height:36px; }
+  .date-commands button { min-height:42px; }
+}
+@media (max-width:365px) {
+  .plan-flyout.flyout-dates {padding:10px;}
+  .scope-controls .scope-choice:not([data-active]) svg:first-child {display:none;}
+  .main-content .scope-controls .scope-choice:not([data-active]) select {padding-left:10px;}
+  .scope-controls .scope-choice:first-child {flex-basis:137px;}
+  .scope-choice svg:last-child {right:7px;}
+  .main-content .scope-choice select { padding-right:24px; }
+  .date-shortcuts button {font-size:11px; padding-inline:4px;}
+  .date-shortcuts:lang(en) button {flex-basis:29%;}
+  .date-fields input[type=date] {padding-inline:3px; font-size:12px;}
+  .date-fields {gap:2px;}
+}
+@media (prefers-reduced-motion: reduce) {
+  .scope-controls .tool-dates, .scope-controls .tool-dates svg:last-child, .main-content .scope-choice select { transition:none; }
+}
+@media (forced-colors: active) {
+  .date-grid button[data-range] { text-decoration:underline; }
+  .date-grid button[data-edge] { outline: 2px solid Highlight; outline-offset:-3px; }
+}

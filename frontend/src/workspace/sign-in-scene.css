@@ -1,0 +1,102 @@
+.sign-in-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.parcel-scene {
+  position: absolute;
+  width: max(100%, min(480px, 130%));
+  left: 50%;
+  bottom: min(0px, calc(50% - 271px));
+  transform: translateX(-50%);
+  mask-image: linear-gradient(90deg, transparent, #000 25% 77%, transparent),
+    linear-gradient(transparent, #000 15%);
+  mask-composite: intersect;
+}
+.parcel-reader, .sign-in-scene__toggle { display: none; }
+
+@media (min-width: 761px) and (prefers-reduced-motion: no-preference) {
+  .sign-in-scene { --parcel-cycle: 8.4s; --parcel-start: -1.15s; --parcel-repeats: infinite; }
+  .sign-in-scene .sign-in-scene__toggle {
+    position: absolute;
+    top: 26px;
+    right: 26px;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    pointer-events: auto;
+    border: 1px solid #ffffff52;
+    border-radius: 50%;
+    background: #0b317a30;
+    color: white;
+  }
+  .sign-in-scene .sign-in-scene__toggle:hover { background: #ffffff30; }
+  .sign-in-scene .sign-in-scene__toggle:focus-visible { outline-color: #fff; }
+  .sign-in-scene__toggle svg { fill: currentColor; }
+  .sign-in-scene[data-paused="true"] .parcel-scene * { animation-play-state: paused; }
+  .parcel-train {
+    animation-timing-function: cubic-bezier(.45, 0, .24, 1);
+    animation-name: parcel-travel;
+  }
+  .parcel-train use:last-child { animation-name: parcel-depart; }
+  @keyframes parcel-depart {
+    0%, 4% { opacity: 1; }
+    11%, 100% { opacity: 0; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .parcel-scene :is(.parcel-train, .parcel-train use:last-child, .parcel-reader, .parcel-beam, .parcel-seal, .parcel-seal path) {
+    animation-duration: var(--parcel-cycle);
+    animation-delay: var(--parcel-start);
+    animation-iteration-count: var(--parcel-repeats);
+    animation-fill-mode: both;
+  }
+  .parcel-reader { display: inline; animation-name: parcel-light; }
+  .parcel-beam { animation-name: parcel-pass; }
+  .parcel-seal { animation-name: parcel-approve; }
+  .parcel-seal path {
+    animation-name: parcel-tick;
+    stroke-dasharray: 40;
+  }
+  @keyframes parcel-travel {
+    0% { transform: translate(-400px, 200px); }
+    25%, 100% { transform: translate(0); }
+  }
+  @keyframes parcel-light {
+    0%, 22%, 54%, 100% { opacity: 0; }
+    28%, 47% { opacity: 1; }
+  }
+  @keyframes parcel-pass {
+    0%, 27% { opacity: 0; transform: translateY(-112px); }
+    31%, 44% { opacity: 1; }
+    49%, 100% { opacity: 0; transform: translateY(0); }
+  }
+  @keyframes parcel-approve {
+    0%, 47% { opacity: 0; transform: scale(.72); }
+    52% { opacity: 1; transform: scale(1.06); }
+    55%, 95% { opacity: 1; transform: scale(1); }
+    100% { opacity: var(--parcel-end, 0); }
+  }
+  @keyframes parcel-tick {
+    0%, 50% { stroke-dashoffset: 40; }
+    55%, 100% { stroke-dashoffset: 0; }
+  }
+}
+
+@media (max-width: 760px) {
+  .sign-in-scene {
+    --parcel-cycle: 4s;
+    --parcel-start: -1s;
+    --parcel-repeats: 1;
+    --parcel-end: 1;
+  }
+  .parcel-scene {
+    left: auto;
+    right: -7%;
+    width: 51%;
+    bottom: 50%;
+    transform: translateY(55%);
+  }
+}

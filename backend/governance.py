@@ -1,5 +1,5 @@
 """Apply the warehouse's published master data and target-stock policy to plan inputs."""
-from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, localcontext
 
 from .numbers import number, serial
 

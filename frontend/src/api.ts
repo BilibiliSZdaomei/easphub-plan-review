@@ -1,4 +1,4 @@
-import {getLanguage,localizedLabels,systemText} from './i18n'
+import {getLanguage,localizedLabels,systemText,tr} from './i18n'
 export const APP_BASE=import.meta.env.BASE_URL.replace(/\/$/,'')
 export const BASE=APP_BASE+'/api/v1'
 let csrf=''
@@ -10,9 +10,21 @@ export async function api<T=any>(path:string,body?:unknown,method?:string,operat
   if(verb!=='GET')headers['Idempotency-Key']=operationKey??crypto.randomUUID()
   if(body!==undefined && !(body instanceof FormData))headers['Content-Type']='application/json'
   const response=await fetch(BASE+path,{method:verb,signal,credentials:'same-origin',headers,body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})
-  const data=await response.json().catch(()=>({}))
+    .catch(cause=>{
+      if(signal?.aborted||!(cause instanceof TypeError))throw cause
+      throw new Error(tr('网络连接中断，请恢复连接后核对操作结果。','Connection lost. Check the result when back online.'))
+    })
+  let data
+  try{
+    data=await response.json()
+  }catch(cause){
+    if(signal?.aborted)throw cause
+    // A proxy login page or a truncated JSON response is not a write receipt.
+    const message=tr('服务器返回的内容不完整，请重新读取并核对结果。','Incomplete server response. Reload the data and check the result.')
+    throw Object.assign(new Error(message),{status:response.status})
+  }
   if(!response.ok){
-    const detail=data.detail
+    const detail=data?.detail
     let message=typeof detail==='string'?detail:detail?.message || '操作未完成，请稍后重试'
     if(Array.isArray(detail?.issues)&&typeof detail.issues[0]==='string')message+='：'+detail.issues.slice(0,3).join('；')
     const error=new Error(message) as Error & {detail:any;status:number};error.detail=detail;error.status=response.status;throw error
@@ -46,7 +58,11 @@ export const reasonLabels=new Map([
   ['其他','其他原因'],
 ])
 export function reasonLabel(code:string){return reasonLabels.has(code)?systemText(reasonLabels.get(code)!):code}
-export function fmt(v:unknown){if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?new Intl.NumberFormat(getLanguage(),{maximumFractionDigits:3}).format(n):String(v)}
+const tableNumbers={
+  'zh-CN':new Intl.NumberFormat('zh-CN',{maximumFractionDigits:3}),
+  en:new Intl.NumberFormat('en',{maximumFractionDigits:3})
+}
+export function fmt(v:unknown){if(v===null||v===undefined||v==='')return '—';const n=Number(v);return Number.isFinite(n)?tableNumbers[getLanguage()].format(n):String(v)}
 export function date(v:string){return v?new Date(v).toLocaleString(getLanguage()==='en'?'en-GB':'zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}):'—'}
 export function formatReviewTime(v:string){return new Date(v).toLocaleString(getLanguage()==='en'?'en-GB':'zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false})}
 

@@ -130,7 +130,7 @@ def table_item(row, version_state, compact=False, package=None):
     # calculation inputs from the paged table response, especially for 全部.
     input_keys = ('material_code','material_name','material_abc','large_value_flag','quantity_step','sea_plan_qty','air_plan_qty')
     result_keys = ('data_status','review_mode','quantity_status','m','advice','turnover_warning','delay_replenishment','matched_keywords','override')
-    item = {key:row[key] for key in ('id','decision','return_requested','return_reason') if key in row}
+    item = {key:row[key] for key in ('id','decision','return_requested','return_reason','return_response') if key in row}
     if row.get('submission_override'):
         item['submission_override'] = {'mode':row['submission_override'].get('mode')}
     return {**item, 'input':{k:source[k] for k in input_keys if k in source},
@@ -214,6 +214,19 @@ def matches_rule(value, kind, rule):
             return False
     return True
 
+PURPOSES={'unanswered','trial','air','value','ABOVE','BELOW'}
+
+
+def purpose_keys(row):
+    from .quantity_review import trial_diff
+    r=row['result']
+    if row.get('return_response')=='unanswered':yield 'unanswered'
+    if trial_diff(row):yield 'trial'
+    if 'AIR' in r['manual_flags']:yield 'air'
+    if r.get('large_value_flag') or row['input'].get('large_value_flag'):yield 'value'
+    if r['quantity_status'] in ('ABOVE','BELOW'):yield r['quantity_status']
+
+
 def review_group_keys(row):
     result=row['result']
     decision=(row.get('decision') or {}).get('status')
@@ -232,10 +245,11 @@ def review_group_keys(row):
 def review_group_progress(items):
     groups={}
     for row in items:
-        reviewed=bool((row.get('decision') or {}).get('status'))
-        for key in set(review_group_keys(row)) - {None}:
-            totals=groups.setdefault(key,{'reviewed':0,'pending':0})
-            totals['reviewed' if reviewed else 'pending']+=1
+        stage='reviewed' if (row.get('decision') or {}).get('status') else 'pending'
+        for key in set(review_group_keys(row)):
+            if key is None:continue
+            if key not in groups:groups[key]={'reviewed':0,'pending':0}
+            groups[key][stage]+=1
     return groups
 
 
@@ -247,32 +261,79 @@ _SOURCE_COLUMNS = frozenset({
 })
 
 
-def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None):
+def review_order(row):
+    result=row['result']
+    priority=(9 if row.get('decision') else 0 if result['data_status']=='ERROR' or result['manual_flags']
+              else 1 if result['quantity_status']=='ABOVE' else 2 if result['quantity_status']=='BELOW' else 3)
+    return priority,row['input']['material_code']
+
+
+def _review_order(items):
+    return sorted(items, key=review_order)
+
+
+def _pending_order(items):
+    return _review_order(row for row in items if not (row.get('decision') or {}).get('status'))
+
+
+def _reviewed_order(items):
+    return _review_order(row for row in items if (row.get('decision') or {}).get('status'))
+
+
+_REVIEW_ORDERS = {'all': _review_order, 'pending': _pending_order, 'reviewed': _reviewed_order}
+
+
+def _draft_order(items):
+    return sorted(items, key=lambda row: not row.get('return_requested'))
+
+
+def _search_terms(items):
+    return [(i['material_code']+' '+str(i.get('material_name') or '')).casefold()
+            for i in map(effective_input, items)]
+
+
+def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None,*,snapshot=None):
     filters={key:({**rule,'values':{option_key(v,TYPES[key]) for v in rule['values']}} if 'values' in rule else rule)
              for key,rule in parse_filters(column_filters).items()}
     if sort_key and sort_key not in TYPES:raise HTTPException(422,'排序字段无效')
     if sort_direction not in ('asc','desc'):raise HTTPException(422,'排序方向无效')
     group,_,review_filter=filter.partition('/')
+    purposes=set(group[4:].split(',')) if group.startswith('any:') else set()
+    if not purposes<=PURPOSES:raise HTTPException(422,'组合筛选无效')
     if review_filter and review_filter not in ('pending','reviewed'):raise HTTPException(422,'复审进度筛选无效')
     search=q.casefold()
     fields=set(filters).union(facets or ())
     if sort_key:
         fields.add(sort_key)
     direct=fields<=_SOURCE_COLUMNS
+    # A normal page turn needs neither merged inputs nor formatted spreadsheet cells.
+    if not fields and not search and reviewing and filter in _REVIEW_ORDERS:
+        build = _REVIEW_ORDERS[filter]
+        return snapshot.project(build) if snapshot else build(items)
+    if not fields and not search and filter=='all':
+        if version_state=='DRAFT':return snapshot.project(_draft_order) if snapshot else _draft_order(items)
+        return list(items)
+    terms=snapshot.project(_search_terms) if search and snapshot else None
+    need_input=bool((search and terms is None) or (direct and fields) or group=='unexplained' or group.startswith('abc:'))
     rows=[]
-    for row in items:
-        r=row['result'];i=effective_input(row)
+    present,missing=[],[]
+    sort_numbers=bool(sort_key and TYPES[sort_key]=='number')
+    for pos,row in enumerate(items):
+        if terms is not None and search not in terms[pos]:continue
+        r=row['result']
         if review_filter and bool(row.get('decision'))!=(review_filter=='reviewed'):continue
-        if search and search not in (i['material_code']+' '+str(i.get('material_name') or '')).casefold():continue
+        i=effective_input(row) if need_input else None
+        if search and terms is None and search not in (i['material_code']+' '+str(i.get('material_name') or '')).casefold():continue
+        if purposes and purposes.isdisjoint(purpose_keys(row)):continue
         if group in ('delay','turnover','attention','pending','reviewed','returned','return_marked','rejected','WITHIN','BELOW','ABOVE','VERIFY','MANUAL','EXEMPT') and group not in review_group_keys(row):continue
         if group=='unexplained' and not submission_issues(i,r):continue
-        if filter=='air' and 'AIR' not in r['manual_flags']:continue
-        if filter=='modified' and not row.get('adjustment'):continue
-        if filter.startswith('abc:') and option_key(i.get('material_abc'),'enum')!=filter[4:].casefold():continue
-        if filter=='ERROR' and r['data_status']!='ERROR':continue
-        if filter=='PENDING' and not r.get('basis_pending'):continue
+        if group=='air' and 'AIR' not in r['manual_flags']:continue
+        if group=='modified' and not row.get('adjustment'):continue
+        if group.startswith('abc:') and option_key(i.get('material_abc'),'enum')!=group[4:].casefold():continue
+        if group=='ERROR' and r['data_status']!='ERROR':continue
+        if group=='PENDING' and not r.get('basis_pending'):continue
         if not fields:
-            rows.append((row,None))
+            rows.append(row)
             continue
         values={k:r.get(k,i.get(k)) for k in fields} if direct else display_row(row,version_state)
         # The system conclusion cell can show a primary decision and two warnings.
@@ -287,25 +348,36 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
                 elif key in facets:
                     raw=values.get(key)
                     facets[key].update(['' if raw is None else str(raw)])
-        if not failed:rows.append((row,values.get(sort_key)))
+        if failed:continue
+        if sort_key:
+            raw=values.get(sort_key)
+            value=numeric(raw) if sort_numbers else str(raw).casefold() if raw is not None else None
+            if value in (None,''):missing.append(row)
+            else:present.append((value,row))
+        else:rows.append(row)
     if sort_key:
-        def value(pair):
-            raw=pair[1]
-            return numeric(raw) if TYPES[sort_key]=='number' else str(raw).casefold() if raw is not None else None
-        present=[x for x in rows if value(x) not in (None,'')];missing=[x for x in rows if value(x) in (None,'')]
-        rows=sorted(present,key=value,reverse=sort_direction=='desc')+missing
+        present.sort(key=lambda pair:pair[0],reverse=sort_direction=='desc')
+        return [row for _,row in present]+missing
+    elif purposes:
+        pass  # Preserve input order across overlapping groups.
     elif reviewing:
-        rows.sort(key=lambda pair:(9 if pair[0].get('decision') else 0 if pair[0]['result']['data_status']=='ERROR' or pair[0]['result']['manual_flags'] else 1 if pair[0]['result']['quantity_status']=='ABOVE' else 2 if pair[0]['result']['quantity_status']=='BELOW' else 3,pair[0]['input']['material_code']))
+        rows.sort(key=review_order)
     elif version_state=='DRAFT':
-        rows.sort(key=lambda pair:not pair[0].get('return_requested'))
-    return [r for r,_ in rows]
+        rows.sort(key=lambda row:not row.get('return_requested'))
+    return rows
 
 
 def column_choices(items, key, search, tab, rules, version_state):
     if key not in TYPES:
         raise HTTPException(422,'筛选字段无效')
     counts = Counter()
-    query_items(items,search,tab,{k:v for k,v in rules.items() if k!=key},version_state=version_state,facets={key:counts})
+    other_rules = {k:v for k,v in rules.items() if k!=key}
+    if not other_rules and not search and tab == 'all' and key in _SOURCE_COLUMNS:
+        for item in items:
+            value = item['result'].get(key, effective_input(item).get(key))
+            counts['' if value is None else str(value)] += 1
+    else:
+        query_items(items,search,tab,other_rules,version_state=version_state,facets={key:counts})
     kind = TYPES[key]
     choices = {}
     for raw, count in counts.items():
@@ -314,4 +386,3 @@ def column_choices(items, key, search, tab, rules, version_state):
             choices[value] = {'value':value, 'label':str(raw).strip() if value else '', 'count':0}
         choices[value]['count'] += count
     return sorted(choices.values(),key=lambda opt:(opt['value']=='', numeric(opt['value']) if kind=='number' else opt['value']))
-

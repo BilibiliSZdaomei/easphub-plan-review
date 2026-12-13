@@ -1,0 +1,272 @@
+.ea-nav-backdrop {
+  display: none;
+}
+@media (max-width: 1200px) {
+  :root {
+    --plan-sidebar-width: 224px;
+  }
+  .main-content {
+    padding: 28px;
+  }
+  .workspace-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .workspace-grid aside {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .parameter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --plan-sidebar-width: 0px;
+  }
+  .main-nav {
+    width: 264px;
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition:
+      transform 0.18s var(--ea-ease),
+      visibility 0.18s;
+  }
+  .ea-sidebar-open .main-nav {
+    visibility: visible;
+    transform: translateX(0);
+  }
+  .ea-nav-backdrop:not([hidden]) {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    background: #0000004d;
+  }
+  .ea-nav-backdrop[hidden] {
+    display: none;
+  }
+  .main-content {
+    padding: 24px 20px 40px;
+  }
+  .page-heading h1,
+  .plan-heading h1 {
+    font-size: 26px;
+  }
+  .page-heading,
+  .heading-inline {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+  .page-heading .actions {
+    flex-wrap: wrap;
+  }
+  .workspace-grid aside,
+  .history-grid,
+  .mapping-grid {
+    grid-template-columns: 1fr;
+  }
+  .stats-strip > button,
+  .stats-strip > div {
+    padding: 16px 12px;
+    gap: 9px;
+  }
+  .stats-strip em {
+    display: block;
+    margin-left: 0;
+  }
+  .stats-strip > button > svg {
+    display: none;
+  }
+  .list-toolbar {
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px;
+  }
+  .plan-table-panel .list-toolbar {
+    position: relative;
+  }
+  .plan-table-panel .list-toolbar .column-settings {
+    position: static;
+  }
+  .plan-table-panel .list-toolbar .column-picker {
+    top: 100%;
+    inset-inline: 12px;
+    width: auto;
+    max-height: min(52dvh, 460px);
+  }
+  .plan-table-panel .expanded-table .material-col {
+    width: clamp(124px, 36vw, 190px);
+    min-width: 124px;
+    max-width: clamp(124px, 36vw, 190px);
+  }
+  .plan-table-panel .material-link {
+    max-width: 100%;
+  }
+  .plan-table-panel .material-col small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .drawer-actions {
+    justify-content: flex-start;
+  }
+  .drawer-queue {
+    margin-inline: 20px;
+  }
+  .diff-toolbar {
+    gap: 10px;
+  }
+  .change-row > summary {
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    gap: 3px 7px;
+    padding-inline: 14px;
+  }
+  .change-row > summary span {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .change-row > summary small {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .change-fields :is(td, th) {
+    padding-inline: 8px;
+  }
+  .search {
+    width: 100%;
+    flex: 1 0 100%;
+  }
+  .list-toolbar > select {
+    margin-left: 0;
+  }
+  .panel-heading,
+  .plan-table-header {
+    padding: 16px;
+  }
+  .stepper {
+    padding: 14px;
+    gap: 10px;
+  }
+  .step-arrow {
+    padding: 0 4px;
+  }
+  .basis-line > span:last-child {
+    margin-left: 0;
+  }
+  .save-bar {
+    left: 16px;
+    bottom: 16px;
+    transform: none;
+    width: calc(100vw - 32px);
+    max-width: none;
+    gap: 10px;
+  }
+  .modal-backdrop {
+    padding: 16px;
+  }
+  .modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - 32px);
+  }
+  .modal-head,
+  .modal-body {
+    padding: 20px;
+  }
+  .drawer-backdrop {
+    padding: 0;
+  }
+  .drawer {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 20px 20px 0 0;
+    max-height: 96dvh;
+    align-self: flex-end;
+  }
+  .drawer-head,
+  .drawer-body {
+    padding: 20px;
+  }
+  .form-grid,
+  .check-grid,
+  .parameter-grid {
+    grid-template-columns: 1fr;
+  }
+  .rule-edit-footer,
+  .trial-controls,
+  .inline-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .submit-summary {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .app-shell > footer {
+    padding: 20px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .login-layout {
+    grid-template-columns: 1fr;
+    padding: 20px 0 40px;
+    gap: 28px;
+  }
+  .login-brand {
+    padding: 24px 0;
+    flex-wrap: wrap;
+  }
+  .login-story h1 {
+    font-size: 30px;
+  }
+  .login-bottom {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .primary,
+  .secondary,
+  .text-button,
+  .icon-button,
+  .main-nav nav > button,
+  .main-nav .management summary,
+  .dropdown button,
+  .filter-tabs button,
+  .drawer-tabs button,
+  .table-footer .icon-button,
+  .table-column-head button {
+    min-height: 44px;
+  }
+  .icon-button,
+  .table-footer .icon-button {
+    min-width: 44px;
+  }
+  input:not([type='checkbox']):not([type='file']),
+  select,
+  textarea,
+  .search input,
+  .plan-table .quantity-input,
+  .scope-controls :is(input, select),
+  .mapping-grid input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .plan-table .quantity-input {
+    min-width: 78px;
+  }
+  .plan-table-panel .plan-table .quantity-input,
+  .table-view-controls select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .column-settings summary,
+  .column-settings .check-row {
+    min-height: 44px;
+  }
+  .plan-scroll {
+    max-height: 65dvh;
+  }
+}
+/* EASPhub Apple application alignment v1.1 END */

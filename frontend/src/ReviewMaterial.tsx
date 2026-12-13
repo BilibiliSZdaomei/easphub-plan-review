@@ -33,6 +33,7 @@ export function PlanQuantity({value,step,disabled,edited,label,onChange}:{
   return <div className={'plan-quantity'+(edited?' edited':'')}>
     <button type="button" aria-label={systemText("减少 ")+label} title={systemText("减少一个订货步长")} disabled={disabled || Number(value)<=0} onClick={()=>adjust(false)}><Minus size={12}/></button>
     <input ref={input} className="quantity-input" aria-label={label} disabled={disabled}
+      aria-keyshortcuts="Enter Shift+Enter" title={tr('回车到下一行，Shift + 回车到上一行','Enter for next row, Shift + Enter for previous row')}
       type="number" min="0" step={Number(step)>0?step:1} value={value} onChange={e=>onChange(e.target.value)}/>
     <button type="button" aria-label={systemText("增加 ")+label} title={systemText("增加一个订货步长")} disabled={disabled} onClick={()=>adjust(true)}><Plus size={12}/></button>
   </div>

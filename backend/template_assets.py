@@ -21,7 +21,7 @@ WORKBOOK_TEMPLATES = {
 
 
 def dated_v3_template(period, lang="zh", package=None, source=None):
-    from .v4 import is_v4
+    from .v4 import is_v4, minimum_stock
     current_v4 = is_v4(package or {})
     new_layout = package is not None and package.get('v3_revision') == '2026-11-30'
     asset,_=WORKBOOK_TEMPLATES["v4" if current_v4 else "v3_1130" if new_layout else "v3"]
@@ -29,6 +29,8 @@ def dated_v3_template(period, lang="zh", package=None, source=None):
     if new_layout:
         # Only the categories, thresholds and approved type exceptions used by Excel leave the server.
         config = {k: package[k] for k in ('params','keywords','overrides') if k in package}
+        if current_v4:
+            config['minimum_stock'] = minimum_stock(package)
         content = _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
         return _with_reference(content, source.payload) if current_v4 and source is not None else content
     render = english_workbook if lang == "en" else _month_headers
@@ -52,9 +54,17 @@ def _configured_1130(asset, revision, months, lang, config_json):
     with ZipFile(BytesIO(content)) as source, ZipFile(output, 'w') as result:
         for entry in source.infolist():
             data = source.read(entry)
-            if entry.filename == 'xl/worksheets/sheet3.xml' and 'keywords' in config:
+            if entry.filename == 'xl/worksheets/sheet2.xml' and 'minimum_stock' in config:
+                title = b'V4-1212' if config['minimum_stock']==0 else b'V4-1211'
+                data = data.replace(b'V4-1130',title).replace(b'V4-1211',title)
+            elif entry.filename == 'xl/worksheets/sheet3.xml' and 'keywords' in config:
                 data = _configured_rules(data, config)
             elif entry.filename == 'xl/worksheets/sheet1.xml' and 'keywords' in config:
+                if config.get('minimum_stock') == 0:
+                    # Only change AH in the generated copy. Do not edit the 1211 original.
+                    import re
+                    data = re.sub(rb'(<c r="AH[0-9]+"[^>]*><f[^>]*>[^<]*?)MAX\(1,ROUND\(',
+                                  rb'\g<1>MAX(0,ROUND(',data)
                 # The bundled template reserves 100 entries. Size its formula ranges to the
                 # published catalogs, including the last entry and an empty catalog.
                 for column, group in (('I', 'maintenance'), ('J', 'manual')):

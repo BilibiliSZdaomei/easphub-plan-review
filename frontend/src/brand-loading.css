@@ -39,10 +39,69 @@
   content:''; display:block; height:100%; width:40%; border-radius:inherit;
   background:var(--ea-action); transform:translateX(75%);
 }
-@media (prefers-reduced-motion:no-preference) {
+.plan-loading {
+  --bone: color-mix(in srgb, var(--ea-muted) 14%, var(--ea-base));
+  padding-top: 4px;
+  pointer-events: none;
+}
+.plan-loading__label {
+  display: flex; gap: 7px; align-items: center; font-size: 13px; color: var(--ea-secondary);
+}
+.plan-loading i { display: block; border-radius: 5px; height: 10px; background: var(--bone); }
+.plan-loading__heading { display: grid; gap: 12px; margin: 13px 0 24px; }
+.plan-loading__heading i:first-child { height: 22px; width: min(66%, 360px); }
+.plan-loading__heading i:last-child { width: min(88%, 530px); }
+.plan-loading__grid {
+  border-radius: var(--ea-radius-panel, 14px);
+  background: var(--ea-base); border: 1px solid var(--ea-line);
+  position: relative; overflow: hidden; max-height: 55dvh;
+}
+.plan-loading__grid > div {
+  display: grid; grid-template-columns: 15% 1fr 12% 10% 8%;
+  column-gap: 6%; align-items: center; height: 54px; padding-inline: 3%;
+  border-top: 1px solid var(--ea-line);
+}
+.plan-loading__grid > div:first-child {
+  grid-template-columns: 18% 12% 12%; height: 62px; border: 0; gap: 3%;
+}
+.plan-loading__grid > div:first-child i { height: 26px; border-radius: 8px; }
+.plan-loading__grid > div:first-child i:first-child { background: var(--ea-action-soft); }
+@media (max-width: 640px) {
+  .plan-loading__grid > div, .plan-loading__grid > div:first-child { grid-template-columns: 24% 1fr 18%; }
+  .plan-loading__grid i:nth-child(n+4) { display: none; }
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .brand-busy__content { animation: wait-in 160ms var(--ea-glide); }
+  .plan-loading { animation: wait-in 140ms 75ms ease-out both; }
+  .plan-loading__grid::after {
+    content: ''; position: absolute; inset: 0 auto 0 0; width: 36%;
+    background: linear-gradient(100deg, transparent, color-mix(in srgb, var(--ea-base) 76%, transparent), transparent);
+    animation: plan-sweep 1.65s 100ms ease-in-out infinite both;
+  }
+  @keyframes wait-in { from { opacity: 0; } }
+  @keyframes plan-sweep { from { transform: translateX(-100%); } to { transform: translateX(285%); } }
   .brand-wait-track::before { animation:easp-wait 1.4s ease-in-out infinite alternate; }
   @keyframes easp-wait { from { transform:translateX(0); } to { transform:translateX(150%); } }
 }
 @media (prefers-reduced-motion:reduce) {
   .spin,.busy svg { animation:none; }
+}
+
+/* Long report reads keep their previous results and scroll position. */
+.work-results { position:relative; }
+.work-results[aria-busy=true]::before, .record-scroll[aria-busy=true]::before {
+  content:''; display:block; height:2px; width:100%; z-index:2; pointer-events:none;
+  background:var(--ea-action); transform:scaleX(.22);
+}
+.work-results[aria-busy=true]::before { position:absolute; top:0; left:0; }
+.record-scroll[aria-busy=true]::before { position:sticky; top:0; margin-bottom:-2px; }
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  .work-results[aria-busy=true]::before, .record-scroll[aria-busy=true]::before {
+    animation:read-pending 1.35s .18s ease-in-out infinite alternate both;
+  }
+  @keyframes read-pending {
+    0% { opacity:0; transform:translateX(-38%) scaleX(.16); }
+    45% { opacity:.72; }
+    100% { opacity:.16; transform:translateX(38%) scaleX(.16); }
+  }
 }

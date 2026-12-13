@@ -4,10 +4,10 @@ import {useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent
 type Column = {key:string; label:string; type:string}
 type Widths = Record<string,number>
 const defaults: Widths = {
-  material_code:104, material_name:144, material_type:76, vehicle_model:80,
-  local_abc:56, material_abc:56, is_key_model:56, large_value_flag:56,
-  maintenance:56, small:56, quantity_status:56, delay_replenishment:56,
-  status:86, decision:86,
+  material_code:136, material_name:144, material_type:76, vehicle_model:80,
+  local_abc:82, material_abc:92, is_key_model:94, large_value_flag:102,
+  maintenance:56, small:56, quantity_status:92, delay_replenishment:94,
+  status:100, decision:98, adjusted_plan:90, lower:64, upper:64,
   attention:112, reason:120, air_reason:120, advice:128, source_note:120, review_note:120,
 }
 const defaultHeight=48
@@ -27,7 +27,7 @@ function widthFor(column:Column, saved:Widths, editable:boolean) {
   // Clamp the displayed width only. A narrower read-only preference survives editing.
   if(Number.isFinite(value))return Math.max(minimum(column.key,editable), Math.min(maximum,Math.round(value)))
   if(hasQuantityEditor(column.key,editable))return 88
-  return defaults[column.key] ?? (column.type==='number' ? 68 : column.type==='enum' ? 72 : 96)
+  return defaults[column.key] ?? (column.type==='number' ? 76 : column.type==='enum' ? 72 : 96)
 }
 function readWidths(storageKey:string):Widths|null {
   try {
@@ -97,12 +97,27 @@ export function useReviewWidths(owner:string, preset:string, view:string, column
   const height=heightProfile.key===heightKey?heightProfile.value:storedHeight()
   const tableRef = useRef<HTMLTableElement>(null)
   const widths:Widths = Object.fromEntries(columns.map(c=>[c.key,widthFor(c,saved,editable)]))
-  const total = check + actions + Object.values(widths).reduce((a,b)=>a+b,0)
+  const [available,setAvailable]=useState(0)
+  let total = check + actions + Object.values(widths).reduce((a,b)=>a+b,0)
+  // Distribute unused desktop space across unsized columns, keeping pinned offsets in pixels.
+  if(preset==='quick' && available>total){
+    const flexible=Object.keys(widths).filter(key=>!(key in saved))
+    const base=flexible.reduce((sum,key)=>sum+widths[key],0)
+    const extra=available-total
+    for(const key of flexible){
+      const add=Math.floor(extra*widths[key]/base)
+      widths[key]+=add
+      total+=add
+    }
+  }
   const pinCode = widths.material_code || 0, pinName = widths.material_name || 0
   useLayoutEffect(()=>{
     const table=tableRef.current, parent=table?.parentElement
     if(!table || !parent) return
-    const sync=()=>updatePinning(table,check,pinCode,pinName)
+    const sync=()=>{
+      setAvailable(parent.clientWidth)
+      updatePinning(table,check,pinCode,pinName)
+    }
     sync()
     const observer=new ResizeObserver(sync)
     observer.observe(parent)
@@ -193,8 +208,13 @@ function DimensionGrip({value,min,max,base,label,title,horizontal=false,keyboard
     aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={value}
     title={title} onClick={e=>e.stopPropagation()} onDoubleClick={e=>{e.preventDefault();e.stopPropagation();save(base)}}
     onKeyDown={e=>{
-      if(e.key==='Escape'&&drag.current){e.preventDefault();e.stopPropagation();finish(true);return}
-      if(drag.current)return
+      // Keep shortcuts such as / and Tab from moving focus during pointer capture.
+      if(drag.current){
+        e.preventDefault()
+        e.stopPropagation()
+        if(e.key==='Escape')finish(true)
+        return
+      }
       if(![decrease,increase,'Home','End'].includes(e.key)) return
       e.preventDefault();e.stopPropagation()
       const next=e.key==='Home'?base:e.key==='End'?max:clamp(value+(e.key===decrease?-1:1)*(e.shiftKey?32:8))

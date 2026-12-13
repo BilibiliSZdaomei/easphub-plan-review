@@ -4,7 +4,7 @@ from pathlib import Path
 
 from sqlalchemy import select
 
-from .db import Warehouse
+from .models import Warehouse
 
 EUROPE = 'EUROPE'
 LEGACY_DEFAULT = 'UK'

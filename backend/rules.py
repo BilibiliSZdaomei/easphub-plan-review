@@ -141,7 +141,7 @@ def upgrade_to_v3_1130(package):
 
 def upgrade_to_v4(package):
     if v4.is_v4(package):
-        return deepcopy(package)
+        return {**deepcopy(package), 'v4_revision':v4.REVISION}
     from .v4_sources import BASELINE_SOURCE
     updated = upgrade_to_v3_1130(package)
     updated.update(model=v4.MODEL,v4_revision=v4.REVISION,v4_source=BASELINE_SOURCE)
@@ -237,6 +237,8 @@ def turnover_sales_basis(item, fields, average):
                 continue
             present = [v for v in values if v is not None]
             if present and sum(present) / len(present) == average:
+                if all(v==v.to_integral_value() for v in present):
+                    return Fraction(sum(map(int,present))), len(present)
                 return sum(map(Fraction, present)), len(present)
     return Fraction(average or 0), 1
 
@@ -253,7 +255,12 @@ def turnover_and_delay(fields, m, future, small, maintenance, params, v3=False, 
     def relative_to_limit(qty, limit):
         if sales_basis is not None:
             total, count = sales_basis
-            value, bound = Fraction(qty) * count, total * Fraction(limit)
+            # Compare exact rational quantities without constructing and reducing
+            # intermediate fractions on each of the four policy boundaries.
+            q_num, q_den = qty.as_integer_ratio()
+            l_num, l_den = limit.as_integer_ratio()
+            value = q_num * count * total.denominator * l_den
+            bound = total.numerator * l_num * q_den
         else:
             with localcontext() as precision:
                 precision.prec = max(precision.prec, 36)
@@ -306,7 +313,7 @@ def v4_fields(item,package,lookup):
         price,volume=item.get('v4_lookup') or (None,None)
         lookup={'fob_usd':price,'unit_cm3':volume}
     return {'v4_basis':lookup,'large_value_flag':v4.label(lookup['fob_usd'],lookup['unit_cm3'],package['params']),
-            'audit_abc':v4.abc(item),'v4_revision':v4.REVISION}
+            'audit_abc':v4.abc(item),'v4_revision':package['v4_revision']}
 
 
 def pending_plan_result(item):
@@ -486,7 +493,7 @@ def calculate(item, package=None, *, lookup=None):
     if lower is not None and upper is not None:
         lower, upper = uk_round(lower), uk_round(upper)
         if current_v4:
-            lower = Decimal(0) if no_stock else max(Decimal(1),lower)
+            lower = Decimal(0) if no_stock else max(Decimal(v4.minimum_stock(package)), lower)
         elif lower > upper:
             errors.append({"field": "rule", "message": "库存下限高于上限，请由规则负责人检查参数"})
     t, sea, air = (fields[k] for k in (supply_field, "sea_plan_qty", "air_plan_qty"))

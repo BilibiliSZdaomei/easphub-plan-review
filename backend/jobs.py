@@ -1,13 +1,10 @@
-from pathlib import Path
-from io import BytesIO
 from copy import deepcopy
-import json
 import time
 import threading
 from sqlalchemy import select, or_, and_, update
-from .db import SessionLocal, Job, Version, Batch, Rule, Snapshot, DATA, now,NotificationEvent,Notification,User
+from .db import SessionLocal, Job, Version, Batch, Rule, DATA, now,NotificationEvent,Notification,User
 from .adapters import parse_file, FIELDS
-from .rules import calculate, serial, number, V3_REQUIRED_SALES
+from .rules import calculate, number, V3_REQUIRED_SALES
 from .roles import has_role
 from .review_recipients import can_receive
 
@@ -61,6 +58,18 @@ def validated_upload(payload, package):
         if (issue['row'], issue['field']) not in existing:
             target = result['issues'] if issue['field'] in V3_REQUIRED_SALES else result['validation']
             target.append(issue)
+    from openpyxl.utils import get_column_letter
+    by_row = {item['source']['row']:item for item in result['items']}
+    positions = result.get('field_positions', {})
+    for group in ('issues','validation'):
+        for issue in result[group]:
+            item = by_row.get(issue['row'],{})
+            field = issue['field']
+            keys = ('sea_plan_qty','air_plan_qty') if field=='plan_quantities' else (field,)
+            original = (item.get('source_formulas') or {}).get(field,{}).get('formula', item.get('source_values',{}).get(field))
+            issue.setdefault('raw_value',str(original)[:160] if original is not None else '')
+            issue.update(severity='block' if group=='issues' else 'review',
+                         cell=', '.join(get_column_letter(positions[k]+1)+str(issue['row']) for k in keys if k in positions))
     result['issues'].sort(key=lambda issue: issue['row'])
     return result
 

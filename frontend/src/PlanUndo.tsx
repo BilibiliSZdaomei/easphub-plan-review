@@ -96,6 +96,7 @@ export function PlanHistoryControls({undo,redo,disabled,onAction}:HistoryProps) 
    if(document.querySelector('[aria-modal="true"], dialog[open]')||(target instanceof HTMLElement&&
       (target.isContentEditable||target.closest('textarea,select,input:not([type=checkbox]):not([type=button]),[role="dialog"]'))))return
    event.preventDefault()
+   window.dispatchEvent(new Event('review-shortcut'))
    onAction(direction)
   }
   window.addEventListener('keydown',shortcut)

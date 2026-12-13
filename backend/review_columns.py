@@ -18,9 +18,21 @@ def _source_headers(directory, file_id, digest, sheet, kind, mapping, stamp):
     return tuple((c.field, _header_title(c)) for c in layout.columns) if original else ()
 
 
-def _month_headers(items, period):
-    sources = {tuple(str(v) for v in labels) for row in items
-               if len(labels := row['input'].get('month_labels') or ()) == 6}
+def _month_sources(items):
+    sources = set()
+    previous = None
+    for row in items:
+        labels = row['input'].get('month_labels') or ()
+        if len(labels) == 6 and labels != previous:
+            previous = labels
+            sources.add(tuple(map(str, labels)))
+            if len(sources) > 1:
+                break  # Mixed historical headers have no single calendar.
+    return sources
+
+
+def _month_headers(items, period, snapshot_rows=None):
+    sources = snapshot_rows.project(_month_sources) if snapshot_rows else _month_sources(items)
     if len(sources) == 1:
         labels = next(iter(sources))
         if not all(re.fullmatch(r'第[1-6]月销量.*', s) for s in labels):
@@ -52,11 +64,11 @@ def _header_title(column):
     return _month_title(value)
 
 
-def review_columns(db, batch, version, rule, snapshot, files, columns):
+def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_rows=None):
     types = {key:kind for key, _, kind in columns}
     kind = 'v4' if rule.package.get('model')=='V4' else 'v3_1130' if is_v3_1130(rule.package) else 'v3' if rule.package.get('model')=='V3' else 'v2'
     template = [(c.field, _header_title(c)) for c in standard_layout(kind).columns]
-    reference = export_layout_reference(db, version, batch.warehouse, snapshot)
+    reference = export_layout_reference(db, version, batch.warehouse, snapshot, snapshot_rows)
     original = ()
     file_id = reference.get('file_id', '')
     source_kind = reference.get('format')
@@ -70,7 +82,7 @@ def review_columns(db, batch, version, rule, snapshot, files, columns):
             mapping = tuple(sorted((reference.get('mapping') or {}).items()))
             original = _source_headers(str(files), file_id, reference['sha256'], reference.get('sheet'),
                                        source_kind, mapping, (stamp.st_size, stamp.st_mtime_ns))
-    months = _month_headers(version.items, batch.period)
+    months = _month_headers(version.items, batch.period, snapshot_rows)
     result = {}
     original_fields = {key for key,_ in original}
     for key, title in (*original, *template):
