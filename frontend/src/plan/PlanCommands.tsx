@@ -4,6 +4,7 @@ import {
   Bookmark,
   Ellipsis,
   FileDown,
+  FileSearch,
   History,
   ListChecks,
   Plus,
@@ -23,6 +24,7 @@ type Props = {
   showBulk: boolean
   hasRows: boolean
   exporting: 'all' | 'filtered' | null
+  onCoverage: () => void
   onBulk: () => void
   onHistory: () => void
   marks: number
@@ -40,6 +42,7 @@ export function PlanCommands({
   showBulk,
   hasRows,
   exporting,
+  onCoverage,
   onBulk,
   onHistory,
   marks,
@@ -144,6 +147,15 @@ export function PlanCommands({
                 {systemText('更换计算依据')}
               </button>
             )}
+            <button
+              onClick={() => {
+                close()
+                onCoverage()
+              }}
+            >
+              <FileSearch size={16} />
+              {tr('缺件覆盖核对', 'Missed parts vs plan')}
+            </button>
             <hr />
             <button
               disabled={!!exporting}

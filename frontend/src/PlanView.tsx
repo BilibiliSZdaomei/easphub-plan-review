@@ -41,6 +41,7 @@ import { PlanHistoryControls, useQuantityDraft, type HistoryDirection } from './
 import SelectionSheet from './plan/SelectionSheet'
 import { saved as readPreference, remember } from './preferences'
 import ReleasedLines from './ReleasedLines'
+import CoverageDialog from './plan/CoverageDialog'
 import ReviewLedger from './ReviewLedger'
 import ReviewPendingLabel from './ReviewPendingLabel'
 import { HandoffProgress, ReviewStatus, ProgressStrip } from './ReviewProgress'
@@ -162,6 +163,7 @@ export default function PlanView({
   }, [drawerOpen])
   const [bulkMode, setBulkMode] = useState(false)
   const [issueListOpen, setIssueListOpen] = useState(false)
+  const [coverageOpen, setCoverageOpen] = useState(false)
   const [tableState, setTableState] = useState<TableState>(EMPTY_TABLE)
   const [capacity, setCapacity] = useState(() => {
     const saved = readPreference('plan-page-size-' + user.id) || ''
@@ -853,6 +855,7 @@ export default function PlanView({
       showBulk={canBulkReview && !selecting}
       hasRows={!!ver.total}
       exporting={exporting}
+      onCoverage={() => setCoverageOpen(true)}
       onBulk={() => setBulkMode(true)}
       onHistory={() => setHistory(true)}
       onLedger={() => setLedgerOpen(true)}
@@ -1612,6 +1615,14 @@ export default function PlanView({
           onItem={openIssue}
           onClose={() => setDialog('')}
           onConfirm={confirmAction}
+        />
+      )}
+      {coverageOpen && (
+        <CoverageDialog
+          key={ver.id}
+          version={ver.id}
+          warehouse={batch.warehouse}
+          onClose={() => setCoverageOpen(false)}
         />
       )}
       {dialog === 'add' && (
