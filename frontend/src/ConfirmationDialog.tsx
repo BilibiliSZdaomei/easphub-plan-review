@@ -1,6 +1,7 @@
 import { tr, systemText } from './i18n'
 import { planMessage } from './planMessages'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useMemo } from 'react'
+import './plan/alert-groups.css'
 import { ChevronDown, ChevronLeft, ChevronRight, CircleAlert } from 'lucide-react'
 import { api, flagLabels } from './api'
 import { Modal, Notice, Busy, useFormExit } from './ui'
@@ -57,9 +58,22 @@ function IssueList({
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
-  const matches = !query
-    ? report.rows
-    : report.rows.filter((row) => (row.material_code + ' ' + row.material_name).toLowerCase().includes(query))
+  const [category, setCategory] = useState('')
+  const { groups, candidates } = useMemo(() => {
+    const groups = new Map<string, number>()
+    const candidates = report.rows
+      .filter((row) => !query || (row.material_code + ' ' + row.material_name).toLowerCase().includes(query))
+      .map((row) => {
+        const tags = new Set([...row.issues.map((i) => i.message), ...row.flags.map((f) => 'flag:' + f)])
+        tags.forEach((tag) => groups.set(tag, (groups.get(tag) || 0) + 1))
+        return { row, tags }
+      })
+    return { groups: [...groups].sort((a, b) => b[1] - a[1]), candidates }
+  }, [query, report.rows])
+  const matches = candidates.filter((item) => !category || item.tags.has(category)).map((item) => item.row)
+  const [expanded, setExpanded] = useState(false)
+  const label = (value: string) =>
+    value.startsWith('flag:') ? flagLabels[value.slice(5)] || value.slice(5) : planMessage(value)
   const size = 20
   const pages = Math.max(1, Math.ceil(matches.length / size))
   const position = Math.min(page, pages)
@@ -80,7 +94,7 @@ function IssueList({
           <ChevronDown size={14} />
         </span>
       </summary>
-      {report.rows.length > size && (
+      {report.rows.length > 1 && (
         <div className="list-toolbar">
           <input
             type="search"
@@ -89,9 +103,51 @@ function IssueList({
             value={search}
             onChange={(e) => {
               setSearch(e.target.value)
+              setCategory('')
               setPage(1)
             }}
           />
+        </div>
+      )}
+      {groups.length > 0 && (
+        <div role="group" className="alert-groups" aria-label={tr('提醒原因', 'Alert reasons')}>
+          <button
+            type="button"
+            aria-pressed={!category}
+            onClick={() => {
+              setCategory('')
+              setPage(1)
+            }}
+          >
+            {tr('全部', 'All')} <b>{candidates.length}</b>
+          </button>
+          {groups
+            .filter(([key], idx) => expanded || idx < 5 || key === category)
+            .map(([key, count]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={category === key}
+                onClick={() => {
+                  setCategory(category === key ? '' : key)
+                  setPage(1)
+                }}
+              >
+                {label(key)}
+                <b>{count}</b>
+              </button>
+            ))}
+          {groups.length > 5 && (
+            <button type="button" onClick={() => setExpanded(!expanded)}>
+              {expanded ? tr('收起', 'Less') : tr('更多原因', 'More reasons')}
+            </button>
+          )}
+          <small>
+            {tr(
+              '同一行可能有多个提醒。筛选仅影响查看，提交范围不变。',
+              'Rows can have several alerts. Filters only change this list.',
+            )}
+          </small>
         </div>
       )}
       <div key={position}>
