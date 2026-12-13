@@ -1,0 +1,42 @@
+.lookup-plans form,
+.lookup-match {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lookup-plans input,
+.lookup-match span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.lookup-plans small {
+  display: block;
+  font-size: 12px;
+  color: var(--ea-secondary);
+  margin-top: 4px;
+}
+.lookup-plans .lookup-match {
+  display: flex;
+  justify-content: space-between;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--ea-canvas);
+}
+.lookup-plans .lookup-match:hover {
+  background: var(--ea-selection);
+}
+.lookup-match svg {
+  color: var(--ea-action);
+}
+@media (max-width: 560px) {
+  .lookup-plans .lookup-match {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .lookup-match span:first-child {
+    grid-column: 1/-1;
+  }
+}

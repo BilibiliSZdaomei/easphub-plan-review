@@ -73,6 +73,37 @@ def batches(ctx=Depends(context, scope="function")):
     return review_workflow.queue(db, user, rows)
 
 
+class MaterialLookup(BaseModel):
+    code: str = Field(min_length=1, max_length=160)
+    versions: list[str] = Field(min_length=1, max_length=12)
+
+
+@plan_reads.post("/material-lookup")
+def material_lookup(data: MaterialLookup, ctx=Depends(context, scope="function")):
+    """Read a bounded slice of visible current versions, without reading hidden plans."""
+    db, user = ctx
+    begin_report_snapshot(db)
+    code = data.code.strip().casefold()
+    demand(bool(code), "请输入物料号")
+    requested = list(dict.fromkeys(data.versions))
+    allowed = set(db.scalars(
+        select(Batch.current_id).where(
+            Batch.current_id.in_(requested), plan_visibility.visible_batch_filter(db, user)
+        )
+    ))
+    demand(allowed == set(requested), "列表已变化，请刷新后重试", 409)
+    matches = []
+    for ident in requested:
+        batch, version = plan_access.read_projection(db, user, ident, rows=True)
+        demand(batch.current_id == ident, "列表已变化，请刷新后重试", 409)
+        found = [r["input"] for r in version.items if r["input"]["material_code"].strip().casefold() == code]
+        if found:
+            item = found[0]
+            matches.append(dict(version=ident, code=item["material_code"], count=len(found),
+                                sea=str(item.get("sea_plan_qty") or 0), air=str(item.get("air_plan_qty") or 0)))
+    return matches
+
+
 @router.get("/plan-preview")
 def plan_preview(
     warehouse: str, period: str, snapshot_id: str = "", ctx=Depends(context, scope="function")
