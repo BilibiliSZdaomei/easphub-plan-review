@@ -1,0 +1,28 @@
+.handoff-brief summary {
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--ea-action);
+  font-size: 13px;
+  padding: 6px 0;
+}
+.handoff-brief textarea {
+  width: 100%;
+  font-size: 13px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.handoff-brief .brief-output {
+  background: var(--ea-canvas);
+  margin-block: 9px;
+}
+.handoff-brief > div {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.handoff-brief small {
+  color: var(--ea-secondary);
+  font-size: 12px;
+}
