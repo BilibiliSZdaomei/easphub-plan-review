@@ -16,6 +16,7 @@ import { api, completedStates, date, planStateLabel, waitJob } from './api'
 import BasisDialog from './BasisDialog'
 import ConfirmationDialog from './ConfirmationDialog'
 import CopyPlan from './CopyPlan'
+import ChangeReceipt from './plan/ChangeReceipt'
 import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
 import { getLanguage, systemMessage, systemText, tr } from './i18n'
@@ -1452,10 +1453,7 @@ export default function PlanView({
       </div>
       {dirty && (
         <div className="save-bar" data-usage-target="save">
-          <span>
-            <span className="unsaved-dot" />
-            {Object.keys(edits).length} {systemText('行修改尚未保存')}
-          </span>
+          <ChangeReceipt edits={edits} rows={ver.items} busy={busy} revert={setNumber} />
           <span className="spacer" />
           <span className="save-keys">
             <kbd>Enter</kbd>

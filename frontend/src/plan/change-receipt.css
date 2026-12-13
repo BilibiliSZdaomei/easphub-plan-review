@@ -1,0 +1,21 @@
+.receipt-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 34px;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--ea-line);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.change-receipt small {
+  display: block;
+  color: var(--ea-secondary);
+  font-size: 12px;
+}
+.receipt-change b {
+  color: var(--ea-action);
+}
+.receipt-change button:hover {
+  background: var(--ea-hover);
+}
