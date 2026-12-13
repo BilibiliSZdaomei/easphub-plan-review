@@ -1389,7 +1389,7 @@ export default function PlanView({
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" size={14}/>
+            <ChevronDown aria-hidden="true" size={14} />
           </label>
           <span className="plan-page-range">
             <span>{systemText('显示')} </span>
@@ -1495,6 +1495,7 @@ export default function PlanView({
         <ItemDrawer
           key={detail.id}
           row={detail}
+          warehouse={batch.warehouse}
           ver={ver}
           tab={detailTab}
           setTab={setDetailTab}
