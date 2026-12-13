@@ -129,8 +129,10 @@ def tab_filter(rows, tab):
     return {"all": True, "unread": rows.c.seen.is_(False), "action": rows.c.action.is_not(None)}[tab]
 
 
-def inbox(db, user, tab="all", warehouse="", kind="", page=1, size=20):
+def inbox(db, user, tab="all", warehouse="", kind="", page=1, size=20, *, batch_id=""):
     rows = inbox_rows(db, user, warehouse, kind)
+    if batch_id:
+        rows = select(rows).where(rows.c.batch_id == batch_id).subquery()
     before = now()
     visible = rows.c.delivered_at <= before
     all_count, unread, action, action_unread = db.execute(

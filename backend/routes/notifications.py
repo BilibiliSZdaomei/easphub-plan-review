@@ -43,12 +43,13 @@ def notification_inbox(
     kind: str = "",
     page: int = 1,
     size: int = 20,
+    batch_id: str = "",
     ctx=Depends(context, scope="function"),
 ):
     from ..notification_inbox import inbox
 
     demand(1 <= size <= 100, "通知页大小无效")
-    return inbox(*ctx, tab, warehouse, kind, page, size)
+    return inbox(*ctx, tab, warehouse, kind, page, size, batch_id=batch_id)
 
 
 @router.post("/notification-inbox/seen")
