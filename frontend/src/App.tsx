@@ -693,6 +693,7 @@ export default function App() {
         <ActionFeedback message={toast} onDismiss={dismissToast} />
         {newOpen && (
           <NewPlan
+            batches={batches}
             warehouses={warehouses}
             initialWarehouse={scopeWarehouse}
             onClose={() => setNewOpen(false)}

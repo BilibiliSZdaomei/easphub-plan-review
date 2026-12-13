@@ -1,3 +1,5 @@
+import PeriodPeers from './PeriodPeers'
+import type { BatchSummary } from './types'
 import { ArrowRight } from 'lucide-react'
 import { FormEvent, useEffect, useState } from 'react'
 import { api, localDay } from '../api'
@@ -10,10 +12,12 @@ import { CreationPreview } from '../Workflow'
 export default function NewPlan({
   warehouses,
   initialWarehouse,
+  batches,
   onClose,
   onCreated,
 }: {
   warehouses: any[]
+  batches: BatchSummary[]
   initialWarehouse: string
   onClose: () => void
   onCreated: (b: any) => void
@@ -204,7 +208,13 @@ export default function NewPlan({
             </label>
           )}
         </details>
-        <CreationPreview warehouse={warehouse} period={period} snapshot={snapshot} onRule={setExpectedRule} />
+        <CreationPreview
+          warehouse={warehouse}
+          period={period}
+          snapshot={snapshot}
+          onRule={setExpectedRule}
+          peers={<PeriodPeers items={batches} warehouse={warehouse} period={period} />}
+        />
         <div className="modal-actions">
           <button type="button" className="secondary" disabled={busy} onClick={close}>
             {systemText('取消')}
