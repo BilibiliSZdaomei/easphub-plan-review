@@ -29,6 +29,7 @@ import { StageTime } from '../Workflow'
 import UpdateDates from './UpdateDates'
 import { collectQueue, type QueueContext } from './queue'
 import type { Warehouse } from './types'
+import MaterialLookup from './MaterialLookup'
 import type { useQueueFilters } from './useQueueFilters'
 
 type Props = Omit<QueueContext, 'filters'> & {
@@ -269,6 +270,12 @@ export default function PlanQueue({
                 {visible.length} {planUnit(visible.length)}
               </span>
             </div>
+            {view !== 'home' && (
+              <MaterialLookup
+                rows={visible}
+                show={(b, code) => openBatch(b.id, false, { section: 'material', round: b.current_id, code })}
+              />
+            )}
             {view === 'home' && (
               <button className="text-button" onClick={() => nav('plans', 'all', true)}>
                 {systemText('全部计划')}
