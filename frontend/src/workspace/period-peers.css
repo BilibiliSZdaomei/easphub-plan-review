@@ -1,0 +1,37 @@
+.period-peers {
+  margin-block: 6px;
+  max-height: 204px;
+  overflow: auto;
+}
+.period-peers summary {
+  cursor: pointer;
+  color: var(--ea-action);
+  font-weight: 600;
+}
+.period-peers a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 4px;
+  border-bottom: 1px solid var(--ea-line);
+  text-decoration: none;
+  color: var(--ea-action);
+  font-size: 13px;
+}
+.period-peers strong,
+.period-peers small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--ea-ink);
+}
+.period-peers small {
+  color: var(--ea-secondary);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.period-peers a:hover {
+  background: var(--ea-hover);
+}

@@ -110,11 +110,13 @@ export function CreationPreview({
   period,
   snapshot,
   copy,
+  peers,
   onRule,
 }: {
   warehouse: string
   period: string
   snapshot?: string
+  peers?: React.ReactNode
   copy?: boolean
   onRule?: (id: string) => void
 }) {
@@ -172,9 +174,10 @@ export function CreationPreview({
                   '同仓同期已有 ' + data.total + ' 份计划，可继续创建',
                   'Same period and warehouse: ' + data.total + ' plans. You can still create another.',
                 )}{' '}
-                · {data.existing.join(' / ')}
+                {!peers && data.existing.join(' / ')}
               </p>
             )}
+            {data.total > 0 && peers}
             {copy && (
               <small>
                 {tr(
