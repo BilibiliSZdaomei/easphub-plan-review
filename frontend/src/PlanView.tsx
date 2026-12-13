@@ -1571,6 +1571,13 @@ export default function PlanView({
       {rejectPopover}
       {dialog === 'transfer' && reviewing && (
         <ReviewTransfer
+          plan={{
+            id: batchId,
+            number: batch.number,
+            title: batch.title,
+            seq: ver.seq,
+            warehouse: batch.warehouse,
+          }}
           versionId={ver.id}
           handoff={ver.handoff}
           progress={progress}
