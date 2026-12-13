@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import PageNavigator from './PageNavigator'
+import NextReview from './plan/NextReview'
 import { useReviewVisit, type ReviewExit } from './plan/useReviewVisit'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { api, completedStates, date, planStateLabel, waitJob } from './api'
@@ -93,6 +94,7 @@ export default function PlanView({
 }) {
   const focus = usePlanFocus(notify)
   const entryTarget = useRef(planDestination)
+  const [finishedHere, setFinishedHere] = useState('')
   const [q, setQ] = useState(planDestination?.section === 'material' ? planDestination.code : ''),
     [filter, setFilter] = useState('all'),
     [page, setPage] = useState(1),
@@ -761,6 +763,7 @@ export default function PlanView({
       }
       notify(result.join(' · '))
     } else if (dialog === 'finalize' && r.state === 'APPROVED') {
+      setFinishedHere(ver.id)
       notify(systemText('已整单通过'), 'success', { side: 'reviewer', planTitle: batch.title })
     } else if (dialog === 'return' && r.released_count) {
       notify(
@@ -1144,6 +1147,9 @@ export default function PlanView({
           )}
         </div>
       )}
+      {finishedHere === ver.id && ver.state === 'APPROVED' && batch.current_id === ver.id && (
+        <NextReview uid={user.id} completed={batchId} jump={onOpenBatch} back={onBack} />
+      )}
       {ver.id !== batch.current_id && (
         <div className="historical-context">
           <span>
@@ -1389,7 +1395,7 @@ export default function PlanView({
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" size={14}/>
+            <ChevronDown aria-hidden="true" size={14} />
           </label>
           <span className="plan-page-range">
             <span>{systemText('显示')} </span>
