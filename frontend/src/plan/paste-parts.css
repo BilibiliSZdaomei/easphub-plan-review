@@ -1,0 +1,26 @@
+.paste-parts textarea {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  font: 14px/1.55 monospace;
+  resize: vertical;
+}
+.paste-parts strong,
+.paste-open[aria-pressed='true'] {
+  color: var(--ea-action);
+}
+.paste-open[aria-pressed='true'] {
+  background: var(--ea-selection);
+}
+.paste-parts small {
+  color: var(--ea-muted);
+}
+.plan-head-tools > .paste-open {
+  flex: 0 0 auto;
+}
+@media (max-width: 700px) {
+  .plan-head-tools > .paste-open {
+    padding: 4px;
+    min-width: 30px;
+  }
+}

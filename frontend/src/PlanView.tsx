@@ -8,6 +8,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import PasteParts from './plan/PasteParts'
 import PageNavigator from './PageNavigator'
 import { useReviewVisit, type ReviewExit } from './plan/useReviewVisit'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -1309,6 +1310,22 @@ export default function PlanView({
             }
           />
           <div className="actions plan-head-tools">
+            <PasteParts
+              key={ver.id}
+              version={ver.id}
+              disabled={busy || staleRows}
+              active={!!tableState.filters.material_code?.values}
+              apply={(values) =>
+                proceed(() => {
+                  setQ('')
+                  typedQuery.current = ''
+                  setSelected(new Set())
+                  setBulkMode(false)
+                  setFilter('all')
+                  changeTable({ ...tableState, filters: { material_code: { values } } })
+                })
+              }
+            />
             <TableViewControls
               preset={view.preset}
               hasCustom={view.columns.length > 0}
@@ -1389,7 +1406,7 @@ export default function PlanView({
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" size={14}/>
+            <ChevronDown aria-hidden="true" size={14} />
           </label>
           <span className="plan-page-range">
             <span>{systemText('显示')} </span>
