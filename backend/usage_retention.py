@@ -5,6 +5,7 @@ import time
 
 from sqlalchemy import delete, select, tuple_
 
+from .models import ReviewVisit
 from .db import SessionLocal, UsageDay, UsageMetric, UsagePresence, UsageReceipt
 
 _lock = Lock()
@@ -19,6 +20,7 @@ def prune(db, stamp, limit=100):
     pending = False
     for model,column,cutoff in ((UsageReceipt,UsageReceipt.expires,stamp),
                                 (UsagePresence,UsagePresence.last_seen,stamp - ONLINE_SECONDS),
+                                (ReviewVisit,ReviewVisit.day,start),
                                 (UsageMetric,UsageMetric.day,start),(UsageDay,UsageDay.day,start)):
         keys = list(model.__table__.primary_key.columns)
         expired = db.execute(select(*keys).where(column < cutoff).order_by(column,*keys).limit(limit)).all()

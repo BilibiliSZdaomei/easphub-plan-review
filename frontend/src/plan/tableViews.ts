@@ -1,0 +1,144 @@
+export const IDENTITY_COLUMNS = ['material_code', 'material_name']
+const DEFAULT_COLUMNS = [
+  ...IDENTITY_COLUMNS,
+  'local_abc',
+  'status',
+  'sea_plan_qty',
+  'air_plan_qty',
+  'future_qty',
+  'attention',
+  'decision',
+]
+const INVENTORY_COLUMNS = [
+  ...IDENTITY_COLUMNS,
+  'on_hand_qty',
+  'in_transit_qty',
+  'on_order_qty',
+  'open_order_net_qty',
+  'net_supply_before_plan',
+  'sea_plan_qty',
+  'air_plan_qty',
+  'future_qty',
+  'lower',
+  'upper',
+  'm',
+  'vehicle_parc',
+  'on_hand_months',
+  'future_days',
+  'delay_replenishment',
+  'turnover_warning',
+]
+const ALL_COLUMNS = [
+  ...IDENTITY_COLUMNS,
+  'material_abc',
+  'open_order_net_qty',
+  'net_supply_before_plan',
+  'sea_plan_qty',
+  'air_plan_qty',
+  'future_qty',
+  'lower',
+  'upper',
+  'status',
+  'attention',
+  'm',
+  'pipeline_days',
+  'future_days',
+  'is_key_model',
+  'avg_sales_3m',
+  'avg_sales_6m',
+  'fleet_qty',
+  'future_fleet_qty',
+  'turnover_warning',
+  'vehicle_model',
+  'vehicle_parc',
+  'on_hand_months',
+  'delay_replenishment',
+  'advice',
+  'source_note',
+  'on_hand_qty',
+  'in_transit_qty',
+  'on_order_qty',
+  'replacement_rate',
+  'replacement_target',
+  'sales_target',
+  'decision',
+  'reason',
+  'air_reason',
+  'override',
+]
+
+export function withMaterialColumns(columns: unknown): string[] {
+  const saved = Array.isArray(columns)
+    ? columns.filter((key): key is string => typeof key === 'string')
+    : DEFAULT_COLUMNS
+  return [...new Set([...IDENTITY_COLUMNS, ...saved])]
+}
+
+export type Column = { key: string; label: string; type: string; sheet?: boolean; english?: string }
+export type ViewPreset = 'quick' | 'inventory' | 'all' | 'custom'
+type ViewPreference = { preset: ViewPreset; columns: string[] }
+export type Density = 'compact' | 'standard'
+export function sameColumns(a: string[], b: string[]) {
+  return a.length === b.length && a.every((key, index) => key === b[index])
+}
+export const viewPreferenceKey = (owner: string) => 'plan-columns-v4-' + owner
+
+export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewPreference {
+  try {
+    const storage = store ?? localStorage
+    const preference = storage.getItem(viewPreferenceKey(owner))
+    const current = JSON.parse(preference || storage.getItem('plan-columns-v3-' + owner) || 'null')
+    // Start legacy sheet users on essentials once, preserving inventory and custom layouts.
+    if (!preference && ['all', 'sheet'].includes(current?.preset)) return { preset: 'quick', columns: [] }
+    if (
+      current &&
+      ['quick', 'inventory', 'all', 'custom'].includes(current.preset) &&
+      Array.isArray(current.columns)
+    )
+      return current
+    const old = withMaterialColumns(JSON.parse(storage.getItem('plan-columns-v2-' + owner) || 'null'))
+    for (const [preset, keys] of [
+      ['quick', DEFAULT_COLUMNS],
+      ['inventory', INVENTORY_COLUMNS],
+      ['all', ALL_COLUMNS],
+    ] as const) {
+      if (
+        [[], ['local_abc'], ['open_order_net_qty'], ['net_supply_before_plan']].some((omit) => {
+          const candidate = keys.filter((k) => !omit.includes(k))
+          return preset === 'all'
+            ? candidate.length === old.length && candidate.every((k) => old.includes(k))
+            : sameColumns(old, candidate)
+        })
+      )
+        return { preset: preset === 'all' ? 'quick' : preset, columns: [] }
+    }
+    return { preset: 'custom', columns: old }
+  } catch {
+    return { preset: 'quick', columns: [] }
+  }
+}
+export function viewColumns(
+  pref: ViewPreference,
+  catalog: Column[],
+  currentBasis: string,
+  role: 'review' | 'plan' | '' = '',
+) {
+  const quick =
+    role === 'review'
+      ? ['status', 'sea_plan_qty', 'air_plan_qty', 'lower', 'upper', 'adjusted_plan', 'decision']
+      : role === 'plan'
+        ? ['status', 'sea_plan_qty', 'air_plan_qty', 'future_qty', 'attention', 'reason']
+        : DEFAULT_COLUMNS
+  const keys = new Set(catalog.map((c) => c.key))
+  const saved =
+    pref.preset === 'all'
+      ? catalog.filter((c) => c.sheet).map((c) => c.key)
+      : pref.preset === 'quick'
+        ? quick
+        : pref.preset === 'inventory'
+          ? INVENTORY_COLUMNS
+          : pref.columns.map((k) =>
+              ['net_supply_before_plan', 'open_order_net_qty'].includes(k) ? currentBasis : k,
+            )
+  return withMaterialColumns(saved.filter((k) => keys.has(k)))
+}

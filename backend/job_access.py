@@ -1,0 +1,72 @@
+"""Resolve job permissions and check completed import inputs."""
+
+from fastapi import HTTPException
+from sqlalchemy import select
+
+from . import snapshot_scope
+from .db import (
+    Batch,
+    Job,
+    Rule,
+    Snapshot,
+    Version,
+)
+from .exceptions import demand
+from .jobs import validated_upload
+from .plans import access as plan_access
+from .roles import has_role
+
+
+def import_role(kind):
+    return "PLANNER" if kind == "plan" else "REVIEWER"
+
+
+def job_access(db, user, job_id):
+    j = db.get(Job, job_id)
+    demand(j is not None, "任务不存在", 404)
+    snapshot_scope.authorize(db, user, j.warehouse)
+    published = (
+        j.kind == "import"
+        and j.payload.get("kind") != "plan"
+        and j.committed_id
+        and db.get(Snapshot, j.committed_id)
+    )
+    may_read_published = bool(published and has_role(user, "REVIEWER"))
+    demand(j.user_id == user.id or has_role(user, "ADMIN") or may_read_published, "没有该文件任务权限", 403)
+    if j.kind == "export" or j.payload.get("kind") == "plan":
+        batch_id = j.payload.get("batch_id")
+        version_id = j.payload.get("version_id") or (j.committed_id if j.kind == "import" else None)
+        # Older exports can retain the batch number only.
+        number = (j.payload.get("metadata") or {}).get("批次") if j.kind == "export" else None
+        if not batch_id and version_id:
+            batch_id = db.scalar(select(Version.batch_id).where(Version.id == version_id))
+        elif not batch_id and number:
+            batch_id = db.scalar(select(Batch.id).where(Batch.number == number))
+        if batch_id:
+            plan_access.batch_access(db, user, batch_id)
+        else:
+            unbound_upload = j.kind == "import" and not version_id
+            demand(unbound_upload and j.user_id == user.id, "无法确认该文件的计划权限", 403)
+    return j
+
+
+def checked_import_result(db, job):
+    result = job.result
+    if (
+        job.payload["kind"] == "plan"
+        and not job.committed_id
+        and not (
+            result.get("plan_quantities_checked")
+            and result.get("plan_adjustments_checked")
+            and result.get("quantity_receipt_version") == 2
+        )
+    ):
+        # Re-read the archived upload; old previews did not retain the user's adjustment cells.
+        try:
+            rule_id = job.payload.get("validation_rule_id")
+            rule = db.get(Rule, rule_id) if rule_id else None
+            checked = validated_upload(job.payload, rule.package if rule else None)
+        except (FileNotFoundError, ValueError) as exc:
+            raise HTTPException(422, "请重新上传该计划文件以核对申报数量和调整后计划") from exc
+        job.result = {**result, **checked}
+    return job.result

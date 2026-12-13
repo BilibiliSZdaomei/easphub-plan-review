@@ -18,7 +18,9 @@ if ($existing) {
     if ($health.demo) {
         throw '旧版演示服务正在运行。请先停止计划审核，再启动账号工作区。'
     } else {
-        Write-Host "计划审核已运行：$url"
+        $expectedVersion = (Get-Content -LiteralPath (Join-Path $projectPath 'frontend\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
+        if ($health.version -ne $expectedVersion) { Write-Warning "当前运行 $($health.version)，此目录为 $expectedVersion。切换前请先备份并核对数据。" }
+        Write-Host "计划审核 $($health.version) 已运行  $url"
         if (-not $NoBrowser) { Start-Process $url }
         exit 0
     }
@@ -47,7 +49,12 @@ function Test-PlanFrontend([string]$Directory) {
     try {
         $build = Get-Content -LiteralPath $manifest -Raw -Encoding utf8 | ConvertFrom-Json
         $expected = Get-Content -LiteralPath (Join-Path $projectPath 'frontend\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-        return $build.version -eq $expected.version -and $build.review_model -eq 'V4' -and $build.market_scope -eq 'EUROPE' -and $build.account_mode -eq 'managed' -and $build.ui_revision -eq 64
+        return ($build.version -eq $expected.version -and
+                $build.base_path -eq '/plan-review' -and
+                $build.review_model -eq $expected.planReview.review_model -and
+                $build.market_scope -eq $expected.planReview.market_scope -and
+                $build.account_mode -eq $expected.planReview.account_mode -and
+                $build.ui_revision -eq $expected.planReview.ui_revision)
     }
     catch { return $false }
 }
@@ -83,7 +90,7 @@ for ($i=0; $i -lt 40; $i++) {
         if ($health.app -eq 'plan-review') {
             $listener = Get-NetTCPConnection -State Listen -LocalPort 3350 | Select-Object -First 1
             @{pid=$listener.OwningProcess;launcher=$created.Id;project=$projectPath;port=3350;url=$url} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dataPath 'server.json') -Encoding UTF8
-            Write-Host "计划审核已启动：$url"
+            Write-Host "计划审核 $($health.version) 已启动  $url"
             if (-not $NoBrowser) { Start-Process $url }
             exit 0
         }

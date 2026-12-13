@@ -2,13 +2,19 @@
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 MODEL = 'V4'
-REVISION = '2026-12-11'
+FIRST_REVISION = '2026-12-11'
+REVISION = '2026-12-12'
 THRESHOLDS = {'large_volume_cm3':250000, 'high_price_usd':200, 'medium_price_usd':100}
 V4_NO_STOCK = ('侧围总成','大梁式车架')
 
 
 def is_v4(package):
-    return package.get('model') == MODEL and package.get('v4_revision') == REVISION
+    return package.get('model') == MODEL and package.get('v4_revision') in (FIRST_REVISION, REVISION)
+
+
+def minimum_stock(package):
+    """Preserve the historical one-unit floor only on the original revision."""
+    return 1 if package.get('v4_revision') == FIRST_REVISION else 0
 
 
 def abc(item):

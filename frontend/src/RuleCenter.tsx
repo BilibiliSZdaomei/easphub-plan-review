@@ -11,7 +11,8 @@ import ReviewPendingLabel from './ReviewPendingLabel'
 import {Modal,Notice,Badge,Busy} from './ui'
 import SnapshotPicker,{sortSnapshots} from './SnapshotPicker'
 
-import CreateRule,{RuleFields,collectPackage,initialSource,overrideText,RuleScopeLabel} from './RuleForm'
+import CreateRule,{RuleFields,collectPackage,initialSource,overrideText,RuleScopeLabel,type Warehouse} from './RuleForm'
+import MaterialStandards from './MaterialStandards'
 
 function deletionReason(code:string){
  switch(code){
@@ -56,7 +57,8 @@ function MarketCoverage({warehouses,coverage,rules}:{warehouses:any[];coverage:R
  </details>
 }
 
-export default function RuleCenter({warehouses,warehouse,notify,user,onDirty}:{warehouses:any[];warehouse:string;notify:(s:string)=>void;user:any;onDirty:(dirty:boolean)=>void}){
+export default function RuleCenter({warehouses,warehouse,notify,user,onDirty,materials=false}:{warehouses:any[];warehouse:string;notify:(s:string)=>void;user:any;onDirty:(dirty:boolean)=>void;materials?:boolean}){
+ const [materialWarehouse,setMaterialWarehouse]=useState<Warehouse>()
  const [v3Defaults,setV3Defaults]=useState<Record<string,string|number>>({})
  const [v2Defaults,setV2Defaults]=useState<Record<string,string|number>>({})
  const [coverage,setCoverage]=useState<Record<string,string|null>|null>(null)
@@ -132,7 +134,11 @@ export default function RuleCenter({warehouses,warehouse,notify,user,onDirty}:{w
  const visibleVersions=list.filter(r=>versionView==='current'?(r.active||r.state==='DRAFT'):!r.active&&r.state!=='DRAFT')
  const localWarehouse=warehouse || (warehouses.length===1?warehouses[0].code:'')
  const defaultSource=initialSource(published,coverage||{},localWarehouse)
- function openCreator(source:any){setCreating(list.find(rule=>rule.id===source.id)||source);setError('')}
+ function openCreator(source:any,forWarehouse?:Warehouse){
+  setMaterialWarehouse(forWarehouse)
+  setCreating(list.find(rule=>rule.id===source.id)||source);setError('')
+  window.scrollTo({top:0,behavior:'instant'})
+ }
  function savedNew(r:any){
   setCreating(null);setVersionView('current');choose(r);setList(items=>[r,...items]);load().catch(e=>setError(e.message));notify(systemText('新标准已保存为草稿'))
  }
@@ -142,11 +148,17 @@ export default function RuleCenter({warehouses,warehouse,notify,user,onDirty}:{w
    action('save',()=>api('/rules/'+selected.id,{revision:selected.revision,package:edited,note},'PATCH'),'规则草稿已保存')
   } catch(e:any){setError(e.message)}
  }
- if(creating)return <CreateRule initial={creating} sources={published} warehouses={warehouses} localWarehouse={localWarehouse} labels={labels}
+ if(creating)return <CreateRule initial={creating} sources={published} warehouses={warehouses} localWarehouse={localWarehouse} labels={labels} materialWarehouse={materialWarehouse}
    v2Defaults={v2Defaults} v3Defaults={v3Defaults} onCreated={savedNew} onClose={()=>setCreating(null)} onDirty={onDirty}/>
- return <><div className="page-heading"><div><h1>{systemText("审核标准")}</h1></div>
+ if(materials&&!selected)return <>
+  <div className="page-heading"><h1>{systemText('物料主数据')}</h1></div>
+  {error&&<Notice message={error} tone="error"/>}
+  {coverage?<MaterialStandards rules={list} coverage={coverage} warehouses={warehouses}
+    create={openCreator} resume={r=>{choose(r);window.scrollTo({top:0,behavior:'instant'})}}/>:!error&&<Busy/>}
+ </>
+ return <><div className="page-heading"><div><h1>{systemText(materials?'物料主数据':'审核标准')}</h1></div>
   {!selected&&canEdit&&<button className="primary" disabled={!defaultSource} onClick={()=>openCreator(defaultSource)}><Plus size={16}/>{systemText("新建标准")}</button>}
- </div>{error&&<Notice message={error} tone="error"/>}{selected?<><div className="rule-title"><button className="back-link" disabled={busy} onClick={backToList}><ArrowLeft size={15}/>{systemText("返回标准列表")}</button><span className="spacer"/>{disableAction(selected,true)}{deleteAction(selected,true)}<RuleBadge rule={selected}/></div><section className="panel"><div className="panel-heading"><div><h2>{selected.name}</h2><span><RuleScopeLabel rule={selected} warehouses={warehouses}/></span></div>{!draft&&selected.state!=='ARCHIVED'&&canEdit&&<button className="secondary" onClick={()=>openCreator(selected)}><Plus size={15}/>{systemText("基于此标准新建")}</button>}</div><div className="rule-intro">{(pkg.model==='V3'||pkg.model==='V4')?(usesOpenOrders(pkg)?systemText('未来库存＝在库数量＋未清数量＋海运计划＋空运计划。'):pkg.v3_revision?systemText("未来库存＝审核前净额＋海运计划＋空运计划。"):systemText("历史 V3 未来库存＝在库数量＋审核前净额＋海运计划。")):systemText("目标库存 X/Y 取自数据快照。下列月数用于审核判断。")}</div><RuleFields key={selected.id} warehouse={selected.scope==='WAREHOUSE'?selected.scope_code:undefined} pkg={pkg} labels={labels} overrides={overrides} disabled={!draft||!canEdit||busy}
+ </div>{error&&<Notice message={error} tone="error"/>}{selected?<><div className="rule-title"><button className="back-link" disabled={busy} onClick={backToList}><ArrowLeft size={15}/>{materials?tr('返回物料主数据','Back to material master data'):systemText("返回标准列表")}</button><span className="spacer"/>{disableAction(selected,true)}{deleteAction(selected,true)}<RuleBadge rule={selected}/></div><section className="panel"><div className="panel-heading"><div><h2>{selected.name}</h2><span><RuleScopeLabel rule={selected} warehouses={warehouses}/></span></div>{!draft&&selected.state!=='ARCHIVED'&&!materials&&canEdit&&<button className="secondary" onClick={()=>openCreator(selected)}><Plus size={15}/>{systemText("基于此标准新建")}</button>}</div><div className="rule-intro">{(pkg.model==='V3'||pkg.model==='V4')?(usesOpenOrders(pkg)?systemText('未来库存＝在库数量＋未清数量＋海运计划＋空运计划。'):pkg.v3_revision?systemText("未来库存＝审核前净额＋海运计划＋空运计划。"):systemText("历史 V3 未来库存＝在库数量＋审核前净额＋海运计划。")):systemText("目标库存 X/Y 取自数据快照。下列月数用于审核判断。")}</div><RuleFields key={selected.id} showMaterials={materials} warehouse={selected.scope==='WAREHOUSE'?selected.scope_code:undefined} pkg={pkg} labels={labels} overrides={overrides} disabled={!draft||!canEdit||busy}
   onPackage={value=>{setPkg(value);setDirty(true)}} onOverrides={value=>{setOverrides(value);setDirty(true)}}/>{draft&&canEdit&&<div className="rule-edit-footer"><label>{systemText("本次修改说明")}<input disabled={busy} value={note} onChange={e=>{setNote(e.target.value);setDirty(true)}} placeholder={systemText("说明调整原因")}/></label><button className="primary" disabled={!dirty||busy} aria-busy={pending==='save'||undefined} onClick={saveDraft}><ReviewPendingLabel busy={pending==='save'} waiting={systemText('正在保存…')}><Save size={16}/>{systemText("保存草稿")}</ReviewPendingLabel></button></div>}</section>{draft&&<section className="panel trial-panel"><div className="panel-heading"><h2>{systemText("试算与发布")}</h2></div><div className="trial-controls"><SnapshotPicker label={systemText("测试数据快照")} snapshots={availableSnaps} value={snapshot} onChange={setSnapshot} disabled={busy}/><button className="secondary" disabled={!canEdit||dirty||busy||!snapshot} aria-busy={pending==='trial'||undefined} onClick={()=>action('trial',()=>api(`/rules/${selected.id}/dry-run`,{revision:selected.revision,snapshot_id:snapshot}),'规则试算已完成')}><ReviewPendingLabel busy={pending==='trial'} waiting={tr('正在试算…','Running trial…')}><FlaskConical size={16}/>{systemText("运行试算")}</ReviewPendingLabel></button>{publisher&&<button className="primary" disabled={dirty||busy||!selected.proof||selected.proof.snapshot_id!==snapshot||selected.proof.new_errors.length>0} onClick={()=>{setPublishReason(note);setPublish(true)}}><Send size={15}/>{systemText("发布此版本")}</button>}</div>{dirty&&<Notice message={systemText("请先保存草稿，再运行试算。")}/>}{!dirty&&selected.proof&&selected.proof.snapshot_id===snapshot&&<TrialImpact key={selected.id+selected.proof.at} ruleId={selected.id} proof={selected.proof}/>}</section>}{!draft&&selected.proof&&<section className="panel trial-panel"><div className="panel-heading"><h2>{systemText("发布前试算")}</h2></div><TrialImpact key={selected.id+selected.proof.at} ruleId={selected.id} proof={selected.proof}/></section>}</>:!coverage?(!error&&<Busy/>):<section className="panel">
   <div className="panel-heading"><h2>{systemText('标准与版本')}</h2>
    <select aria-label={tr('标准版本范围','Standard versions')} value={versionView} onChange={e=>setVersionView(e.target.value)}>

@@ -1,0 +1,235 @@
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../api'
+import { type Report } from '../ConfirmationDialog'
+import { systemText, tr } from '../i18n'
+import { FreightLine, QuantityChecks } from '../QuantityImpact'
+import ReviewForm, { ReasonOptions } from '../ReviewForm'
+import ReviewPendingLabel from '../ReviewPendingLabel'
+import { Busy, Modal, Notice, useFormExit } from '../ui'
+export default function ActionDialog({
+  ver,
+  kind,
+  count,
+  splitCount,
+  reviewMeta,
+  onClose,
+  onConfirm,
+}: {
+  ver: { id: string; revision: number }
+  splitCount: number
+  kind: string
+  reviewMeta: any
+  count: number
+  onClose: () => void
+  onConfirm: (v: any) => Promise<void>
+}) {
+  const [text, setText] = useState(''),
+    [code, setCode] = useState(''),
+    [airReason, setAirReason] = useState(''),
+    [error, setError] = useState(''),
+    [busy, setBusy] = useState(false)
+  const [reviewDirty, setReviewDirty] = useState(false)
+  const saving = useRef(false)
+  const close = useFormExit(!!(text || code || airReason || reviewDirty), busy, onClose)
+  const changes = Object.fromEntries(
+    Object.entries({ reason: text.trim(), reason_code: code, air_reason: airReason.trim() }).filter(
+      ([, value]) => value !== '',
+    ),
+  )
+  const [split, setSplit] = useState<Report | null>(null)
+  const [retry, setRetry] = useState(0)
+  const isSplit = kind === 'return' && splitCount > 0
+  useEffect(() => {
+    if (!isSplit) return
+    const controller = new AbortController()
+    setSplit(null)
+    setError('')
+    api<Report>(
+      '/versions/' + ver.id + '/confirmation?stage=finalize',
+      undefined,
+      'GET',
+      undefined,
+      controller.signal,
+    )
+      .then((r) => {
+        if (controller.signal.aborted) return
+        if (
+          r.revision !== ver.revision ||
+          r.approved_quantities?.rows !== splitCount ||
+          r.returned_quantities?.rows !== count
+        )
+          throw new Error(tr('版本已更新，请刷新。', 'Version changed. Refresh the plan.'))
+        setSplit(r)
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message)
+      })
+    return () => controller.abort()
+  }, [ver.id, ver.revision, isSplit, splitCount, count, retry])
+  const canSave =
+    (!isSplit || split?.revision === ver.revision) && (kind !== 'reason' || Object.keys(changes).length > 0)
+  const names: Record<string, string> = {
+    return: splitCount ? tr('放行并退回', 'Release and return') : systemText('退回计划'),
+    review: tr(`复审所选 ${count} 行`, `Review ${count} selected rows`),
+    reason: systemText('批量填写说明'),
+    delete: systemText('移除所选计划行'),
+    void: systemText('作废计划'),
+  }
+  return (
+    <Modal title={names[kind]} closeDisabled={busy} onClose={close}>
+      <div className="modal-body" inert={busy || undefined}>
+        {error && <Notice message={error} tone="error" />}
+        {kind === 'review' ? (
+          <>
+            <div className="qa-impact">
+              <FreightLine title={tr('所选待审', 'Selected pending')} data={reviewMeta.quantities} />
+              <p>
+                {tr('批准时', 'On approval')} · {tr('普通批准', 'Regular')}{' '}
+                {reviewMeta.count - reviewMeta.exception_count} · {tr('例外批准', 'Exception')}{' '}
+                {reviewMeta.exception_count}
+              </p>
+              <QuantityChecks data={reviewMeta.checks} />
+            </div>
+            <p className="muted">
+              {systemText('待复审')} {reviewMeta.count} {systemText('行')}
+              {reviewMeta.preserved > 0 &&
+                tr(
+                  ` · 已有决定 ${reviewMeta.preserved} 行`,
+                  ` · ${reviewMeta.preserved} decisions already recorded`,
+                )}
+              {reviewMeta.preserved_rejected > 0 &&
+                tr(
+                  ` · 其中不批准 ${reviewMeta.preserved_rejected} 行`,
+                  ` · ${reviewMeta.preserved_rejected} rejected`,
+                )}
+            </p>
+            {(reviewMeta.errors > 0 || reviewMeta.delayed > 0) && (
+              <Notice
+                message={[
+                  reviewMeta.errors > 0 && systemText('数据错误 ') + reviewMeta.errors + systemText(' 行'),
+                  reviewMeta.delayed > 0 &&
+                    systemText('建议延迟补货 ') + reviewMeta.delayed + systemText(' 行'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              />
+            )}
+            <ReviewForm
+              flags={reviewMeta.flags}
+              exceptionCount={reviewMeta.exception_count}
+              onDirty={setReviewDirty}
+              onConfirm={async (v) => {
+                setBusy(true)
+                try {
+                  await onConfirm(v)
+                } finally {
+                  setBusy(false)
+                }
+              }}
+            />
+          </>
+        ) : (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!canSave || saving.current) return
+              saving.current = true
+              setBusy(true)
+              setError('')
+              try {
+                await onConfirm(kind === 'reason' ? changes : { reason: text.trim() })
+              } catch (e: any) {
+                setError(e.message)
+              } finally {
+                saving.current = false
+                setBusy(false)
+              }
+            }}
+          >
+            {kind === 'return' && (
+              <p>
+                {splitCount
+                  ? tr(
+                      `已批准的 ${splitCount} 行将放行备料。只有不批准的 ${count} 行进入下一版，修改后再审。`,
+                      `Release ${splitCount} approved lines for ordering. Only the ${count} rejected lines go into the next draft.`,
+                    )
+                  : tr(
+                      '本版退回修改，本次不放行备料。',
+                      'Return this version for changes. No lines will be released by this action.',
+                    )}
+              </p>
+            )}
+            {isSplit &&
+              (!split ? (
+                error ? (
+                  <button type="button" className="text-button" onClick={() => setRetry((n) => n + 1)}>
+                    {tr('重试', 'Retry')}
+                  </button>
+                ) : (
+                  <Busy />
+                )
+              ) : (
+                <div className="qa-impact">
+                  {split.approved_quantities && (
+                    <FreightLine title={tr('本版放行', 'Release')} data={split.approved_quantities} />
+                  )}
+                  {split.returned_quantities && (
+                    <FreightLine title={tr('退回修改', 'Return')} data={split.returned_quantities} />
+                  )}
+                  <QuantityChecks data={split.approved_checks} />
+                </div>
+              ))}
+            {kind === 'void' && <p>{systemText('确认作废这份计划？作废后无法继续提交。')}</p>}
+            {kind === 'delete' && (
+              <p>
+                {systemText('将从当前草稿移除')} {count} {systemText('行物料。')}
+              </p>
+            )}
+            {kind === 'reason' && (
+              <>
+                <p>
+                  {systemText('更新所选')} {count} {systemText('行，留空的字段保留原值。')}
+                </p>
+                <label>
+                  {systemText('原因类别')}
+                  <select value={code} onChange={(e) => setCode(e.target.value)}>
+                    <option value="">{systemText('选填')}</option>
+                    <ReasonOptions />
+                  </select>
+                </label>
+              </>
+            )}
+            {['return', 'void', 'reason'].includes(kind) && (
+              <label>
+                {kind === 'return'
+                  ? systemText('整份计划备注（选填）')
+                  : kind === 'void'
+                    ? systemText('作废原因（选填）')
+                    : systemText('计划说明（选填）')}
+                <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} maxLength={2000} />
+              </label>
+            )}
+            {kind === 'reason' && (
+              <label>
+                {systemText('空运说明（仅在需要统一补充时填写）')}
+                <textarea rows={2} value={airReason} onChange={(e) => setAirReason(e.target.value)} />
+              </label>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="secondary" disabled={busy} onClick={close}>
+                {systemText('返回')}
+              </button>
+              <button className="primary" aria-busy={busy || undefined} disabled={busy || !canSave}>
+                <ReviewPendingLabel busy={busy} waiting={systemText('正在处理…')}>
+                  {kind === 'return' && splitCount
+                    ? tr('确认放行并退回', 'Confirm release and return')
+                    : systemText('确认')}
+                </ReviewPendingLabel>
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Modal>
+  )
+}

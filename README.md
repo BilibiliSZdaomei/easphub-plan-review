@@ -1,3 +1,9 @@
+## 开发快照 2.7.0-dev.1 · UI 80
+
+此分支包含计划工作台、复审进度与专注模式、物料主数据、工作记录分析、日期和分页控件的更新。数据库迁移至 `0024`。V4 沿用已确认的 12 月 12 日版本，库存下限为 0 时保留 0，历史计划沿用绑定版本。公开仓库使用合成测试数据，真实账号、业务工作簿和基础数据留在各自的运行环境中。
+
+新环境请使用独立数据目录。已有环境升级前先备份数据库和文件。正式安装包仍请查阅 [Releases](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases)。下文为上一发行版的使用说明。
+
 # EASPhub 计划审核
 
 [下载 v2.6.0](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.6.0) · [操作手册](操作手册.md) · [服务器 Agent 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)

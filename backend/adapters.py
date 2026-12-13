@@ -2,12 +2,11 @@
 from io import BytesIO, StringIO
 from pathlib import Path
 from collections import Counter
-from decimal import Decimal
 import csv
 import zipfile
 import time,re
 from openpyxl import load_workbook
-from .rules import number, serial, calculate, fingerprint
+from .rules import number, serial
 from .rules import canonical_reason, sales_input_errors
 from .workbook_language import canonical_workbook_header
 from .import_adjustments import ADJUSTED_HEADERS, adjustment_header, note_difference, read_adjusted_quantity
@@ -170,9 +169,34 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
         raise ValueError("请选择明确的净供给口径")
     items, headers, issues = [], [], []
     adjusted_quantities = []
+    indices = {}
     review_1130 = review_v4 = False
 
-    def add_item(item, row, sheet, formulas=None):
+    def add_item(item, row, sheet, formulas=None, percent=()):
+        if plan_upload:
+            for field in (*PLAN_QUANTITIES, 'trial_sea_qty'):
+                raw = item.get(field)
+                info = (formulas or {}).get(field, {})
+                if raw in (None, ''):
+                    continue
+                message = None
+                if field in percent or '%' in str(raw) or '％' in str(raw):
+                    message = '计划量不能使用百分比，请改为数量格式并核对数值'
+                elif info and (info.get('cached') is None or str(raw).startswith('外部引用公式')):
+                    message = str(raw)
+                elif field != 'trial_sea_qty':
+                    try:
+                        value = number(raw)
+                        if value is not None and value < 0:
+                            message = '计划量不能为负数'
+                    except ValueError:
+                        pass  # Other field errors remain visible in the draft for correction.
+                if message:
+                    issues.append({'row':row, 'material_code':str(item.get('material_code') or ''), 'field':field,
+                                   'raw_value':str(info.get('formula', raw))[:160], 'message':message,
+                                   'repair_hint':'请核对原值，填非负数量，公式先重算并保存'})
+                    if field == 'trial_sea_qty':
+                        item.pop(field, None)
         raw_adjustment = item.pop('trial_sea_qty', None)
         normalized = normalize(item, row, sheet, filename, net_mode, kind == "legacy")
         if kind in ("v2", "v3"):
@@ -188,6 +212,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                                     canonical(item.get('sea_plan_qty')), adjusted, blank_means_zero=kind != 'plan')
             except ValueError:
                 issues.append({'row': row, 'material_code': normalized['material_code'], 'field': 'trial_sea_qty',
+                               'raw_value': str((formulas or {}).get('trial_sea_qty',{}).get('formula',raw_adjustment))[:160],
                                'message': '调整后海运量须为非负数', 'repair_hint': '在「调整后计划」填写非负数量或留空，公式请重新计算后保存'})
         if kind == "v3" and normalized["material_code"]:
             for error in sales_input_errors(normalized):
@@ -238,7 +263,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             if (ws.max_row or 0) > MAX_ROWS+1 or (ws.max_column or 0) > 100:
                 raise ValueError("超过10000行或100列限制")
             rows = ws.iter_rows(values_only=True)
-            formula_rows=formula_book[ws.title].iter_rows(values_only=True)
+            formula_rows=formula_book[ws.title].iter_rows()
             next(formula_rows)
             headers = [canonical_workbook_header(str(x or "").strip()) for x in next(rows)]
             if kind == "plan":
@@ -248,7 +273,10 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             if kind == "legacy" and (len(headers) < 32 or headers[19] != "库存+在途-需求" or headers[20] != "海运计划"):
                 raise ValueError("与英国0804模板不符，请使用标准表映射")
             from openpyxl.utils import column_index_from_string
-            review_1130 = '未来装车量' in headers and FIELDS['open_order_net_qty'] in headers
+            # A standard-data export can also contain these two fields. Its own
+            # complete key set must not be mistaken for a review workbook.
+            plain_standard = kind == 'standard' and all(label in headers for label in FIELDS.values())
+            review_1130 = not plain_standard and '未来装车量' in headers and FIELDS['open_order_net_qty'] in headers
             review_v4 = review_1130 and ('首次审批是否同意' in headers or ('计划备注' in headers and '价格' in wb.sheetnames and '体积' in wb.sheetnames))
             if kind in ("standard", "plan") and (review_1130 or (
                     not mapping and (all(h in headers for h in V2_HEADERS.values()) or
@@ -295,7 +323,11 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             if revised_header:
                 indices['trial_sea_qty'] = headers.index(revised_header)
             for r, row_values in enumerate(rows, 2):
-                formula_values=next(formula_rows,())
+                formula_cells=next(formula_rows,())
+                formula_values=tuple(cell.value for cell in formula_cells)
+                percent={key for key in (*PLAN_QUANTITIES,'trial_sea_qty')
+                         if key in indices and indices[key]<len(formula_cells) and
+                         '%' in (formula_cells[indices[key]].number_format or '')} if plan_upload else ()
                 if r>MAX_ROWS+1 or len(row_values)>100:raise ValueError("超过10000行或100列限制")
                 if time.monotonic()-started>30:raise ValueError("文件解析超过30秒，请缩小工作簿后重试")
                 if not any(v is not None and str(v).strip() for v in row_values):
@@ -337,12 +369,17 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 elif kind == "legacy" and len(set(month_labels)) == 6 and all(month_labels):
                     item["monthly_sales"] = dict(zip(month_labels, map(canonical,row_values[10:16])))
                     item["month_labels"] = month_labels
-                add_item(item, r, ws.title, provenance)
+                add_item(item, r, ws.title, provenance, percent)
             if review_v4 and (reference_lookup is not None or {'价格','体积'}.issubset(wb.sheetnames)):
                 from .v4_sources import read_columns, sku
-                lookup=reference_lookup if reference_lookup is not None else read_columns(wb,{sku(i['material_code']) for i in items})
+                diagnostics={}
+                lookup=reference_lookup if reference_lookup is not None else read_columns(wb,{sku(i['material_code']) for i in items},diagnostics)
                 for item in items:
-                    item['v4_lookup']=lookup.get(sku(item['material_code']),[None,None])
+                    key=sku(item['material_code'])
+                    item['v4_lookup']=lookup.get(key,[None,None])
+                    if reference_lookup is None:
+                        item['lookup_state']='workbook' if key in lookup else 'unmatched'
+                        item['lookup_checks']=sorted(diagnostics.get(key,()))
             wb.close()
             formula_book.close()
         except (zipfile.BadZipFile, KeyError, StopIteration) as e:
@@ -358,7 +395,10 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             if len(headers) > 100:
                 raise ValueError("超过100列限制")
             columns = source_columns(headers, labels)
+            indices = {key: headers.index(label) for key,label in columns.items()}
             revised_header = adjustment_header(headers) if plan_upload else None
+            if revised_header:
+                indices['trial_sea_qty'] = headers.index(revised_header)
             for r, source in enumerate(reader, 2):
                 if r > MAX_ROWS+1:
                     raise ValueError("超过10000行限制")
@@ -383,10 +423,10 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     issues.sort(key=lambda issue: issue["row"])
     for error in issues:
         error.update({'file':filename,'sheet':by_row[error['row']]['source']['sheet']})
-    return {"items": items, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
+    return {"items": items, "field_positions": indices, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
             "basis_code": "V4_1211_OPEN" if review_v4 else "V3_1130_OPEN" if review_1130 else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
             "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload,
-            **({"plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}
+            **({"quantity_receipt_version": 2, "plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}
 
 def legacy_evidence(path):
     data = Path(path).read_bytes()

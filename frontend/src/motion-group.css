@@ -1,0 +1,44 @@
+/* The group owns the stacking context so the moving background stays below
+   every label. The pressed state is still readable without animation support. */
+.motion-group {
+  isolation: isolate;
+}
+.motion-group:is(.work-switch, .work-range, .overview-switch, .inbox-tabs) {
+  background: var(--ea-hover);
+  border-radius: var(--ea-radius-control);
+}
+.motion-group:is(.work-switch, .work-range, .overview-switch, .inbox-tabs) > button {
+  border-radius: 7px;
+  font-weight: 550;
+}
+.motion-group > button:focus-visible { outline-offset: -2px; }
+.motion-group > button {
+  position: relative;
+  transition: color 140ms ease;
+}
+.motion-group:is(.work-switch, .work-range, .overview-switch, .inbox-tabs) > button[aria-pressed=true] {
+  color: var(--ea-action-hover);
+  background: transparent;
+  box-shadow: none;
+}
+.motion-group:is(.work-switch, .work-range, .overview-switch, .inbox-tabs) > button[aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ea-option-fill);
+  box-shadow: var(--ea-option-shadow);
+  border-radius: inherit;
+}
+.motion-group.work-scope-tabs > button[aria-pressed=true] { border-bottom-color: transparent; }
+.motion-group.work-scope-tabs > button[aria-pressed=true]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  background: currentColor;
+}
+@media (forced-colors: active) {
+  .motion-group > button[aria-pressed=true] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

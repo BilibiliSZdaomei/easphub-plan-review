@@ -1,4 +1,8 @@
 .quick-row-actions button { position:relative; }
+.quick-row-actions button[data-reason-draft]:not([aria-busy=true])::after {
+  content:''; position:absolute; top:1px; right:1px; width:5px; height:5px;
+  border-radius:50%; background:currentColor; box-shadow:0 0 0 1px var(--ea-base);
+}
 .quick-row-actions button[aria-disabled=true] { cursor:wait; }
 .quick-row-actions button[data-unconfirmed=true] { outline:1px dashed var(--ea-danger); outline-offset:2px; }
 .quick-row-actions button[aria-busy=true] {

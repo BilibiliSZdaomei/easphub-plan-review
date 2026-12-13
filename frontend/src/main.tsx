@@ -3,6 +3,7 @@ import App from './App'
 import {installControlFeedback} from './controlFeedback'
 import './styles.css'
 import './control-feedback.css'
+import './interactions.css'
 function initialTheme(): 'light'|'dark' {
  const query = new URLSearchParams(location.search).get('mode')
  if(query==='light'||query==='dark')return query

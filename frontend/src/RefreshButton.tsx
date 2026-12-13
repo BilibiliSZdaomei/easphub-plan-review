@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from 'react'
-import {RefreshCw,TriangleAlert} from 'lucide-react'
+import {Check,RefreshCw,TriangleAlert} from 'lucide-react'
 import {tr} from './i18n'
 import './refresh-button.css'
 
@@ -50,21 +50,13 @@ export default function RefreshButton({label,onRefresh,pending=false,disabled=fa
       result='error'
     }
     if(id!==generation.current)return
-    const turn=rotation.current
+    rotation.current?.cancel()
+    rotation.current=null
     running.current=false
     setPhase(result==='superseded'?'idle':result)
-    if(turn&&result==='success'){
-      // The glyph can finish its turn while the refreshed controls are already usable.
-      const elapsed=Number(turn.currentTime??0)
-      turn.effect?.updateTiming({iterations:Math.max(1,Math.ceil(elapsed/turnMs))})
-      void turn.finished.then(()=>{if(rotation.current===turn){turn.cancel();rotation.current=null}},()=>{})
-    }else{
-      turn?.cancel()
-      rotation.current=null
-    }
   }
   const state=pending?'pending':phase
-  const Icon=state==='error'?TriangleAlert:RefreshCw
+  const Icon=state==='error'?TriangleAlert:state==='success'?Check:RefreshCw
   const status=(value:Phase)=>value==='pending'?tr('正在刷新','Refreshing'):value==='success'?tr('已刷新','Refreshed'):
     value==='error'?tr('刷新失败，可重试','Refresh failed. Try again.'):''
   return <><button type="button" className={className+' refresh-control'} data-refresh-state={state}

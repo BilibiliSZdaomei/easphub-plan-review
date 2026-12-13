@@ -29,8 +29,7 @@ try {
         $vite = Join-Path $environment.Frontend 'node_modules\vite\bin\vite.js'
         if (-not (Test-Path -LiteralPath $vite)) { throw 'External dependencies are missing. Run frontend.ps1 -Action Install first.' }
         if ($Action -ne 'Dev') {
-            if ($environment.Config.appId -eq 'dcs-data-workbench') { & $node $tsc --noEmit }
-            else { & $node $tsc -b }
+            & $node $tsc -p tsconfig.json --noEmit --pretty false
             if ($LASTEXITCODE -ne 0) { throw 'Frontend type check failed.' }
         }
         if ($Action -eq 'Build') {

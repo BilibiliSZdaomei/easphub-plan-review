@@ -38,7 +38,7 @@ assert dated_v3_template("2026-12", package=upgrade_to_v3_1130(default_package("
 assert dated_v3_template("2026-12")
 assert dated_v3_template("2026-12",package=default_package("V4"))
 assert all(Path("scripts", name).is_file() for name in ("import_v4_reference.py", "import_part_volumes.py"))
-assert ui["ui_revision"] == 64
+assert ui["ui_revision"] == 80
 import gzip
 assets = Path("frontend/dist/assets")
 for ext in ("js", "css"):
@@ -47,7 +47,7 @@ for ext in ("js", "css"):
     assert gzip.decompress(Path(str(entry) + ".gz").read_bytes()) == entry.read_bytes()
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0021"
+assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0024"
 assert Path("scripts/restore_accounts.py").is_file()
 assert Path("scripts/initialize_classification_catalogs.py").is_file()
 ' "$version"

@@ -68,7 +68,10 @@ def test_reference_matching_abc_floors_and_old_rules():
     none,_=case(material_name='大梁式车架')
     assert none['result']['lower']==none['result']['upper']=='0'
     inverted,_=case(replacement_target=0,sales_target=0)
-    assert (inverted['result']['lower'],inverted['result']['upper'],inverted['result']['quantity_status'])==('1','0','ABOVE')
+    assert (inverted['result']['lower'],inverted['result']['upper'],inverted['result']['quantity_status'])==('0','0','ABOVE')
+    original = calculate(inverted['input'], {**rule.package, 'v4_revision':v4.FIRST_REVISION})
+    assert (original['lower'],original['upper'],original['quantity_status'])==('1','0','ABOVE')
+    assert original['v4_revision']==v4.FIRST_REVISION
     assert 'v4_revision' not in calculate(row['input'],default_package('V3'))
     assert v4.turnover_warning(84,'9.33333333333333',rule.package['params']) is None
     assert v4.turnover_warning(3,'0.333333333333333',rule.package['params'])=='周转过高'

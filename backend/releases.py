@@ -76,6 +76,7 @@ def packing_workbook(db, batch, lang, version_id=None):
         ws.column_dimensions[get_column_letter(n)].width=width
     ws.append(headers)
     count=0
+    suspect=[]
     for version,row in chain([first] if first else [], rows):
         item=effective_input(row)
         d=row['decision']
@@ -83,6 +84,8 @@ def packing_workbook(db, batch, lang, version_id=None):
         decision=('例外批准' if exception else '批准') if lang!='en' else ('Exception approved' if exception else 'Approved')
         values=[batch.number,version.seq,item['material_code'],item.get('material_name'),_packing_quantity(item.get('sea_plan_qty')),
                 _packing_quantity(item.get('air_plan_qty')),decision,d.get('reviewer_name'),d.get('reviewed_at'),version.finalized_at]
+        if any(isinstance(v,str) for v in values[4:6]):
+            suspect.append((version.seq,item['material_code'],values[4],values[5]))
         cells=[]
         for value in values:
             if isinstance(value,str):
@@ -92,7 +95,28 @@ def packing_workbook(db, batch, lang, version_id=None):
         ws.append(cells)
         count+=1
     ws.auto_filter.ref=f'A1:J{count+1}'
+    info=book.create_sheet('核对范围' if lang!='en' else 'Release scope')
+    info.column_dimensions['A'].width=28
+    for col in 'BCD':
+        info.column_dimensions[col].width=44
+    scope=('V'+str(first[0].seq)) if version_id and first else ('累计放行' if lang!='en' else 'All releases')
+    def note(*parts):
+        cells=[]
+        for v in parts:
+            cell=WriteOnlyCell(info,value=ILLEGAL_CHARACTERS_RE.sub('',str(v)))
+            cell.data_type='s'
+            cells.append(cell)
+        info.append(cells)
+    note('计划 / Plan',batch.number)
+    note('范围 / Scope',scope)
+    note('仓库 / Warehouse',getattr(batch,'warehouse',''))
+    note('放行行数 / Released lines',count)
+    note('核对 / Check','以计划编号、放行版本、物料号核对授权。重复下载不新增放行。' if lang!='en' else 'Match plan, release version and material. Repeat downloads do not create new releases.')
+    note('数量待核 / Check quantities',len(suspect))
+    if suspect:
+        note('版本 / Version','物料 / Material','海运 / Sea','空运 / Air')
+        for problem in suspect:
+            note(*problem)
     output=BytesIO()
     book.save(output)
     return output.getvalue(), first[0].seq if version_id and first else None
-

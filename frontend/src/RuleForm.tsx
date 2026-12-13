@@ -15,8 +15,8 @@ type RulePackage = GovernanceConfig & {
   overrides: Record<string, string>
   precision_version: string
 }
-type Rule = {id: string; name: string; scope: string; scope_code: string; state: string; active: boolean; revision: number; can_edit_scope?: boolean; package: RulePackage}
-type Warehouse = {code: string; name: string; market: string; market_name?: string; region?: string}
+export type Rule = {id: string; name: string; scope: string; scope_code: string; state: string; active: boolean; revision: number; can_edit_scope?: boolean; package: RulePackage}
+export type Warehouse = {code: string; name: string; market: string; market_name?: string; region?: string}
 type Labels = Record<string,string>
 const keywordGroups: Labels = {small:'小件',maintenance:'保养件',dangerous:'危包',manual:'用品精品',no_stock:'不备货'}
 
@@ -55,11 +55,12 @@ export function collectPackage(pkg:RulePackage, text:string):RulePackage {
   return {...pkg, overrides:Object.fromEntries(entries)}
 }
 
-export function RuleFields({pkg, warehouse, labels, overrides, disabled, onPackage, onOverrides}:{
+export function RuleFields({pkg, warehouse, labels, overrides, disabled, onPackage, onOverrides, showMaterials}:{
+  showMaterials?:boolean
   pkg:RulePackage; warehouse?:string; labels:Labels; overrides:string; disabled:boolean; onPackage:(value:RulePackage)=>void; onOverrides:(value:string)=>void
 }) {
   return <>
-    {(pkg.model==='V3'||pkg.model==='V4')&&<MasterFields key={warehouse||'shared'} config={pkg} warehouse={warehouse} disabled={disabled} onChange={patch=>onPackage({...pkg,...patch})}/>}
+    {(pkg.model==='V3'||pkg.model==='V4')&&<MasterFields key={warehouse||'shared'} initiallyOpen={showMaterials} config={pkg} warehouse={warehouse} disabled={disabled} onChange={patch=>onPackage({...pkg,...patch})}/>}
     <div className="parameter-grid">{Object.entries(labels).filter(([key])=>key in pkg.params).map(([key,label])=>
       <label key={key}><span>{systemText(usesOpenOrders(pkg)&&key==='small_delay_qty'?'小件延迟补货 · 最低未清数量':usesOpenOrders(pkg)&&key==='delay_net_months'?'延迟补货 · 未清周转月数':label)}</span><input disabled={disabled} type="number" step="any" min="0" required
         value={pkg.params[key]} onChange={e=>onPackage({...pkg,params:{...pkg.params,[key]:e.target.value}})} /></label>
@@ -89,11 +90,17 @@ function initialValues(source:Rule, localWarehouse:string) {
   }
 }
 
-export default function CreateRule({initial, sources, warehouses, localWarehouse, labels, v2Defaults, v3Defaults, onClose, onCreated, onDirty}:{
+export default function CreateRule({initial, sources, warehouses, localWarehouse, labels, v2Defaults, v3Defaults, onClose, onCreated, onDirty, materialWarehouse}:{
+  materialWarehouse?:Warehouse
   initial:Rule; sources:Rule[]; warehouses:Warehouse[]; localWarehouse:string; labels:Labels; v2Defaults:RulePackage['params']; v3Defaults:RulePackage['params']
   onClose:()=>void; onCreated:(rule:Rule)=>void; onDirty:(dirty:boolean)=>void
 }) {
-  const [form,setForm]=useState(()=>initialValues(initial,localWarehouse))
+  const [form,setForm]=useState(()=>{
+    const base=initialValues(initial,localWarehouse)
+    if(!materialWarehouse)return base
+    return {...base,scope:'WAREHOUSE',code:materialWarehouse.code,
+      name:initial.scope==='WAREHOUSE'?initial.name:(warehouseName(materialWarehouse.name)+' · '+initial.name).slice(0,100)}
+  })
   const [dirty,setDirty]=useState(false), [busy,setBusy]=useState(false), [error,setError]=useState('')
   const saving=useRef(false), attempt=useRef<{body:string; key:string}|null>(null)
   const markets=new Map(warehouses.map(w=>[w.market,w.market_name || w.market]))
@@ -153,9 +160,17 @@ export default function CreateRule({initial, sources, warehouses, localWarehouse
     finally {saving.current=false;setBusy(false)}
   }
   return <>
-    <button className="back-link" disabled={busy} onClick={close}><ArrowLeft size={15}/>{systemText("返回审核标准")}</button>
-    <div className="page-heading"><h1>{systemText("新建标准")}</h1></div>
+    <button className="back-link" disabled={busy} onClick={close}><ArrowLeft size={15}/>{materialWarehouse?tr('返回物料主数据','Back to material master data'):systemText("返回审核标准")}</button>
+    <div className="page-heading"><h1>{materialWarehouse?systemText("物料主数据"):systemText("新建标准")}</h1></div>
     <form className="panel new-standard" onSubmit={submit}>
+      {materialWarehouse?<><div className="panel-heading"><h2><WarehouseLabel code={materialWarehouse.code}/></h2>
+        <span>{systemText('基础标准')} · {source.name}</span></div>
+        <div className="parameter-grid new-standard-meta">
+          <label>{systemText("标准名称")}<input required maxLength={100} disabled={busy} value={form.name} onChange={e=>edit({name:e.target.value})}/></label>
+        </div>
+        <MasterFields initiallyOpen config={pkg} warehouse={materialWarehouse.code} disabled={busy}
+          onChange={patch=>edit({pkg:{...pkg,...patch}})}/>
+      </>:<>
       <div className="panel-heading"><h2>{systemText("基本信息")}</h2></div>
       <div className="parameter-grid new-standard-meta">
         <label>{systemText("基础标准")}<select disabled={busy} value={source.id} onChange={e=>changeSource(e.target.value)}>
@@ -182,6 +197,7 @@ export default function CreateRule({initial, sources, warehouses, localWarehouse
       <div className="panel-heading"><h2>{systemText("审核参数")}</h2></div>
       {upgrade?<p className="rule-intro">{tr('创建草稿后可调整 1130 参数。','Create the draft to edit its 1130 parameters.')}</p>:<RuleFields warehouse={form.scope==='WAREHOUSE'?form.code:undefined} pkg={pkg} labels={labels} disabled={busy} overrides={form.overrides}
         onPackage={pkg=>edit({pkg})} onOverrides={overrides=>edit({overrides})}/>}
+      </>}
       {error&&<Notice tone="error" message={error}/>}
       <div className="rule-edit-footer">
         <label>{systemText("修改说明（选填）")}<input disabled={busy} maxLength={2000} value={form.note} onChange={e=>edit({note:e.target.value})}/></label>

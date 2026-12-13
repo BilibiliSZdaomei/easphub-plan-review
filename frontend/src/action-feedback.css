@@ -1,3 +1,11 @@
+.approval-confetti {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 150;
+  pointer-events: none;
+}
 .feedback-announcement {
   position: absolute;
   width: 1px;
@@ -13,8 +21,44 @@
   overflow-wrap: anywhere;
 }
 .action-feedback > svg { flex-shrink: 0; }
+.toast.action-feedback[data-celebration] {
+  width: max-content;
+  gap: 12px;
+  padding: 10px 10px 10px 14px;
+}
+.action-feedback[data-celebration] > svg {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 50%;
+  background: var(--ea-success-soft);
+}
+.action-feedback[data-celebration] .feedback-copy {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.action-feedback .feedback-copy small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ea-secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.action-feedback[data-celebration] button { flex: none; }
 .action-feedback[data-tone="info"] > svg { color: var(--ea-action); }
 .action-feedback .icon-button { flex-shrink: 0; }
+.toast.action-feedback { overflow:hidden; }
+.action-feedback .feedback-remaining {
+  position:absolute; inset:auto 0 0; height:2px; transform-origin:left;
+  background:var(--ea-success); pointer-events:none;
+}
+.action-feedback[data-tone="info"] .feedback-remaining { background:var(--ea-action); }
+@media (prefers-reduced-motion:reduce),(forced-colors:active) {
+  .action-feedback .feedback-remaining { display:none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .toast.action-feedback { animation: feedback-arrive 140ms var(--ea-ease); }
   @keyframes feedback-arrive {

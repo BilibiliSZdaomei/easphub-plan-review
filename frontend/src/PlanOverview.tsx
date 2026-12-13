@@ -1,3 +1,4 @@
+import { MotionGroup } from './MotionGroup'
 import {useEffect, useState} from 'react'
 import {BarChart3, ChevronLeft, ChevronRight, Plane, Ship} from 'lucide-react'
 import {api} from './api'
@@ -112,10 +113,10 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
   return <section className="plan-overview" aria-label={tr('计划概览','Plan overview')}>
     <div className="overview-details">
       <div className="overview-controls">
-        <div className="overview-switch" role="group" aria-label={tr('统计范围','Overview scope')}>
+        <MotionGroup className="overview-switch" role="group" aria-label={tr('统计范围','Overview scope')}>
           {(['plan','released'] as const).map(key=><button type="button" key={key} aria-pressed={scope===key} disabled={saving}
             onClick={()=>chooseScope(key)}>{key==='plan'?tr('本版计划','This version'):tr('累计已放行','Released to date')}</button>)}
-        </div>
+        </MotionGroup>
         <div className="overview-measure">
           <select aria-label={tr('分类占比依据','Classification share basis')} value={basis} onChange={e=>setBasis(e.target.value as 'lines'|'volume')}>
             <option value="lines">{tr('按行数占比','Share of lines')}</option><option value="volume">{tr('按已知方量占比','Share of known volume')}</option>
@@ -126,7 +127,7 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
       {error&&<OverviewError message={error} retry={retry}/>}
       {!data&&!error&&<div className="overview-status" role="status">{tr('正在读取概览…','Loading overview…')}</div>}
       {data&&(!data.rows?<p className="overview-status">{scope==='released'?tr('截至本版还没有已放行物料。','No lines released through this version.'):tr('这版计划还没有物料。','This version has no lines yet.')}</p>:<>
-        <div className="overview-grid">
+        <div className="overview-grid" key={basis}>
           <div className="overview-freight"><strong>{volumeTitle}{data.partial_volume&&tr('（已核算部分）',' (known portion)')}</strong>
             <div className="overview-number">{format(data.total_m3,3)} <small>m³</small></div>
             <div><Ship size={14}/>{tr('海运','Sea')} <b>{freightQuantity(data,'sea')}</b><span>{format(data.sea_m3,3)} m³</span></div>

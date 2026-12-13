@@ -16,7 +16,8 @@ type Page = {revision:number;columns:string[];rows:Entry[];total:number;matched:
 type Rule = {id:string;name:string;state:string;active:boolean;scope:string;scope_code:string;revision:number;
   created_at:string;published_at?:string;package:{v3_revision?:string};catalog_draft:boolean;catalog_source_id?:string;can_edit_scope:boolean;staleDraft?:boolean}
 type Preview = {revision:number;sha256:string;total:number;added:number;updated:number;removed:number;changes:ChangeGroups}
-type Impact = {revision:number;rows:number;changed:number;warehouses:string[];can_publish:boolean;preview_token:string;missing_sheets?:Kind[];
+import {RuleCoverage,type ScopeEffect} from './RuleCoverage'
+type Impact = {coverage?:ScopeEffect[];revision:number;rows:number;changed:number;warehouses:string[];can_publish:boolean;preview_token:string;missing_sheets?:Kind[];
   sheets:Record<Kind,ChangeCounts>;
   examples:{material_code:string;material_name:string;before:string;after:string}[]}
 type Dialog = {action:'edit';row?:Entry} | {action:'delete';row:Entry} | {action:'import'} | {action:'publish'}
@@ -305,6 +306,7 @@ function ChangeDialog({dialog,rule,kind,data,close,refresh,saved,published,onDir
 function ImpactPreview({impact,draftId,onStale}:{impact:Impact;draftId:string;onStale:(stale:boolean)=>void}){
   return <>
     <div className="catalog-scope">{impact.warehouses.map(w=><WarehouseLabel key={w} code={w}/>)}</div>
+    {impact.coverage&&<RuleCoverage rows={impact.coverage}/>}
     <CatalogChanges sheets={impact.sheets} source={{draftId,revision:impact.revision}} onStale={onStale}/>
     <p>{impact.rows?tr(`最近快照共 ${impact.rows} 行，${impact.changed} 行分类变化。`,`Latest snapshots: ${impact.rows} rows, ${impact.changed} classification changes.`):tr('暂无快照样本。','No snapshot samples available.')}</p>
     {!!impact.examples.length&&<div className="catalog-scroll"><table className="catalog-table"><thead><tr>{[systemText('物料号'),systemText('备件描述'),tr('原分类','Previous'),tr('新分类','New')].map(c=><th key={c}>{c}</th>)}</tr></thead>

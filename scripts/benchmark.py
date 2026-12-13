@@ -1,11 +1,17 @@
 """Local reproducible performance gate; synthetic data only, isolated SQLite."""
-import os,tempfile,time,json,sys,uuid
+import os,tempfile,time,json,sys,uuid,platform,statistics
 from io import BytesIO
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-os.environ['PLAN_REVIEW_DATA']=tempfile.mkdtemp(prefix='plan-review-perf-')
-os.environ.pop('PLAN_REVIEW_DATABASE_URL',None)
+from artifact_paths import artifact_root
+OUT=artifact_root(ROOT)/'performance'
+OUT.mkdir(parents=True,exist_ok=True)
+for name in tuple(os.environ):
+    if name.startswith(('PLAN_REVIEW_DB_', 'PLAN_REVIEW_DATABASE_URL','PLAN_REVIEW_SMTP_')) or name=='APP_DATA_DIR':
+        os.environ.pop(name)
+os.environ['PLAN_REVIEW_DATA']=tempfile.mkdtemp(prefix='synthetic-',dir=OUT)
+os.environ.update(DEPLOY_ENV='local',APP_BASE_PATH='/plan-review')
 os.environ['PLAN_REVIEW_DEMO']='1';os.environ['PLAN_REVIEW_WORKER']='0'
 from backend.api import app
 from backend.db import SessionLocal,Snapshot,Version,uid
@@ -18,15 +24,16 @@ from backend.jobs import run_job
 P='/plan-review/api/v1'
 
 def main():
-    metrics={'environment':'Windows / Python 3.12 / isolated SQLite; synthetic inputs; ASGI concurrency'}
+    metrics={'environment':f'{platform.system()} / Python {platform.python_version()} / isolated SQLite, synthetic ASGI','model':'V4'}
     with TestClient(app) as admin:
         login=admin.post(P+'/sessions',json={'username':'test_steward','password':DEMO_PASSWORD}).json();admin.headers['X-CSRF-Token']=login['csrf']
         with SessionLocal() as db:base=db.query(Snapshot).first().items[0]
-        package=default_package()
+        package=default_package('V4')
+        base.update(on_hand_qty='20',open_order_net_qty='30',current_sales='0',shortage_qty='0',vehicle_parc='200',future_fleet_qty='10')
         for n in (1000,10000):
             items=[{**base,'material_code':f'PERF-{i:05d}'} for i in range(n)]
             start=time.perf_counter();results=[calculate(i,package) for i in items];metrics[f'calculate_{n}_seconds']=round(time.perf_counter()-start,3)
-            wb=Workbook(write_only=True);ws=wb.create_sheet('标准数据');ws.append(list(FIELDS.values()))
+            wb=Workbook(write_only=True);ws=wb.create_sheet('标准数据');ws.append(list(FIELDS))
             for i in items:ws.append([i.get(k) for k in FIELDS])
             stream=BytesIO();wb.save(stream);wb.close()
             start=time.perf_counter();j=admin.post(P+'/imports',files={'file':('perf.xlsx',stream.getvalue())},data={'warehouse':'UK_MAIN','kind':'standard'}).json();run_job(j['id'])
@@ -58,10 +65,14 @@ def main():
             started=time.perf_counter();response=c.patch(P+'/versions/'+version_id+'/items',json={'revision':v['revision'],'changes':[{'id':v['items'][0]['id'],'values':{'sea_plan_qty':str(36+sample%2)}}]});save_times.append(time.perf_counter()-started)
             assert response.status_code==200,response.text
         metrics['latency_samples_per_action']=30
-        metrics['page_read_p95_ms']=round(sorted(read_times)[28]*1000,1)
-        metrics['single_row_save_p95_ms']=round(sorted(save_times)[28]*1000,1)
+        for label,times in [('page_read',read_times),('single_row_save',save_times)]:
+            metrics[label+'_p50_ms']=round(statistics.median(times)*1000,1)
+            metrics[label+'_p95_ms']=round(sorted(times)[28]*1000,1)
         for c in sessions:c.close()
     metrics['gates_passed']=metrics['calculate_1000_seconds']<=2 and metrics['calculate_10000_seconds']<=20 and metrics['import_1000_seconds']<=15 and metrics['import_10000_seconds']<=60 and metrics['page_read_p95_ms']<=800 and metrics['single_row_save_p95_ms']<=800
-    (ROOT/'output').mkdir(exist_ok=True);(ROOT/'output'/'performance.json').write_text(json.dumps(metrics,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(metrics,ensure_ascii=False,indent=2))
+    target=OUT/'performance.json'
+    target.write_text(json.dumps(metrics,ensure_ascii=False,indent=2),encoding='utf-8')
+    print(target)
+    print(json.dumps(metrics,ensure_ascii=False,indent=2))
     return metrics['gates_passed']
 if __name__=='__main__':sys.exit(not main())

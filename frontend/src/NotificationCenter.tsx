@@ -1,7 +1,9 @@
+import { MotionGroup } from './MotionGroup'
 import MailDeliveryStatus from './MailDeliveryStatus'
 import {systemText,tr,warehouseName,getLanguage} from './i18n'
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {ArrowRight,Bell,Check,CheckCheck,ChevronLeft,ChevronRight} from 'lucide-react'
+import PageNavigator from './PageNavigator'
+import {ArrowRight,Bell,Check,CheckCheck} from 'lucide-react'
 import RefreshButton,{type RefreshResult} from './RefreshButton'
 import {api,date,planStateLabel} from './api'
 import WarehouseLabel,{WarehouseSelect} from './WarehouseLabel'
@@ -9,7 +11,7 @@ import {Busy,Empty,Notice} from './ui'
 import './notification-center.css'
 
 type Kind = 'SUBMITTED'|'TRANSFERRED'|'RETURNED'|'CLAIMED'|'FINALIZED'|'REMINDER'|'GENERAL'
-export type InboxItem = {id:string;batch_id:string;warehouse:string;warehouse_name:string;title:string;number:string;
+export type InboxItem = {id:string;version_id?:string;batch_id:string;warehouse:string;warehouse_name:string;title:string;number:string;
  state:string;reviewer_name:string|null;text:string;seen:boolean;at:string;kind:Kind;action:'CLAIM'|'REVIEW'|'EDIT'|null}
 type Tab='all'|'unread'|'action'
 export type InboxFilters={tab:Tab;kind:string;warehouse:string;page:number}
@@ -96,8 +98,8 @@ export default function NotificationCenter({filters,onFilter,warehouses,onOpen,o
     return result==='success'&&preview==='error'?'error':result
   }}/></div>
   {admin&&<MailDeliveryStatus/>}
-  <div className="panel"><div className="inbox-controls"><div className="inbox-tabs" aria-label={systemText("通知范围")}>
-   {tabs.map(([id,name])=><button type="button" key={id} aria-pressed={id===tab} disabled={writing} onClick={()=>filter({tab:id})}>{systemText(name)}{data&&<span>{data.counts[id]}</span>}</button>)}</div>
+  <div className="panel"><div className="inbox-controls"><MotionGroup className="inbox-tabs" aria-label={systemText("通知范围")}>
+   {tabs.map(([id,name])=><button type="button" key={id} aria-pressed={id===tab} disabled={writing} onClick={()=>filter({tab:id})}>{systemText(name)}{data&&<span>{data.counts[id]}</span>}</button>)}</MotionGroup>
    <div className="inbox-filters"><WarehouseSelect aria-label={systemText("通知仓库")} value={warehouse} disabled={writing} onChange={e=>filter({warehouse:e.target.value})}><option value="">{systemText("全部授权仓库")}</option>{warehouses.map(w=><option value={w.code} key={w.code}>{warehouseName(w.name)}</option>)}</WarehouseSelect>
    <select aria-label={systemText("通知类别")} value={kind} disabled={writing} onChange={e=>filter({kind:e.target.value})}><option value="">{systemText("全部类别")}</option>{Object.entries(kinds).map(([v,label])=><option key={v} value={v}>{systemText(label)}</option>)}</select>
    <button type="button" className="text-button" disabled={writing||loading||!unreadOnView} onClick={()=>mark()}><CheckCheck size={15}/>{systemText("此筛选全部已读")}</button></div></div>
@@ -110,7 +112,8 @@ export default function NotificationCenter({filters,onFilter,warehouses,onOpen,o
       <button className="text-button" id={'notice-'+n.id} onClick={()=>onOpen(n)}>{n.action?systemText(actions[n.action]):systemText("查看计划")}<ArrowRight size={14}/></button>
       {!n.seen&&<button className="inbox-mark" disabled={writing} onClick={()=>mark(n)} aria-label={tr('标为已读 '+n.title,'Mark as read: '+n.title)} title={systemText("标为已读")}><Check size={15}/></button>}</div>
     </li>)}</ul>:!error&&(loading?<Busy text="正在读取通知…"/>:<Empty title={tab==='action'?systemText("暂无待处理通知"):tab==='unread'?systemText("暂无未读通知"):systemText("暂无通知")}/>)}
-   {!!data?.total&&<div className="table-footer"><span>{systemText("共")} {data.total} {systemText("条")}</span><span className="spacer"/><button className="icon-button" disabled={loading||writing||currentPage===1} aria-label={systemText("上一页通知")} onClick={()=>filter({page:currentPage-1})}><ChevronLeft size={16}/></button><span>{currentPage} / {last}</span><button className="icon-button" disabled={loading||writing||currentPage>=last} aria-label={systemText("下一页通知")} onClick={()=>filter({page:currentPage+1})}><ChevronRight size={16}/></button></div>}
+   {!!data?.total&&<div className="table-footer"><span>{systemText("共")} {data.total} {systemText("条")}</span><span className="spacer"/><PageNavigator page={currentPage} pages={last} disabled={loading||writing}
+     previousLabel={systemText("上一页通知")} nextLabel={systemText("下一页通知")} onPage={page=>filter({page})}/></div>}
   </div>
  </section>
 }

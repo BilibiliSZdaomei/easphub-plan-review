@@ -3,11 +3,13 @@ import {useEffect, useRef, useState} from 'react'
 import ReviewPendingLabel from './ReviewPendingLabel'
 import {api} from './api'
 import {Modal, Notice} from './ui'
-import {ProgressStrip,type ReviewProgress} from './ReviewLedger'
+import {HandoffProgress} from './ReviewProgress'
+import type {ReviewTotals as ReviewProgress} from './plan/workflow'
 
 type Reviewer = {id:string; name:string; username:string}
 
-export default function ReviewTransfer({versionId,progress,onClose,onTransfer}:{
+export default function ReviewTransfer({versionId,progress,handoff,onClose,onTransfer}:{
+ handoff?:Parameters<typeof HandoffProgress>[0]["data"];
  versionId:string; progress:ReviewProgress; onClose:()=>void; onTransfer:(id:string)=>Promise<void>
 }){
  const [reviewers,setReviewers]=useState<Reviewer[]|null>(null)
@@ -36,7 +38,7 @@ export default function ReviewTransfer({versionId,progress,onClose,onTransfer}:{
     <option value="">{reviewers===null?systemText("正在读取…"):reviewers.length?systemText("选择复审员"):systemText("暂无其他可接手的复审员")}</option>
     {reviewers?.map(u=><option key={u.id} value={u.id}>{u.name}（{u.username}）</option>)}
    </select></label>
-   <ProgressStrip counts={progress}/>
+   <HandoffProgress data={handoff} progress={progress}/>
    <div className="modal-actions">
     <button className="secondary" type="button" disabled={busy} onClick={onClose}>{systemText("取消")}</button>
     <button className="primary" disabled={!recipient||busy} aria-busy={busy||undefined}><ReviewPendingLabel busy={busy} waiting={tr('正在转交…','Transferring…')}>{systemText("确认转交")}</ReviewPendingLabel></button>

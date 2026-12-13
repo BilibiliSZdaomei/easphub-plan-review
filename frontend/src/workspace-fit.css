@@ -1,0 +1,32 @@
+/* Keep the source and the action for each figure in view on smaller displays. */
+.main-content[data-view=plan] { padding-block-start:18px; }
+.plan-view .stepper { padding:9px 16px; margin-bottom:6px; }
+.plan-view .basis-line { margin-block:6px 10px; }
+.plan-view:not(.is-focused) .plan-overview-summary { min-height:32px; padding:5px 18px; }
+@media (max-width:760px) {
+ body { min-width:0; }
+ .main-content:is([data-view=plans],[data-view=history],[data-view=home],[data-view=plan]) { padding:16px 14px 32px; }
+ .ea-topbar .ea-topbar__crumb { min-width:0; }
+ .ea-topbar .ea-topbar__crumb span { display:none; }
+ .ea-topbar .ea-topbar__crumb strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+ .main-content>.page-heading:has(+.scope-controls) { align-items:center; gap:8px; margin-block-end:14px; }
+ .main-content>.page-heading:has(+.scope-controls) h1 { font-size:22px; }
+ .main-content .scope-controls { margin:0 0 12px; gap:6px 8px; }
+ .main-content>.stats-strip { margin-block-end:14px; }
+ .main-content>.stats-strip>:is(button,div) { padding:8px 10px; min-height:68px; gap:7px; }
+ .main-content>.stats-strip strong { line-height:1.3; margin-top:2px; }
+ .workspace-grid .panel-heading,.panel:has(.plan-queue-scroll)>.panel-heading { padding:7px 14px; gap:4px; }
+ .panel:has(.plan-queue-scroll)>.list-toolbar { padding:10px 12px; gap:8px; }
+ .panel:has(.plan-queue-scroll)>.list-toolbar .search { flex:1 1 165px; width:auto; }
+ .panel:has(.plan-queue-scroll)>.list-toolbar select { max-width:100%; }
+ .plan-view .plan-heading .heading-inline { gap:6px; }
+ .plan-view .stepper { padding:8px 10px; flex-wrap:wrap; row-gap:6px; }
+ .plan-view .stepper .step-arrow { padding:0 6px; }
+ .plan-view .stepper>div { gap:5px; }
+ .plan-view:not(.is-focused) .plan-overview-summary { padding:6px 12px; }
+}
+@media (max-width:360px) {
+ .ea-topbar .ea-topbar__crumb { display:none; }
+ .main-content>.stats-strip .stat-icon { display:none; }
+ .main-content>.stats-strip>:is(button,div) { justify-content:center; }
+}

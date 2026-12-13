@@ -1,4 +1,3 @@
-import LanguageSwitcher from './LanguageSwitcher'
 import {systemText} from './i18n'
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Expand,Maximize2,Minimize2,Shrink} from 'lucide-react'
@@ -40,7 +39,7 @@ export function usePlanFocus(notify:(message:string,tone?:'info')=>void){
   if(!active)return
   function escape(event:KeyboardEvent){
    if(event.key!=='Escape'||event.isComposing||event.defaultPrevented||document.fullscreenElement)return
-   if(document.querySelector('[role="dialog"]'))return
+   if(document.querySelector('dialog[open],[role="dialog"]'))return
    const details=document.activeElement?.closest<HTMLDetailsElement>('details[open]')
    if(details){
     details.open=false
@@ -72,7 +71,6 @@ export function usePlanFocus(notify:(message:string,tone?:'info')=>void){
 export function FocusControls({focus}:{focus:ReturnType<typeof usePlanFocus>}){
  const focusLabel=focus.active?systemText("退出专注"):systemText("专注模式")
  return <>
-  {focus.active&&<LanguageSwitcher/>}
   {focus.active&&document.fullscreenEnabled&&<button className="icon-button plan-tool-icon" type="button" title={focus.full?systemText("退出浏览器全屏"):systemText("浏览器全屏")} aria-label={focus.full?systemText("退出浏览器全屏"):systemText("浏览器全屏")} aria-pressed={focus.full} onClick={focus.toggleFull}>{focus.full?<Shrink size={17} aria-hidden="true"/>:<Expand size={17} aria-hidden="true"/>}</button>}
   <button ref={focus.button} className="secondary compact plan-focus-toggle" type="button" aria-label={focusLabel} title={focusLabel} aria-pressed={focus.active} onClick={focus.active?focus.exit:focus.enter}>{focus.active?<Minimize2 size={15}/>:<Maximize2 size={15}/>}<span>{focusLabel}</span></button>
  </>

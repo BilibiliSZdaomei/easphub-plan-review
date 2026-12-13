@@ -1,0 +1,152 @@
+.login-page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(ellipse at 15% 40%, #f6e9e970, transparent 58%), #fbfaf7;
+  border-top: 3px solid #c58b9d;
+  padding: 0 7.5%;
+}
+.login-brand {
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  padding: 35px 0;
+  font-size: 12px;
+  color: #8a7684;
+}
+.login-brand img {
+  width: 130px;
+  height: 45px;
+  object-fit: contain;
+  margin-left: auto;
+}
+.login-layout {
+  display: grid;
+  grid-template-columns: 1fr 412px;
+  gap: 9%;
+  max-width: 1160px;
+  width: 100%;
+  margin: auto;
+  align-items: center;
+  padding: 50px 0 80px;
+}
+.login-story .eyebrow {
+  color: #a97789;
+  font-size: 10px;
+}
+.login-story h1 {
+  font-size: 40px;
+  line-height: 1.55;
+  letter-spacing: 1px;
+  margin: 20px 0;
+  color: #403043;
+}
+.login-story > p:not(.eyebrow) {
+  font-size: 15px;
+  line-height: 2.1;
+  color: #93828f;
+}
+.story-steps {
+  display: flex;
+  align-items: center;
+  gap: 17px;
+  margin-top: 41px;
+  font-size: 12px;
+  color: #987b89;
+}
+.story-steps span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.story-steps > svg {
+  color: #c6b3bc;
+}
+.story-note {
+  font-size: 10px;
+  color: #b39ca7;
+  border-top: 1px solid #e9dce0;
+  display: inline-block;
+  margin-top: 30px;
+  padding-top: 17px;
+  letter-spacing: 0.7px;
+}
+.login-card {
+  padding: 34px 36px 28px;
+  background: #fffdfa;
+  border: 1px solid #e8dfe4;
+  border-radius: 13px;
+  box-shadow: 0 14px 48px #77536507;
+}
+.login-card h2 {
+  font-size: 23px;
+  margin-top: 7px;
+  letter-spacing: -0.5px;
+}
+.login-card > .muted {
+  font-size: 11px;
+  margin: 7px 0 28px;
+}
+.login-card input {
+  padding: 11px 12px;
+}
+.login-card label {
+  font-size: 11px;
+  margin-bottom: 17px;
+}
+.login-card .primary {
+  margin-top: 5px;
+  justify-content: space-between;
+  padding: 10px 14px;
+}
+.demo-entry {
+  margin-top: 27px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.demo-entry > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 10px;
+  color: #98647a;
+}
+.demo-entry small {
+  font-size: 9px;
+  color: #ada0ac;
+}
+.demo-buttons {
+  display: flex;
+  gap: 7px;
+  margin-top: 11px;
+}
+.demo-buttons button {
+  font-size: 10px;
+  padding: 7px 10px;
+  min-height: 32px;
+  flex: 1;
+  gap: 4px;
+}
+.login-foot {
+  font-size: 9px;
+  color: #b3a6b0;
+  margin-top: 25px;
+  line-height: 1.8;
+}
+.login-bottom {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  padding: 25px 0;
+  border-top: 1px solid #e6dce1;
+  font-size: 9px;
+  letter-spacing: 1.5px;
+  color: #b69caa;
+}
+.login-bottom span {
+  font-size: 8px;
+  color: #bbafb8;
+}
+.login-bottom span:last-child {
+  margin-left: auto;
+}

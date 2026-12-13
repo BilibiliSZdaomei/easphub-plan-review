@@ -16,7 +16,10 @@ from .numbers import serial
 from .roles import has_role
 from .snapshot_scope import shared_access
 from .usage_retention import REPORT_DAYS
-from .work_evidence import ACTIONS, APPROVALS, read_evidence
+from .work_rounds import ACTIONS
+from .work_evidence import APPROVALS, read_evidence
+from .review_efficiency import ReviewEfficiency, pending_final
+from .work_analysis import WorkAnalysis, Lens, Dimension
 
 router=APIRouter()
 CURRENT={'fix','pending'}
@@ -39,6 +42,7 @@ class Selection:
     local: str
     material: str
     tag: str
+    warehouse: str = ''
 
     def in_range(self,day):
         return bool(day and self.start<=day[:10]<=self.end)
@@ -46,7 +50,7 @@ class Selection:
     def matches(self,line):
         return ((not self.local or self.local==(line.local or BLANK)) and
                 (not self.material or self.material==(line.material or BLANK)) and
-                (not self.tag or self.tag in line.tags))
+                (not self.tag or self.tag in (line.tags or ('ordinary',))))
 
 
 def bucket(day,interval):
@@ -118,9 +122,29 @@ def first_round_summary(rows):
     return {'total': {key: sum(plan[key] for plan in ordered) for key in fields}, 'plans': ordered}
 
 
+def quality_groups(rows):
+    groups={}
+    for f in rows:
+        rd=f.rd
+        band='1–50' if rd.size<=50 else '51–500' if rd.size<=500 else '501+'
+        key='|'.join((rd.warehouse,rd.rule_id,band))
+        g=groups.setdefault(key,dict(key=key,warehouse=rd.warehouse,standard=rd.standard,band=band,
+                                  rows=0,references=0,gaps=0,missing=0,exceptions=0,unexplained=0))
+        g['rows']+=1
+        g['references']+=f.line.reference_missing is not None
+        g['gaps']+=bool(f.line.reference_missing)
+        g['missing']+=f.line.cm3 is None
+        if f.line.submission_outcome=='EXCEPTION_APPROVED':
+            g['exceptions']+=1
+            g['unexplained']+=not f.line.decision_note
+    return list(groups.values())
+
+
 class Evidence:
-    def __init__(self,s):
+    def __init__(self,s,efficiency=False,focus='',page=1):
         self.s=s
+        self.ready=[]
+        self.efficiency=ReviewEfficiency(s,focus,page) if efficiency else None
         self.by=defaultdict(list)
         self.people=set()
         self.classes={'local':set(),'material':set()}
@@ -158,6 +182,11 @@ class Evidence:
             self.incomplete.add(key(f))
         self.by[f.kind].append(f)
 
+    def check_ready(self,rd,version,assignee,lines,events):
+        ready=pending_final(rd,version,assignee,lines,self.s,events)
+        if ready:
+            self.ready.append(ready)
+
     def handoff(self,rd,ev,lines):
         s=self.s
         if s.role=='planner' or not s.in_range(rd.period_day if s.clock=='plan' else ev.created_at):
@@ -182,7 +211,7 @@ class Evidence:
                                'from':sender,'to':recipient,'from_name':d.get('from_reviewer_name'),'to_name':d.get('reviewer_name'),
                                'reviewed':reviewed,'pending':pending})
 
-    def report(self,metric,q,sku,page,people_names,visits,include_detail=True,volume_stage=''):
+    def report(self,metric,q,sku,page,people_names,visits,include_detail=True,volume_stage='',cohort='',exact_note=False):
         by=self.by
         source_reviews=by['review']
         by['review']=last_by_line(source_reviews)
@@ -204,6 +233,12 @@ class Evidence:
             by['involved']=last_by_line(by['submitted']+by['review'])
         primary=by['involved'] if combined else by['submitted' if planner else 'review']
         by['missing']=[f for f in primary if f.line.cm3 is None]
+        by['first_exception']=[f for f in primary if f.line.first_submission and f.line.submission_outcome=='EXCEPTION_APPROVED']
+        by['quality']=primary
+        by['source_gap']=[f for f in primary if f.line.reference_missing]
+        by['without_reason']=[f for f in primary if f.line.submission_outcome=='EXCEPTION_APPROVED' and not f.line.decision_note]
+        by['unknown_first']=[f for f in primary if f.line.first_submission and f.line.submission_outcome=='UNKNOWN']
+        reasons=Counter(f.note.strip() or '' for f in (by['rejected'] if not planner and not combined else by['returned']))
         counts={k:len(by[k]) for k in ('first','resubmitted','first_closed','first_released','first_not_released','first_exception','released_exception','awaiting','review','approved','regular','exception','rejected','released','returned','pending','fix','annotated','missing')}
         counts.update(plans=len({f.rd.batch for f in primary}),notes=len({f.event for f in by['note']}),
                       transfers=len(self.transfers),legacy=len(self.incomplete), legacy_notes=len(by['legacy_note']))
@@ -246,23 +281,38 @@ class Evidence:
             backlog[(f.rd.batch,f.kind)].append(f)
         oldest=sorted(({'batch':rows[0].rd.batch,'title':rows[0].rd.title,'version':rows[0].rd.version,'seq':rows[0].rd.seq,
                         'kind':rows[0].kind,'at':rows[0].at,'count':len(rows)} for rows in backlog.values()),key=lambda x:(x['at'],x['batch']))[:10]
+        from .review_workflow import elapsed
+        today=datetime.now(timezone.utc).isoformat()
+        wait=[]
+        for rows in backlog.values():
+            rd=rows[0].rd
+            wait.append(dict(batch=rd.batch,number=rd.number,warehouse=rd.warehouse,version=rd.version,
+                             phase=rd.phase,seconds=elapsed(rd.phase_since,today),count=len(rows)))
+        wait.sort(key=lambda x:(x['seconds'] is None,-(x['seconds'] or 0),x['number']))
         selected = by[metric] if include_detail else []
         if include_detail and metric=='missing' and volume_stage:
             selected = [f for f in by[volume_stage] if f.line.cm3 is None]
+        if cohort:
+            selected=[f for f in selected if '|'.join((f.rd.warehouse,f.rd.rule_id,
+                      '1–50' if f.rd.size<=50 else '51–500' if f.rd.size<=500 else '501+'))==cohort]
         if sku:
             selected=[f for f in selected if f.line.code.strip().casefold()==sku.strip().casefold()]
         needle=q.strip().casefold()
-        if needle:
-            selected=[f for f in selected if needle in ' '.join((f.line.code,f.line.name,f.rd.title,f.note)).casefold()]
+        if exact_note and metric in ('returned','rejected'):
+            selected=[f for f in selected if f.note.strip()==q.strip()]
+        elif needle:
+            selected=[f for f in selected if needle in ' '.join((f.line.code,f.line.name,f.rd.title,f.rd.number,f.note)).casefold()]
         selected=sorted(selected,key=lambda f:(f.at,f.rd.number,f.line.code),reverse=True)
         total=len(selected)
         page=min(page,max(1,(total+29)//30))
         def serialize(f):
             return {'batch':f.rd.batch,'title':f.rd.title,'number':f.rd.number,'period':f.rd.period,'market':f.rd.market,
-                    'version':f.rd.version,'seq':f.rd.seq,'code':f.line.code,'name':f.line.name,
+                    'version':f.rd.version,'seq':f.rd.seq,'warehouse':f.rd.warehouse,'standard':f.rd.standard,
+                    'source_gap':f.line.reference_missing,'code':f.line.code,'name':f.line.name,
                     'local':f.line.local,'material':f.line.material,'tags':f.line.tags,'at':f.at,'as_of':f.rd.as_of,
                     'actor':f.actor_name or people_names.get(f.actor,''),'status':f.status,'note':f.note,'kind':f.kind,'event':f.event,'missing':f.line.cm3 is None}
-        return {'counts':counts,'first_round':first_round_summary(by['first'] if planner else primary),
+        return {'quality':quality_groups(primary),'wait':wait,'reasons':reasons.most_common(10),
+                'counts':counts,'first_round':first_round_summary(by['first'] if planner else primary),
                 'volume':{k:volumes(by[k]) for k in VOLUME_STAGES[self.s.role]},
                 'distribution':distributions,'trend':dict(sorted(trend.items())),'markets':{m:{k:len(v) for k,v in dims.items()} for m,dims in market_counts.items()},
                 'members':[{'id':k,'name':people_names.get(k,''),'lines':len(v)} for k,v in sorted(person_counts.items(),key=lambda p:-len(p[1]))],
@@ -291,7 +341,7 @@ def team_work_people(ctx=Depends(context,scope='function')):
             if u.id in known or (u.active and set(u.warehouses)<=allowed)]
 
 
-METRICS=PLANNER|REVIEWER|{'submitted','awaiting','first_closed','first_released','first_not_released','first_exception','approved','regular','exception','rejected','annotated','missing'}
+METRICS=PLANNER|REVIEWER|{'quality','unknown_first','source_gap','without_reason','submitted','awaiting','first_closed','first_released','first_not_released','first_exception','approved','regular','exception','rejected','annotated','missing'}
 
 
 @router.get('/work-records')
@@ -299,7 +349,10 @@ def work_records(scope:Literal['me','team']='me', role:Literal['planner','review
                  clock:Literal['activity','plan']='activity',interval:Literal['day','week','month','quarter']='month',
                  start:date|None=None,end:date|None=None,person:str='',market:str='',local:str='',material:str='',
                  tag:str='',metric:str='',q:str='',sku:str='',page:int=Query(1,ge=1),
-                 include_detail:bool=True,volume_stage:str='',ctx=Depends(context,scope='function')):
+                 include_detail:bool=True,volume_stage:str='',cohort:str='',exact_note:bool=False,
+                 efficiency:bool=False,focus:Literal['','revised','exceptions','declined','measured']='',
+                 analysis:Lens='',dimension:Dimension='tags',warehouse:str='',standard:str='',
+                 template:Literal['','zh','en']='',size:Literal['','small','medium','large']='',ctx=Depends(context,scope='function')):
     db,user=ctx
     if scope=='team':
         require_role(user,'ADMIN')
@@ -318,12 +371,27 @@ def work_records(scope:Literal['me','team']='me', role:Literal['planner','review
     valid_metric=metric in METRICS or (role=='combined' and metric=='involved')
     if role=='combined' and person and market:
         raise HTTPException(422,'请选择一个市场或一名人员')
-    if end<start or not valid_metric or (tag and tag not in TAGS) or (volume_stage and (volume_stage not in stages or metric!='missing')):
+    if end<start or not valid_metric or (tag and tag not in TAGS | {'ordinary'}) or (volume_stage and (volume_stage not in stages or metric!='missing')):
         raise HTTPException(422,'请选择有效的统计范围')
     begin_report_snapshot(db)
     s=Selection(scope,role,person,clock,start.isoformat(),end.isoformat(),interval,market,local,material,tag)
-    output=Evidence(s)
+    s.warehouse=warehouse
+    if analysis in ('experience','versions','outcomes') and (scope!='team' or role!='combined' or person):
+        raise HTTPException(403,'仅管理员可查看汇总分析')
+    if analysis:
+        lens=WorkAnalysis(s,analysis,dimension,standard,size)
+        lens.read(db,user)
+        result=lens.report(db,user,template=bool(template))
+        if analysis=='outcomes' and template:
+            from .observation_sheet import sheet
+            return sheet(result['template'],template)
+        return dict(ready=[],analysis=dict(kind=analysis,**result),options=dict(people=[],**lens.options()))
+    output=Evidence(s,efficiency,focus,page)
     read_evidence(db,user,s,output)
+    ready=sorted(output.ready,key=lambda r:(not r['since'],r['since'] or '',r['number']))
+    if output.efficiency:
+        options={key:sorted(values) for key,values in output.efficiency.classes.items()}
+        return dict(ready=ready,efficiency=output.efficiency.report(),options=dict(options,people=[]))
     ids=output.people | {f.actor for facts in output.by.values() for f in facts if f.actor and not f.actor_name}
     names={}
     ordered_ids=sorted(ids)
@@ -335,6 +403,7 @@ def work_records(scope:Literal['me','team']='me', role:Literal['planner','review
     else:
         visit_ids=[i for i,warehouses in db.execute(select(User.id,User.warehouses)) if set(warehouses)<=set(user.warehouses) and (not person or i==person)]
     visits=db.scalar(select(func.sum(UsageDay.views)).where(UsageDay.user_id.in_(visit_ids),UsageDay.day.between(visits_from,end))) or 0
-    result=output.report(metric,q,sku,page,names,{'count':int(visits),'from':visits_from.isoformat(),'to':min(end,today).isoformat()},include_detail,volume_stage)
+    result=output.report(metric,q,sku,page,names,{'count':int(visits),'from':visits_from.isoformat(),'to':min(end,today).isoformat()},include_detail,volume_stage,cohort,exact_note)
     result['can_fill']=has_role(user,'REVIEWER') and shared_access(db,user)[1]
+    result['ready']=ready
     return result

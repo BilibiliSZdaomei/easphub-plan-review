@@ -1,23 +1,32 @@
 {
   "name": "plan-review",
   "private": true,
-  "version": "2.6.0",
+  "version": "2.7.0-dev.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3351",
-    "build": "tsc -b && vite build",
-    "typecheck": "tsc -b --pretty false"
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false",
+    "test": "node --test src/architecture.test.mjs src/plan/*.test.mjs src/workspace/*.test.mjs"
   },
   "dependencies": {
+    "canvas-confetti": "1.9.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "lucide-react": "0.468.0"
   },
   "devDependencies": {
+    "@types/canvas-confetti": "1.9.0",
     "@types/react": "19.2.0",
     "@types/react-dom": "19.2.0",
     "@vitejs/plugin-react": "6.1.1",
     "typescript": "5.9.3",
     "vite": "8.2.2"
+  },
+  "planReview": {
+    "ui_revision": 80,
+    "review_model": "V4",
+    "market_scope": "EUROPE",
+    "account_mode": "managed"
   }
 }

@@ -1,11 +1,11 @@
 """Whole-version planning and packing totals, independent of table paging."""
 from collections import Counter
-from datetime import date, datetime, timezone
+from .transport import transport_quantities, valuation_date
 from decimal import Decimal
 from itertools import groupby
 
 from .db import Rule
-from .governance import effective_input, valid_amount
+from .governance import effective_input
 from .numbers import serial
 from .part_volumes import material_key, volumes_as_of
 from .releases import release_rows
@@ -13,18 +13,6 @@ from .table_query import with_material_matches
 
 MISSING_PAGE_SIZE = 10
 SPECIAL_GROUPS = ('maintenance', 'manual', 'small', 'dangerous', 'no_stock')
-
-
-def valuation_date(version):
-    stamp = version.submitted_at or version.finalized_at
-    return date.fromisoformat(stamp[:10]) if stamp else datetime.now(timezone.utc).date()
-
-
-def transport_quantities(item):
-    raw = [str(item.get(k) if item.get(k) is not None else '').strip() for k in ('sea_plan_qty', 'air_plan_qty')]
-    if not any(raw):
-        return None, None
-    return tuple(valid_amount(v) if '%' not in v else None for v in (s or '0' for s in raw))
 
 
 def overview(db, batch, version, scope, missing_page=0):

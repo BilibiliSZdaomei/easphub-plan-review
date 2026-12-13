@@ -1,4 +1,5 @@
 import {systemText} from './i18n'
+import {saved,remember} from './preferences'
 import {tr} from './i18n'
 import {useEffect,useRef,useState,type KeyboardEvent,type PointerEvent,type RefObject} from 'react'
 
@@ -7,13 +8,6 @@ const maximum=360
 const widthKey='plan-review.sidebar.width'
 const collapseKey='plan-review.sidebar.collapsed'
 const clamp=(n:number)=>Math.min(maximum,Math.max(minimum,Math.round(n)))
-
-function saved(key:string){
-  try{return localStorage.getItem(key)}catch{return null}
-}
-function remember(key:string,value:string){
-  try{localStorage.setItem(key,value)}catch{/* Browser storage is optional. */}
-}
 
 export function useSidebarSize(){
   const shellRef=useRef<HTMLDivElement>(null)
@@ -79,7 +73,12 @@ export function SidebarResize({shellRef,onCommit}:{
     else onCommit(current.next)
   }
   function keyboard(e:KeyboardEvent<HTMLDivElement>){
-    if(e.key==='Escape'&&drag.current){end(e.currentTarget,true);return}
+    if(drag.current){
+      e.preventDefault()
+      e.stopPropagation()
+      if(e.key==='Escape')end(e.currentTarget,true)
+      return
+    }
     const step=e.shiftKey?32:8
     const current=shellRef.current?.querySelector<HTMLElement>('#ea-app-navigation')?.offsetWidth??now
     const size=({ArrowLeft:current-step,ArrowRight:current+step,Home:minimum,End:maximum} as Record<string,number>)[e.key]

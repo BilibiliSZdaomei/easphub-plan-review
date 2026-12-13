@@ -1,0 +1,211 @@
+.page-heading {
+  margin-bottom: 26px;
+  flex-wrap: wrap;
+}
+.page-heading .eyebrow {
+  display: none;
+}
+h1,
+.page-heading h1,
+.plan-heading h1 {
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: -0.021em;
+}
+h2,
+.panel-heading h2,
+.modal-head h2 {
+  font-size: 17px;
+  font-weight: 600;
+}
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.page-heading p:not(.eyebrow),
+.modal-body > p {
+  font-size: 14px;
+  color: var(--ea-secondary);
+}
+.eyebrow {
+  color: var(--ea-action);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.mono {
+  font-family: var(--ea-font);
+}
+.panel,
+.stats-strip,
+.guide-card {
+  border: 0;
+  border-radius: var(--ea-radius-card);
+  background: var(--ea-base);
+  box-shadow: var(--ea-shadow-card);
+}
+.panel-heading,
+.plan-table-header {
+  padding: 18px 20px;
+  border-color: var(--ea-line);
+  flex-wrap: wrap;
+}
+.panel-heading span,
+.plan-table-header span,
+.stats-strip small {
+  font-size: 12px;
+  color: var(--ea-secondary);
+}
+.stats-strip {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.stats-strip > button,
+.stats-strip > div {
+  min-width: 0;
+  min-height: 100px;
+  padding: 20px;
+  gap: 12px;
+}
+.stats-strip > button:hover {
+  background: var(--ea-hover);
+}
+.stats-strip strong {
+  font-size: 28px;
+  color: var(--ea-ink);
+}
+.stats-strip em {
+  color: var(--ea-muted);
+  font-size: 11px;
+}
+.stats-strip > button > svg {
+  color: var(--ea-muted);
+}
+.stat-icon {
+  border-radius: 11px;
+}
+.stat-icon.rose,
+.stat-icon.blue {
+  color: var(--ea-action);
+  background: var(--ea-action-soft);
+}
+.stat-icon.coral {
+  color: var(--ea-danger);
+  background: var(--ea-danger-soft);
+}
+.stat-icon.teal {
+  color: var(--ea-success);
+  background: var(--ea-success-soft);
+}
+.primary,
+.secondary {
+  min-height: 34px;
+  padding: 7px 15px;
+  border: 0;
+  border-radius: var(--ea-radius-pill);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.primary {
+  background: var(--ea-action);
+  color: var(--ea-action-fg);
+}
+.primary:hover:not(:disabled) {
+  background: var(--ea-action-hover);
+}
+.secondary {
+  background: var(--ea-hover);
+  color: var(--ea-ink);
+}
+.secondary:hover:not(:disabled) {
+  background: var(--ea-pressed);
+  border-color: transparent;
+}
+.text-button,
+.back-link {
+  color: var(--ea-action);
+  font-size: 13px;
+}
+.text-button:hover,
+.back-link:hover,
+.row-link:hover,
+.material-link:hover {
+  color: var(--ea-action-hover);
+}
+.icon-button {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--ea-secondary);
+}
+.icon-button:hover {
+  background: var(--ea-hover);
+}
+input,
+select,
+textarea {
+  min-height: 36px;
+  background: var(--ea-base);
+  color: var(--ea-ink);
+  border-color: var(--ea-border);
+  border-radius: var(--ea-radius-control);
+  font-size: 14px;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--ea-action);
+  box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--ea-action) 36%, transparent);
+}
+input:disabled,
+textarea:disabled {
+  background: var(--ea-subtle);
+  color: var(--ea-muted);
+}
+input[type='checkbox'] {
+  min-height: 0;
+  accent-color: var(--ea-action);
+}
+form label,
+.modal-body label,
+.drawer-body label,
+.parameter-grid label,
+.trial-controls label,
+.rule-details label,
+.rule-edit-footer label {
+  color: var(--ea-secondary);
+  font-size: 13px;
+}
+.list-toolbar {
+  flex-wrap: wrap;
+  border-color: var(--ea-line);
+}
+.search {
+  min-width: 0;
+  max-width: 100%;
+  background: var(--ea-subtle);
+  color: var(--ea-muted);
+  border-color: transparent;
+  border-radius: var(--ea-radius-control);
+}
+.search input,
+.list-toolbar .search input {
+  font-size: 13px;
+  background: transparent;
+  box-shadow: none;
+}
+.list-toolbar > select,
+.plan-table-panel .list-toolbar > select {
+  font-size: 13px;
+  min-height: 34px;
+}
+.scope-controls {
+  color: var(--ea-secondary);
+  font-size: 12px;
+  flex-wrap: wrap;
+}
+.scope-controls :is(input, select) {
+  color: var(--ea-ink);
+  background: var(--ea-base);
+  font-size: 13px;
+}

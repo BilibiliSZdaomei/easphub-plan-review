@@ -1,0 +1,278 @@
+.plan-table-panel .expanded-table {
+  --check-width: 40px;
+  --code-width: 148px;
+}
+.plan-table-panel .expanded-table .check-cell {
+  width: var(--check-width);
+  min-width: var(--check-width);
+  max-width: var(--check-width);
+  box-sizing: border-box;
+}
+.expanded-table :is(td, th).material-code-col {
+  position: sticky;
+  left: var(--check-width);
+  z-index: 1;
+  box-sizing: border-box;
+  width: var(--code-width);
+  min-width: var(--code-width);
+  max-width: var(--code-width);
+  background: var(--ea-base);
+}
+.expanded-table :is(td, th).material-col {
+  left: calc(var(--check-width) + var(--code-width));
+}
+.plan-table thead th.material-code-col {
+  z-index: 4;
+  background: var(--ea-base);
+}
+.material-code-value {
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.expanded-table td.material-code-col {
+  font-size: 13px;
+  font-weight: 550;
+}
+.expanded-table tbody tr:hover .material-code-col {
+  background: var(--ea-subtle);
+}
+.expanded-table tr.selected :is(.check-cell, .material-code-col, .material-col) {
+  background: var(--ea-selection);
+}
+@media (max-width: 720px) {
+  .plan-table-panel .expanded-table {
+    --check-width: 36px;
+    --code-width: 119px;
+  }
+  .plan-table-panel .expanded-table :is(td, th).material-col {
+    left: auto;
+  }
+  .plan-table-panel .expanded-table td.material-col {
+    position: static;
+  }
+}
+
+.review-outcomes {
+  border: 0;
+  padding: 0;
+  margin: 16px 0;
+  min-width: 0;
+}
+.review-outcomes legend {
+  color: var(--ea-secondary);
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.review-outcomes > div {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.review-form .review-outcomes label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin: 0;
+  min-height: 36px;
+  color: var(--ea-secondary);
+  background: var(--ea-subtle);
+  border: 1px solid var(--ea-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.review-form .review-outcomes input {
+  width: 13px;
+  height: 13px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--ea-action);
+}
+.review-form .review-outcomes .chosen {
+  color: var(--ea-action);
+  background: var(--ea-selection);
+  border-color: var(--ea-action);
+}
+.decision-box.rejected,
+.badge.rejected {
+  color: var(--ea-danger);
+  background: var(--ea-danger-soft);
+}
+.decision-box.returned,
+.badge.partially_approved {
+  color: var(--ea-warning);
+  background: var(--ea-warning-soft);
+}
+.plan-table .decision-reason {
+  display: block;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ea-secondary);
+}
+.reuse-data {
+  margin: 12px 0;
+}
+.reuse-data > summary,
+.plan-reference summary {
+  cursor: pointer;
+  color: var(--soft);
+}
+.reuse-data[open] > summary {
+  margin-bottom: 10px;
+}
+.plan-templates {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  margin: 10px 0;
+}
+.template-month {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  white-space: nowrap;
+}
+.template-month input {
+  width: auto;
+}
+.plan-reference fieldset {
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 10px 0 0;
+  margin: 18px 0;
+  min-width: 0;
+}
+.plan-reference legend {
+  font-weight: 650;
+  padding: 0 10px 0 0;
+}
+.plan-reference legend small {
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 6px;
+}
+.reference-months {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.plan-reference output {
+  display: block;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.main-nav .management .dropdown button[aria-current='page'] {
+  color: var(--ea-action);
+  background: var(--ea-selection);
+  font-weight: 600;
+}
+.sidebar-resize,
+.sidebar-collapse {
+  display: none;
+}
+@media (min-width: 761px) {
+  .app-shell {
+    --plan-sidebar-default: 264px;
+    --plan-sidebar-expanded: var(--plan-sidebar-user-width, var(--plan-sidebar-default));
+    --plan-sidebar-width: var(--plan-sidebar-expanded);
+    --sidebar-duration: 200ms;
+  }
+  .sidebar-collapsed {
+    --plan-sidebar-width: 0px;
+  }
+  .app-shell .main-nav {
+    width: var(--plan-sidebar-expanded);
+    transition:
+      transform var(--sidebar-duration) var(--ea-ease),
+      visibility 0s;
+  }
+  .sidebar-collapsed .main-nav {
+    visibility: hidden;
+    transform: translateX(-100%);
+    transition-delay: 0s, var(--sidebar-duration);
+  }
+  .ea-topbar,
+  .main-content,
+  .app-shell > footer {
+    transition: margin-left var(--sidebar-duration) var(--ea-ease);
+  }
+  .ea-topbar {
+    justify-content: flex-start;
+  }
+  .ea-topbar__actions {
+    margin-left: auto;
+  }
+  .sidebar-collapse {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 8px;
+    color: var(--ea-secondary);
+  }
+  .sidebar-collapse:hover,
+  .sidebar-collapse:focus-visible {
+    background: var(--ea-hover);
+    color: var(--ea-ink);
+  }
+  .sidebar-resize {
+    display: block;
+    position: fixed;
+    z-index: 81;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--plan-sidebar-width) - 4px);
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+    outline: none;
+  }
+  .sidebar-resize::after {
+    content: '';
+    position: absolute;
+    top: calc(50% - 17px);
+    left: 2px;
+    width: 3px;
+    height: 34px;
+    border-radius: 3px;
+    background: var(--ea-border-strong);
+    transition: background-color 0.15s;
+  }
+  .sidebar-resize:hover::after,
+  .sidebar-resize:focus-visible::after,
+  .sidebar-resizing .sidebar-resize::after {
+    background: var(--ea-action);
+  }
+  .sidebar-resizing {
+    --sidebar-duration: 0s;
+    cursor: col-resize;
+    user-select: none;
+  }
+}
+@media (min-width: 761px) and (max-width: 1200px) {
+  .app-shell {
+    --plan-sidebar-default: 224px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell {
+    --sidebar-duration: 0s;
+  }
+  .app-shell .main-nav,
+  .sidebar-resize::after {
+    transition: none;
+  }
+}
+
+:lang(en) .stats-strip em {
+  margin-inline-start: 0.35em;
+}
