@@ -26,6 +26,7 @@ import SearchField from '../SearchField'
 import { Badge, Empty } from '../ui'
 import WarehouseLabel, { WarehouseSelect } from '../WarehouseLabel'
 import { StageTime } from '../Workflow'
+import ActionDesk from './ActionDesk'
 import UpdateDates from './UpdateDates'
 import { collectQueue, type QueueContext } from './queue'
 import type { Warehouse } from './types'
@@ -122,6 +123,15 @@ export default function PlanQueue({
           </h1>
         </div>
         <div className="actions">
+          {view === 'home' && (
+            <ActionDesk
+              rows={visible}
+              review={canReview}
+              edit={canEdit}
+              final={finalReady}
+              open={openBatch}
+            />
+          )}
           <RefreshButton
             key={view}
             label={systemText('刷新计划')}
