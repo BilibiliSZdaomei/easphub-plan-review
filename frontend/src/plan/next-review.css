@@ -1,0 +1,26 @@
+.next-review {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--ea-success-soft);
+  border-radius: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 6px 0;
+}
+.next-review > svg {
+  color: var(--ea-success);
+}
+.next-review > div {
+  flex: 1;
+  min-width: 150px;
+}
+.next-review small {
+  display: block;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--ea-secondary);
+}
