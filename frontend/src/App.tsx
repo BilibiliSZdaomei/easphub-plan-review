@@ -214,8 +214,19 @@ export default function App() {
   }, [unsaved])
   useEffect(() => {
     if (!user?.id || checking) return
-    const url = new URL(window.location.href),
-      id = url.searchParams.get('plan')
+    const url = new URL(window.location.href)
+    let id = url.searchParams.get('plan')
+    try {
+      const key = 'plan.reload.target.' + user.id
+      const prior = sessionStorage.getItem(key)
+      sessionStorage.removeItem(key)
+      const navigation = performance.getEntriesByType('navigation')[0] as
+        | PerformanceNavigationTiming
+        | undefined
+      if (!id && !url.searchParams.has('work') && navigation?.type === 'reload') id = prior
+    } catch {
+      // A disabled session store simply leaves the normal landing page in place.
+    }
     if (!id && url.searchParams.has('work')) {
       nav(user.roles.includes('ADMIN') ? 'teamUsage' : 'myUsage')
       return
