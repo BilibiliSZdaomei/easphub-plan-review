@@ -4,6 +4,12 @@
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
 
+## 视频与图文手册
+
+[下载 64 秒演示视频](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.0/EASPhub-Plan-Review.mp4) · [在线阅读图文手册](docs/guide/v2.7.0/README.md) · [下载手册合集](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.0/EASPhub-Guide-v2.7.0-kit.zip)
+
+跟着英国中心仓的 50 行模拟计划，查看[为什么要改量](docs/guide/v2.7.0/README.md#p11)、[如何复审](docs/guide/v2.7.0/README.md#p17)和[放行后按哪一版备料](docs/guide/v2.7.0/README.md#p24)。手册含 29 张界面截图和 6 道练习。
+
 ## v2.7.0 · UI 86
 
 工作台沿用原版布局，首份计划默认展开。通知预览收进右上角铃铛，刷新按钮保留旋转箭头。计划和复审页可在「筛选 → 常驻筛选」中固定常用分类，按用户和页面分别记住设置。
