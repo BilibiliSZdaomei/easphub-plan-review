@@ -19,6 +19,7 @@ import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
 import { getLanguage, systemMessage, systemText, tr } from './i18n'
 import ImportPlan from './ImportPlan'
+import RecoverDraft from './plan/RecoverDraft'
 import { periodLabel } from './periods'
 import ActionDialog from './plan/ActionDialog'
 import AddMaterial from './plan/AddMaterial'
@@ -1179,6 +1180,18 @@ export default function PlanView({
           onClose={() => setLedgerOpen(false)}
         />
       )}
+      {editable && (
+        <RecoverDraft
+          key={user.id + ver.id}
+          owner={user.id}
+          batchId={batchId}
+          version={ver.id}
+          revision={ver.revision}
+          edits={edits}
+          change={draft.change}
+          disabled={busy || staleRows}
+        />
+      )}
       <section className={`panel plan-table-panel density-${density}`}>
         {((editable && counts.total > 0) || (focus.active && !reviewStage)) && (
           <div className="plan-draft-line">
@@ -1389,7 +1402,7 @@ export default function PlanView({
                 </option>
               ))}
             </select>
-            <ChevronDown aria-hidden="true" size={14}/>
+            <ChevronDown aria-hidden="true" size={14} />
           </label>
           <span className="plan-page-range">
             <span>{systemText('显示')} </span>

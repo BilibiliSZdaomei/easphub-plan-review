@@ -1,0 +1,22 @@
+.resume-draft {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  border-radius: 12px;
+  background: var(--ea-selection);
+  padding: 10px 14px;
+  margin: 10px 0;
+  font-size: 13px;
+}
+.resume-draft > span {
+  flex: 1;
+  min-width: 158px;
+}
+.resume-draft svg {
+  color: var(--ea-action);
+}
+.resume-draft small {
+  display: block;
+  color: var(--ea-warning);
+}
