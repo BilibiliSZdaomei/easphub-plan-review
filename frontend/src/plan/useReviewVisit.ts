@@ -55,7 +55,7 @@ function start(version: string) {
     filters = new Set<string>()
   let lastView: View | undefined,
     query = '',
-    previous = 0,
+    previous = Math.round(document.querySelector('.plan-scroll')?.scrollLeft ?? 0),
     sequence = 0,
     dirty = false,
     closingSession = false,
@@ -184,7 +184,9 @@ function start(version: string) {
     },
     changed(view: View) {
       if (!lastView && view.started) totals.started = 1
-      if (view.focus && !lastView?.focus) {
+      // Initial focus, search and scroll can come from a reload, not a new user interaction.
+      if (!lastView) query = view.query
+      if (lastView && view.focus && !lastView.focus) {
         totals.focus++
         dirty = true
       }

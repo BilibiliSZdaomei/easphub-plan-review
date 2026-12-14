@@ -10,5 +10,7 @@ for key in ('PLAN_REVIEW_DATABASE_URL', 'PLAN_REVIEW_DATABASE_URL_FILE', 'PLAN_R
     os.environ.pop(key,None)
 sys.stdout=open(data/'server.stdout.log','a',encoding='utf-8',buffering=1)
 sys.stderr=open(data/'server.stderr.log','a',encoding='utf-8',buffering=1)
+# The desktop fulfillment gateway is optional. Linux deployments configure a service URL separately.
+os.environ.setdefault("PLAN_REVIEW_FULFILLMENT_URL", "http://127.0.0.1:18086/apps/fulfillment")
 import uvicorn
 uvicorn.run('backend.api:app',host='127.0.0.1',port=3350,access_log=False)

@@ -3,8 +3,8 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Expand,Maximize2,Minimize2,Shrink} from 'lucide-react'
 import './plan-focus.css'
 
-export function usePlanFocus(notify:(message:string,tone?:'info')=>void){
- const [active,setActive]=useState(false),[full,setFull]=useState(false)
+export function usePlanFocus(notify:(message:string,tone?:'info')=>void,initialActive=false){
+ const [active,setActive]=useState(initialActive),[full,setFull]=useState(false)
  const button=useRef<HTMLButtonElement>(null)
  const previousScroll=useRef(0),requestedFull=useRef(false)
  function enter(){

@@ -205,7 +205,7 @@ export default function ItemDrawer({
               )}
             </div>
             <RowEvidence row={row} />
-            <PartService key={warehouse + i.material_code} warehouse={warehouse} code={i.material_code} />
+            <PartService key={ver.id + row.id} version={ver.id} rowId={row.id} warehouse={warehouse} />
             {row.submission_override && (
               <div className="advice-box">
                 <strong>

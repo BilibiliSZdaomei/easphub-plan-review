@@ -1,0 +1,13 @@
+# Optional overlay for compose.company.yml, applied to the web service only.
+services:
+  web:
+    environment:
+      PLAN_REVIEW_FULFILLMENT_URL: ${PLAN_REVIEW_FULFILLMENT_URL:-http://fulfillment-company-web:8080/apps/fulfillment}
+      PLAN_REVIEW_FULFILLMENT_PUBLIC_PATH: ${PLAN_REVIEW_FULFILLMENT_PUBLIC_PATH:-/apps/fulfillment}
+      PLAN_EVIDENCE_TOKEN_FILE: /run/secrets/plan_evidence
+    secrets:
+      - plan_evidence
+
+secrets:
+  plan_evidence:
+    file: ${PLAN_EVIDENCE_HOST_FILE:?Set a separate read-only evidence secret file}

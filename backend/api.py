@@ -12,7 +12,7 @@ from .http_runtime import install_http, mount_ui
 from .jobs import start_workers
 from .mail_delivery import router as mail_router
 from .plan_table import TABLE_WINDOW as TABLE_WINDOW
-from .routes import accounts, batches, health, history, jobs, notifications, review, session, table
+from .routes import accounts, batches, fulfillment, health, history, jobs, notifications, review, session, table
 from .settings import API_PREFIX, BASE_PATH, DEMO, DEPLOY_ENV
 
 
@@ -51,6 +51,7 @@ def create_app() -> FastAPI:
         batches.router,
         history.router,
         table.router,
+        fulfillment.router,
         review.router,
         notifications.router,
         routes_data.router,

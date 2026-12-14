@@ -25,6 +25,7 @@ import ActionDialog from './plan/ActionDialog'
 import AddMaterial from './plan/AddMaterial'
 import ItemDrawer from './plan/ItemDrawer'
 import { planQuery, planWriter } from './plan/planClient'
+import { capturePlanPosition, clearPlanPosition, restorePlanScroll, type PlanPosition } from './plan/planReload'
 import { usePlanProjection } from './plan/usePlanProjection'
 import { useQuickReview } from './plan/useQuickReview'
 import { useReviewSync } from './plan/useReviewSync'
@@ -69,6 +70,7 @@ export default function PlanView({
   initialVersion,
   showApproval,
   planDestination,
+  restored,
   user,
   onBack,
   onUpdate,
@@ -83,6 +85,7 @@ export default function PlanView({
   initialVersion?: string
   showApproval: boolean
   planDestination?: PlanDestination | null
+  restored?: PlanPosition | null
   backLabel?: string
   onOpenBatch: (id: string) => void
   onDirty: (v: boolean) => void
@@ -92,11 +95,14 @@ export default function PlanView({
   onUpdate: () => void
   notify: Notify
 }) {
-  const focus = usePlanFocus(notify)
+  const focus = usePlanFocus(notify, restored?.focused)
+  const pendingScroll = useRef(restored?.scroll)
   const entryTarget = useRef(planDestination)
-  const [q, setQ] = useState(planDestination?.section === 'material' ? planDestination.code : ''),
-    [filter, setFilter] = useState('all'),
-    [page, setPage] = useState(1),
+  const [q, setQ] = useState(
+      restored?.q ?? (planDestination?.section === 'material' ? planDestination.code : ''),
+    ),
+    [filter, setFilter] = useState(restored?.filter ?? 'all'),
+    [page, setPage] = useState(restored?.page ?? 1),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [issueRows, setIssueRows] = useState<any[]>([])
@@ -156,7 +162,7 @@ export default function PlanView({
   }, [drawerOpen])
   const [bulkMode, setBulkMode] = useState(false)
   const [issueListOpen, setIssueListOpen] = useState(false)
-  const [tableState, setTableState] = useState<TableState>(EMPTY_TABLE)
+  const [tableState, setTableState] = useState<TableState>(restored?.tableState ?? EMPTY_TABLE)
   const [capacity, setCapacity] = useState(() => {
     const saved = readPreference('plan-page-size-' + user.id) || ''
     return pageCapacities.includes(saved) ? saved : '15'
@@ -230,6 +236,18 @@ export default function PlanView({
     setSavedStepsToDraft,
     clearLocalHistory,
   })
+  useLayoutEffect(() => {
+    if (!versionId) return
+    return capturePlanPosition(user.id, batchId, {
+      versionId, q, filter, page, tableState, focused: focus.active,
+    })
+  }, [user.id, batchId, versionId, q, filter, page, tableState, focus.active])
+  useLayoutEffect(() => {
+    if (!pendingScroll.current || !ver || staleRows) return
+    clearPlanPosition()
+    if (ver.id === restored?.versionId) restorePlanScroll(pendingScroll.current)
+    pendingScroll.current = undefined
+  }, [ver, staleRows, restored])
   usePlannerApproval(
     user.id,
     showApproval &&
@@ -1188,8 +1206,8 @@ export default function PlanView({
           version={ver.id}
           revision={ver.revision}
           edits={edits}
-          change={draft.change}
-          disabled={busy || staleRows}
+          restore={draft.restore}
+          disabled={busy || staleRows || !!detail || !!dialog || quickPending}
         />
       )}
       <section className={`panel plan-table-panel density-${density}`}>

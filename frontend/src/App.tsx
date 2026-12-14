@@ -27,6 +27,7 @@ import NotificationCenter, { defaultInbox, type InboxItem } from './Notification
 import PersonalAccount from './PersonalAccount'
 import type { ReviewExit } from './plan/useReviewVisit'
 import type { PlanDestination } from './plan/workflow'
+import { clearPlanPosition, readPlanReload, rememberPlanRoute, type PlanPosition } from './plan/planReload'
 import { easphubPlatformUrl } from './platformLink'
 import { remember } from './preferences'
 import { canPlan, canReview as hasReviewRole } from './roles'
@@ -127,6 +128,7 @@ export default function App() {
   )
   const [planOrigin, setPlanOrigin] = useState('plans')
   const [planDestination, setPlanDestination] = useState<PlanDestination | null>(null)
+  const [planPosition, setPlanPosition] = useState<PlanPosition | null>(null)
   const listPosition = useRef({ scroll: 0, focusId: '' })
   const restorePosition = useRef(false)
   const main = useRef<HTMLElement>(null)
@@ -214,18 +216,14 @@ export default function App() {
   }, [unsaved])
   useEffect(() => {
     if (!user?.id || checking) return
-    const url = new URL(window.location.href)
-    let id = url.searchParams.get('plan')
-    try {
-      const key = 'plan.reload.target.' + user.id
-      const prior = sessionStorage.getItem(key)
-      sessionStorage.removeItem(key)
-      const navigation = performance.getEntriesByType('navigation')[0] as
-        | PerformanceNavigationTiming
-        | undefined
-      if (!id && !url.searchParams.has('work') && navigation?.type === 'reload') id = prior
-    } catch {
-      // A disabled session store simply leaves the normal landing page in place.
+    const url = new URL(window.location.href),
+      id = url.searchParams.get('plan')
+    const restored = readPlanReload(user.id, url)
+    if (restored) {
+      const { batchId, origin, position } = restored
+      openBatch(batchId, true, position ? { section: 'round', round: position.versionId } : null, position)
+      setPlanOrigin(origin)
+      return
     }
     if (!id && url.searchParams.has('work')) {
       nav(user.roles.includes('ADMIN') ? 'teamUsage' : 'myUsage')
@@ -242,6 +240,12 @@ export default function App() {
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
     openBatch(id, true, destination)
   }, [user?.id, checking])
+  useEffect(() => {
+    if (checking) return
+    const route = user?.id && view === 'plan' && batchId ? { owner: user.id, batchId, origin: planOrigin } : null
+    rememberPlanRoute(route)
+    if (route) return clearPlanPosition
+  }, [checking, user?.id, view, batchId, planOrigin])
   const admin = user?.roles.includes('ADMIN')
   const reviewer = hasReviewRole(user?.roles ?? [])
   const planner = canPlan(user?.roles ?? [])
@@ -264,7 +268,12 @@ export default function App() {
     setError('')
     if (['home', 'history', 'plans'].includes(name)) void load()
   }
-  function openBatch(id: string, confirmed = false, destination: PlanDestination | null = null) {
+  function openBatch(
+    id: string,
+    confirmed = false,
+    destination: PlanDestination | null = null,
+    position: PlanPosition | null = null,
+  ) {
     if (view === 'plan' && batchId === id) return true
     if (!confirmed && !leave()) return false
     if (view !== 'plan') {
@@ -274,6 +283,7 @@ export default function App() {
     setEaNavOpen(false)
     setUnsaved(false)
     setPlanDestination(destination)
+    setPlanPosition(position)
     setBatchId(id)
     setView('plan')
     setError('')
@@ -406,6 +416,7 @@ export default function App() {
           showApproval={!passwordOpen && !profileOpen && ['plans', 'home', 'inbox'].includes(planOrigin)}
           initialVersion={batches.find((b) => b.id === batchId)?.current_id}
           planDestination={planDestination}
+          restored={planPosition}
           user={user}
           backLabel={tr('返回' + sectionName, 'Back to ' + sectionName)}
           onBack={backToList}

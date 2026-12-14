@@ -1,0 +1,83 @@
+"""The linkage is a read of an authorized plan item, never a free-form upstream proxy."""
+from copy import deepcopy
+
+import pytest
+
+from backend import fulfillment
+from test_api import clients, current, P  # noqa: F401
+
+
+def result(params):
+    period = {"met": 1, "missed": 1, "unknown": 0}
+    return {
+        "version": 1, "country": params["country"], "sku": params["sku"],
+        "snapshot": "20261214T000000Z_123456abcdef", "cutoff": "2026-12-01",
+        "scope": "stock" if params["country"] in ("英国", "荷兰", "乌兹") else "combined",
+        "preview": True, "offset": 0, "misses": [{"id": "r", "order": "ref", "day": "2026-12-01"}],
+        "periods": {"30": dict(period, start="2026-11-02"), "90": dict(period, start="2026-09-03")},
+    }
+
+
+def test_scoped_read_and_outage(clients, monkeypatch):
+    planner, reviewer, admin, other = clients
+    batch, version = current(planner)
+    row = version["items"][0]
+    path = P + "/versions/" + version["id"] + "/items/" + row["id"] + "/fulfillment"
+    calls = []
+
+    def remote(params):
+        calls.append(params)
+        return {**result(params), "private": "not published"}
+
+    monkeypatch.setattr(fulfillment, "_fetch", remote)
+    assert other.get(path).status_code == 403
+    assert planner.get(path.replace(row["id"], "missing")).status_code == 404
+    assert planner.get(path + "?offset=50").status_code == 422
+    assert not calls
+    response = planner.get(path + "?country=other&sku=other")
+    assert response.status_code == 200, response.text
+    sku = row["input"]["material_code"]
+    assert calls == [{"country": "英国", "sku": sku, "offset": 0}]
+    data = response.json()
+    assert "private" not in data and data["preview"]
+    assert "snapshot=" + data["snapshot"] in data["export_url"]
+    assert response.headers["cache-control"] == "no-store"
+
+    def timeout(params):
+        raise TimeoutError()
+
+    monkeypatch.setattr(fulfillment, "_fetch", timeout)
+    unavailable = planner.get(path)
+    assert unavailable.status_code == 503 and unavailable.json()["detail"]["code"] == "offline"
+    assert current(planner)[1]["revision"] == version["revision"]
+
+
+def test_contract_and_export(monkeypatch):
+    monkeypatch.setattr(fulfillment, "_fetch", result)
+    monkeypatch.setenv("PLAN_REVIEW_FULFILLMENT_PUBLIC_PATH", "/internal/ffr")
+    monkeypatch.delenv("PLAN_REVIEW_DESKTOP_LOOPBACK", raising=False)
+    for code in ["GB", "UK", "NL", "DE", "FR", "IT", "PL", "ES", "CH", "SE", "UZ"]:
+        data = fulfillment.lookup(code, "00042+ /&")
+        assert data["scope"] == ("stock" if code in ("GB", "UK", "NL", "UZ") else "combined")
+        assert data["export_url"].startswith("/internal/ffr/export.csv?")
+        assert "sku=00042%2B+%2F%26" in data["export_url"]
+    with pytest.raises(fulfillment.Unavailable, match="unmapped"):
+        fulfillment.lookup("XX", "123")
+    with pytest.raises(fulfillment.Unavailable, match="incompatible"):
+        fulfillment.lookup("GB", "123", "20261214T000000Z_000000000000")
+    original = result({"country": "英国", "sku": "123"})
+    for broken in ({"version": 2}, {"sku": "1"}, {"country": "德国"}, {"scope": "combined"},
+                   {"misses": []}, {"offset": 500}, {"cutoff": "2026-12-31"}, {"periods": {}}):
+        monkeypatch.setattr(fulfillment, "_fetch", lambda params: {**deepcopy(original), **broken})
+        with pytest.raises(fulfillment.Unavailable, match="incompatible"):
+            fulfillment.lookup("GB", "123")
+
+
+def test_credentials_are_separate(monkeypatch):
+    monkeypatch.delenv("PLAN_REVIEW_FULFILLMENT_URL", raising=False)
+    monkeypatch.delenv("PLAN_EVIDENCE_TOKEN_FILE", raising=False)
+    with pytest.raises(fulfillment.Unavailable, match="disabled"):
+        fulfillment.lookup("UK", "A")
+    monkeypatch.setenv("PLAN_REVIEW_FULFILLMENT_URL", "http://ffr:8080/apps/fulfillment")
+    with pytest.raises(fulfillment.Unavailable, match="configuration"):
+        fulfillment.lookup("UK", "A")
