@@ -1,6 +1,5 @@
 import {
   ArrowRight,
-  ArrowUpRight,
   CalendarRange,
   RotateCcw,
   Warehouse as WarehouseIcon,
@@ -9,7 +8,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   History,
-  Layers3,
   Plus,
 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef } from 'react'
@@ -17,7 +15,8 @@ import { date, planStateLabel } from '../api'
 import type { Notify } from '../ActionFeedback'
 import { usePlannerApproval } from '../plan/usePlannerApproval'
 import { systemText, tr, useLanguage, warehouseName } from '../i18n'
-import { NotificationPreview, type InboxItem, type InboxPage } from '../NotificationCenter'
+import type { InboxPage } from '../NotificationCenter'
+import './home.css'
 import { periodLabel } from '../periods'
 import type { PlanDestination } from '../plan/workflow'
 import PlanOverview from '../PlanOverview'
@@ -39,7 +38,6 @@ type Props = Omit<QueueContext, 'filters'> & {
   refresh: boolean
   load: (wait: boolean) => Promise<RefreshResult>
   inboxPreview: InboxPage | null
-  openNote: (note: InboxItem) => Promise<void>
   nav: (view: string, filter?: string, keep?: boolean) => void
   openBatch: (id: string, confirmed?: boolean, destination?: PlanDestination | null) => boolean
   preparePlanView: () => void
@@ -59,7 +57,6 @@ export default function PlanQueue({
   refresh,
   load,
   inboxPreview,
-  openNote,
   nav,
   openBatch,
   preparePlanView,
@@ -109,9 +106,93 @@ export default function PlanQueue({
       void load(false)
     }
   }, [showResults, inboxPreview, user.id, batches, load])
+  const home = view === 'home'
+  const scope = (
+    <div className="scope-controls">
+      <div className="scope-choice" data-active={!!scopeWarehouse || undefined}>
+        {!scopeWarehouse && <WarehouseIcon size={16} />}
+        <WarehouseSelect
+          aria-label={systemText('统计仓库')}
+          value={scopeWarehouse}
+          onChange={(e) => change({ scopeWarehouse: e.target.value, scopePeriod: '' })}
+        >
+          <option value="" title={systemText('全部授权仓库')}>
+            {tr('全部授权仓库', 'All warehouses')}
+            {home ? ' · ' + warehouses.length : ''}
+          </option>
+          {warehouses.map((w) => (
+            <option key={w.code} value={w.code}>
+              {warehouseName(w.name)}
+            </option>
+          ))}
+        </WarehouseSelect>
+        <ChevronDown size={14} />
+      </div>
+      {view !== 'home' && (
+        <div className="scope-choice" data-active={!!scopePeriod || undefined}>
+          <CalendarRange size={16} />
+          <select
+            aria-label={systemText('筛选计划周期')}
+            value={scopePeriod}
+            onChange={(e) => change({ scopePeriod: e.target.value })}
+          >
+            <option value="">{systemText('全部周期')}</option>
+            {periods.map(([value, period]) => (
+              <option key={value} value={value}>
+                {period.label}
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={14} />
+        </div>
+      )}
+      <UpdateDates key={view} fromDay={fromDay} toDay={toDay} onApply={change} />
+      {(scopeWarehouse || fromDay || toDay || scopePeriod) && (
+        <button
+          className="scope-reset"
+          title={systemText('重置范围')}
+          aria-label={systemText('重置范围')}
+          onClick={clearScope}
+        >
+          <RotateCcw size={15} />
+          <span>{tr('重置', 'Reset')}</span>
+        </button>
+      )}
+    </div>
+  )
+  const homeLabel = systemText(hasWorkQueue ? '我的待处理' : '当前计划')
+  const totals = home && (
+    <nav className="stats-strip" aria-label={tr('计划概况', 'Plan totals')}>
+      <button type="button" onClick={() => nav('plans', hasWorkQueue ? 'pending' : 'active', true)}>
+        <span className="stat-icon rose">
+          <ClipboardCheck size={16} />
+        </span>
+        <span>{systemText(reviewer && !planner ? '等待复审' : hasWorkQueue ? '待我处理' : '进行中')}</span>
+        <strong>{taskCount}</strong>
+      </button>
+      <button type="button" onClick={() => nav('plans', 'RETURNED', true)}>
+        <span className="stat-icon coral">
+          <History size={16} />
+        </span>
+        <span>{systemText('退回修改')}</span>
+        <strong>{returnedCount}</strong>
+      </button>
+      <button type="button" onClick={() => nav('history', 'completed', true)}>
+        <span className="stat-icon teal">
+          <CheckCircle2 size={16} />
+        </span>
+        <span>{tr('已完成', 'Completed')}</span>
+        <strong>{closed.length}</strong>
+      </button>
+      <button type="button" className="text-button home-all" onClick={() => nav('plans', 'all', true)}>
+        {systemText('全部计划')}
+        <ArrowRight size={14} />
+      </button>
+    </nav>
+  )
   return (
     <>
-      <div className="page-heading">
+      <div className={home ? 'page-heading home-heading' : 'page-heading'}>
         <div>
           <h1 key={view}>
             {view === 'history'
@@ -121,6 +202,7 @@ export default function PlanQueue({
                 : systemText('计划工作台')}
           </h1>
         </div>
+        {home && scope}
         <div className="actions">
           <RefreshButton
             key={view}
@@ -141,142 +223,26 @@ export default function PlanQueue({
           )}
         </div>
       </div>
-      <div className="scope-controls">
-        <div className="scope-choice" data-active={!!scopeWarehouse || undefined}>
-          {!scopeWarehouse && <WarehouseIcon size={16} />}
-          <WarehouseSelect
-            aria-label={systemText('统计仓库')}
-            value={scopeWarehouse}
-            onChange={(e) => change({ scopeWarehouse: e.target.value, scopePeriod: '' })}
-          >
-            <option value="" title={systemText('全部授权仓库')}>
-              {tr('全部授权仓库', 'All warehouses')}
-            </option>
-            {warehouses.map((w) => (
-              <option key={w.code} value={w.code}>
-                {warehouseName(w.name)}
-              </option>
-            ))}
-          </WarehouseSelect>
-          <ChevronDown size={14} />
-        </div>
-        {view !== 'home' && (
-          <div className="scope-choice" data-active={!!scopePeriod || undefined}>
-            <CalendarRange size={16} />
-            <select
-              aria-label={systemText('筛选计划周期')}
-              value={scopePeriod}
-              onChange={(e) => change({ scopePeriod: e.target.value })}
-            >
-              <option value="">{systemText('全部周期')}</option>
-              {periods.map(([value, period]) => (
-                <option key={value} value={value}>
-                  {period.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={14} />
-          </div>
-        )}
-        <UpdateDates key={view} fromDay={fromDay} toDay={toDay} onApply={change} />
-        {(scopeWarehouse || fromDay || toDay || scopePeriod) && (
-          <button
-            className="scope-reset"
-            title={systemText('重置范围')}
-            aria-label={systemText('重置范围')}
-            onClick={clearScope}
-          >
-            <RotateCcw size={15} />
-            <span>{tr('重置', 'Reset')}</span>
-          </button>
-        )}
-      </div>
-      {view === 'home' && (
-        <div className="stats-strip">
-          <button onClick={() => nav('plans', reviewer || planner ? 'pending' : 'active', true)}>
-            <span className="stat-icon rose">
-              <ClipboardCheck size={21} />
-            </span>
-            <div>
-              <small>
-                {reviewer && !planner
-                  ? systemText('等待复审')
-                  : reviewer || planner
-                    ? systemText('待我处理')
-                    : systemText('进行中')}
-              </small>
-              <strong>
-                {taskCount}
-                <em>{planUnit(taskCount)}</em>
-              </strong>
+      {!home && scope}
+      <div className={home ? 'home-queue' : ''}>
+        <section className="panel" aria-label={home ? homeLabel : undefined}>
+          {!home && (
+            <div className="panel-heading">
+              <div>
+                <h2>{view === 'history' ? systemText('审核档案') : systemText('计划列表')}</h2>
+                <span>
+                  {visible.length} {planUnit(visible.length)}
+                </span>
+              </div>
             </div>
-            <ArrowUpRight size={16} />
-          </button>
-          <button onClick={() => nav('plans', 'RETURNED', true)}>
-            <span className="stat-icon coral">
-              <History size={21} />
-            </span>
-            <div>
-              <small>{systemText('退回修改')}</small>
-              <strong>
-                {returnedCount}
-                <em>{planUnit(returnedCount)}</em>
-              </strong>
-            </div>
-            <ArrowUpRight size={16} />
-          </button>
-          <button onClick={() => nav('history', 'completed', true)}>
-            <span className="stat-icon teal">
-              <CheckCircle2 size={21} />
-            </span>
-            <div>
-              <small>{systemText('已完成审核')}</small>
-              <strong>
-                {closed.length}
-                <em>{planUnit(closed.length)}</em>
-              </strong>
-            </div>
-            <ArrowUpRight size={16} />
-          </button>
-          <div>
-            <span className="stat-icon blue">
-              <Layers3 size={21} />
-            </span>
-            <div>
-              <small>{systemText('授权仓库')}</small>
-              <strong>
-                {warehouses.length}
-                <em>{tr('个仓库', warehouses.length === 1 ? 'warehouse' : 'warehouses')}</em>
-              </strong>
-            </div>
-          </div>
-        </div>
-      )}
-      <div className={view === 'home' ? 'workspace-grid' : ''}>
-        <section className="panel">
-          <div className="panel-heading">
-            <div>
-              <h2>
-                {view === 'home'
-                  ? hasWorkQueue
-                    ? systemText('我的待处理')
-                    : systemText('当前计划')
-                  : view === 'history'
-                    ? systemText('审核档案')
-                    : systemText('计划列表')}
-              </h2>
-              <span>
-                {visible.length} {planUnit(visible.length)}
-              </span>
-            </div>
-            {view === 'home' && (
-              <button className="text-button" onClick={() => nav('plans', 'all', true)}>
-                {systemText('全部计划')}
-                <ArrowRight size={14} />
-              </button>
-            )}
-          </div>
+          )}
           <div className="list-toolbar">
+            {totals}
+            {home && (search.trim() || state !== 'all' || visible.length !== taskCount) && (
+              <span className="home-result" role="status">
+                {tr('显示 ' + visible.length + ' 份', 'Showing ' + visible.length)}
+              </span>
+            )}
             <SearchField
               label={systemText('搜索计划名称、编号或仓库')}
               value={search}
@@ -491,9 +457,6 @@ export default function PlanQueue({
             </Empty>
           )}
         </section>
-        {view === 'home' && (
-          <NotificationPreview data={inboxPreview} onOpen={openNote} onAll={() => nav('inbox')} />
-        )}
       </div>
     </>
   )

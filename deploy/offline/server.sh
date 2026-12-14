@@ -45,6 +45,9 @@ fi
 exec 9>"$state_dir/.operation.lock"
 flock 9
 compose() {
+    if grep -Eq '^PLAN_EVIDENCE_HOST_FILE=.+' "$config"; then
+        set -- -f "$release_dir/deploy/compose.fulfillment.yml" "$@"
+    fi
     if grep -Eq '^PLAN_REVIEW_SMTP_HOST=.+' "$config"; then
         if grep -Eq '^PLAN_REVIEW_SMTP_USER=.+' "$config"; then
             set -- -f "$release_dir/deploy/compose.smtp-auth.yml" "$@"
@@ -63,7 +66,7 @@ import_images() {
         actual=$(printf '%s\n' "$layers" | sha256sum | cut -d' ' -f1)
         [ "$actual" = "$expected" ] || die "镜像校验失败 $img"
     done < "$release_dir/IMAGE-IDS"
-    app_image=$(awk '$1 ~ /^easphub-plan-review-app:[0-9]+\.[0-9]+\.[0-9]+$/ {print $1}' "$release_dir/IMAGE-IDS")
+    app_image=$(awk '$1 ~ /^easphub-plan-review-app:[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$/ {print $1}' "$release_dir/IMAGE-IDS")
     [ -n "$app_image" ] && [ "$(printf '%s\n' "$app_image" | wc -l)" -eq 1 ] || die '包内缺少唯一的应用镜像版本。'
 }
 backup_before_upgrade() {
@@ -157,6 +160,8 @@ DATABASE_ROOT_PASSWORD_FILE=$state_dir/secrets/database_root_password
 MYSQL_CLIENT_FILE=$state_dir/secrets/mysql_client
 PROXY_NETWORK=$proxy_network
 HTTP_PORT=$port
+# Optional read-only fulfillment lookup. See PLAN_FULFILLMENT.md.
+PLAN_EVIDENCE_HOST_FILE=
 # Optional company SMTP service; set the values and run server.sh start.
 PLAN_REVIEW_SMTP_HOST=
 PLAN_REVIEW_SMTP_FROM=

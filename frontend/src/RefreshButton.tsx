@@ -1,16 +1,14 @@
 import {useEffect,useRef,useState} from 'react'
-import {Check,RefreshCw,TriangleAlert} from 'lucide-react'
+import {finishRefreshTurn,refreshIcon,turnMs,type RefreshPhase,type RefreshResult} from './refreshMotion'
 import {tr} from './i18n'
 import './refresh-button.css'
 
-export type RefreshResult='success'|'error'|'superseded'
-type Phase='idle'|'pending'|'success'|'error'
-const turnMs=700
+export type {RefreshResult} from './refreshMotion'
 
 export default function RefreshButton({label,onRefresh,pending=false,disabled=false,className='secondary compact',size=16}:{
   label:string;onRefresh:()=>Promise<RefreshResult>;pending?:boolean;disabled?:boolean;className?:string;size?:number
 }){
-  const [phase,setPhase]=useState<Phase>('idle')
+  const [phase,setPhase]=useState<RefreshPhase>('idle')
   const running=useRef(false),generation=useRef(0)
   const glyph=useRef<HTMLSpanElement>(null)
   const rotation=useRef<Animation|null>(null)
@@ -50,14 +48,14 @@ export default function RefreshButton({label,onRefresh,pending=false,disabled=fa
       result='error'
     }
     if(id!==generation.current)return
-    rotation.current?.cancel()
-    rotation.current=null
+    // Unlock immediately. A fast response must not cut the arrow's turn short.
+    finishRefreshTurn(rotation.current,result)
     running.current=false
     setPhase(result==='superseded'?'idle':result)
   }
   const state=pending?'pending':phase
-  const Icon=state==='error'?TriangleAlert:state==='success'?Check:RefreshCw
-  const status=(value:Phase)=>value==='pending'?tr('正在刷新','Refreshing'):value==='success'?tr('已刷新','Refreshed'):
+  const Icon=refreshIcon(state)
+  const status=(value:RefreshPhase)=>value==='pending'?tr('正在刷新','Refreshing'):value==='success'?tr('已刷新','Refreshed'):
     value==='error'?tr('刷新失败，可重试','Refresh failed. Try again.'):''
   return <><button type="button" className={className+' refresh-control'} data-refresh-state={state}
     aria-label={label} title={state==='idle'?label:label+' · '+status(state)} aria-busy={state==='pending'}

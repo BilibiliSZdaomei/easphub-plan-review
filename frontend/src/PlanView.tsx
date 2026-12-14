@@ -1283,6 +1283,8 @@ export default function PlanView({
             </div>
           ) : (
             <PlanFilters
+              key={user.id + (reviewStage ? '-review' : '-plan')}
+              owner={user.id}
               reviewing={reviewStage}
               groups={reviewStage ? ver.review_groups : undefined}
               selected={filter}

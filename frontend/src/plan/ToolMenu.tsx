@@ -8,7 +8,7 @@ type Props = {
   label: string
   description?: string
   trigger: ReactNode
-  kind: 'actions' | 'filters' | 'view' | 'progress' | 'dates'
+  kind: 'actions' | 'filters' | 'view' | 'progress' | 'dates' | 'notifications'
   children: (close: () => void) => ReactNode
   disabled?: boolean
   active?: boolean
@@ -81,7 +81,7 @@ export function ToolMenu({ label, description, trigger, kind, children, disabled
     <>
       <button
         type="button"
-        className={'plan-tool-trigger tool-' + kind}
+        className={kind === 'notifications' ? 'inbox-bell' : 'plan-tool-trigger tool-' + kind}
         disabled={disabled}
         title={description ? label + ' · ' + description : label}
         aria-label={label}
@@ -119,7 +119,7 @@ export function ToolMenu({ label, description, trigger, kind, children, disabled
               }
             }}
           >
-            {kind !== 'actions' && (
+            {kind !== 'actions' && kind !== 'notifications' && (
               <div className="plan-flyout-heading">
                 <strong>{label}</strong>
                 <button

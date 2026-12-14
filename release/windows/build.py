@@ -64,7 +64,10 @@ def build(args):
     source = args.source.resolve()
     ui = args.ui.resolve()
     manifest = json.loads((ui/'app-build.json').read_text(encoding='utf-8-sig'))
-    source_version = json.loads((source/'frontend/package.json').read_text(encoding='utf-8-sig'))['version']
+    package = json.loads((source/'frontend/package.json').read_text(encoding='utf-8-sig'))
+    source_version = package['version']
+    if manifest.get('ui_revision') != package['planReview']['ui_revision']:
+        raise ValueError('Frontend UI revision does not match the source')
     if not (manifest.get('version') == source_version == args.version):
         raise ValueError('Frontend build, source and release versions must match')
     if (manifest['base_path'] != '/plan-review' or manifest['account_mode'] != 'managed'
@@ -169,6 +172,7 @@ def build(args):
             for filename in ('start.ps1','verify-package.ps1','runtime.ps1','portable-server.py','restore-accounts.ps1'):
                 add_file(z,launcher/filename,'scripts/'+filename,windows_text=filename.endswith('.ps1'))
             z.writestr(prefix+'versions.json',json.dumps({
+                'ui_revision':package['planReview']['ui_revision'],
                 'version':args.version,'platform':'windows-x64','python':PYTHON_VERSION,
                 'python_source':RUNTIME_URL,'python_archive_sha256':RUNTIME_SHA256,
                 'requirements_lock_sha256':sha256(lock.read_bytes()).hexdigest(),

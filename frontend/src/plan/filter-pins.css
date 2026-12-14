@@ -1,0 +1,178 @@
+.plan-flyout.flyout-filters {
+  max-width: calc(100% - 16px);
+}
+.flyout-filters:has(.filter-pin-editor[open]) {
+  scroll-padding-block-end: 58px;
+}
+.filter-pin-editor {
+  border-block: 1px solid var(--ea-line);
+  margin-bottom: 3px;
+  padding-block: 3px;
+}
+.filter-pin-editor > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  padding: 7px 9px;
+  border-radius: 7px;
+  color: var(--ea-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+.filter-pin-editor > summary::-webkit-details-marker { display: none; }
+.filter-pin-editor > summary span {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.filter-pin-editor[open] > summary {
+  background: var(--ea-selection);
+  color: var(--ea-action);
+  font-weight: 600;
+}
+.filter-pin-editor[open] > summary svg:last-child { transform: rotate(180deg); }
+.filter-pin-editor[open] ~ .filter-matrix,
+.filter-pin-editor[open] ~ .plan-filter-extras,
+.filter-pin-editor[open] ~ .qa-purpose { display: none; }
+.pin-editor-tools, .pin-editor-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 5px;
+}
+.pin-editor-tools button {
+  border-radius: 6px;
+  color: var(--ea-action);
+  padding: 6px 9px;
+}
+.pin-editor-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px 5px;
+  padding-bottom: 9px;
+}
+.pin-editor-choices label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  color: var(--ea-ink);
+  font-size: 13px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.pin-editor-choices input[type=checkbox] {
+  flex: none;
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  min-height: 0;
+  cursor: inherit;
+  accent-color: var(--ea-action);
+}
+.pin-editor-choices label:hover { background: var(--ea-hover); }
+.pin-editor-choices label:has(:checked) { background: var(--ea-selection); color: var(--ea-action); }
+.pin-editor-choices label:has(:focus-visible) { outline: 2px solid var(--ea-action); outline-offset: -2px; }
+.pin-editor-footer {
+  position: sticky;
+  bottom: -9px;
+  background: var(--ea-base);
+  border-top: 1px solid var(--ea-line);
+  padding: 9px 4px 6px 8px;
+}
+.pin-editor-footer small { color: var(--ea-secondary); font-size: 12px; }
+.pin-editor-footer .primary { padding: 7px 19px; min-height: 32px; }
+.flyout-filters .pin-editor-footer .primary:hover:enabled { background: var(--ea-action-hover); }
+
+/* Keep the filter menu and the search box reachable even with every shortcut pinned. */
+.plan-view .plan-table-header .plan-filters[data-pins] {
+  flex: 1 1 340px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 5px;
+}
+.plan-filters .filter-pin-frame {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.filter-pin-rail {
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  padding-block: 9px;
+  margin-block: -9px;
+}
+.filter-pin-rail::-webkit-scrollbar { display: none; }
+.filter-pin-rail[data-left] { --fade-left: 12px; }
+.filter-pin-rail[data-right] { --fade-right: 12px; }
+.filter-pin-rail:is([data-left], [data-right]) {
+  mask-image: linear-gradient(to right, transparent, black var(--fade-left, 0px), black calc(100% - var(--fade-right, 0px)), transparent);
+}
+.plan-view .plan-filters .filter-pin-rail .plan-shortcuts {
+  width: max-content;
+  flex-flow: row nowrap;
+}
+.plan-filters .pin-fold, .plan-filters .pin-scroll {
+  flex: none;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  color: var(--ea-secondary);
+  border-radius: 7px;
+  height: 30px;
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.plan-filters .pin-fold[aria-expanded=false],
+.plan-filters :is(.pin-scroll,.pin-fold):enabled:hover { background: var(--ea-hover); color: var(--ea-action); }
+.plan-filters .pin-scroll { width: 24px; padding-inline: 0; }
+.plan-filters .pin-scroll:disabled { opacity: .35; }
+.plan-view .plan-filters[data-pins] .plan-shortcuts { gap: 2px; }
+.plan-view .plan-filters[data-pins] .plan-shortcuts button { padding-inline: 5px; gap: 4px; }
+.plan-view .plan-filters[data-pins] .plan-shortcuts button span { padding-inline: 4px; }
+.plan-view .plan-filters[data-pins] .plan-filter-choice { flex: none; max-width: min(44%, 255px); }
+.plan-view .plan-filters[data-pins] .tool-filters { min-width: 0; padding-inline: 6px; }
+.plan-view .plan-filters[data-pins] .tool-filters span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Longer lists get the entire table width. Keep the fold and menu buttons next to the tools. */
+@container plan-details (min-width: 891px) {
+  .plan-view .plan-table-header .plan-filters[data-pins=wide] { display: contents; }
+  .plan-filters[data-pins=wide] .filter-pin-frame {
+    flex: 1 0 100%;
+    order: 2;
+    border-top: 1px solid var(--ea-line);
+    padding-top: 4px;
+  }
+  .plan-filters[data-pins=wide] .plan-filter-choice { order: -1; }
+}
+@container plan-details (min-width: 891px) and (max-width: 1510px) {
+  .plan-view .plan-table-header:has([data-pins=inline]) > .query-field { width: clamp(200px, 16cqi, 232px); }
+  .plan-view .plan-table-header:has([data-pins=inline]) .plan-head-tools .plan-focus-toggle { inline-size: 32px; padding-inline: 0; }
+  .plan-view .plan-table-header:has([data-pins=inline]) .plan-focus-toggle span { display: none; }
+}
+@container plan-details (min-width: 891px) and (max-width: 1110px) {
+  .plan-view .plan-table-header:has([data-pins=inline]) .plan-head-tools .tool-view { padding-inline: 5px; }
+  .plan-view .plan-table-header:has([data-pins=inline]) .tool-view span { display: none; }
+}
+@container plan-details (max-width: 890px) {
+  .plan-view .plan-table-header .plan-filters[data-pins] { flex-basis: 100%; }
+}
+@container plan-details (max-width: 600px) {
+  .plan-filters .pin-fold { padding-inline: 4px; }
+  .plan-filters .pin-scroll { width: 21px; }
+  .plan-filters .pin-fold[aria-expanded=true] svg { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .filter-pin-editor > summary svg:last-child { transition: transform 150ms ease; }
+  .pin-editor-choices label { transition: color 120ms ease, background-color 120ms ease; }
+}

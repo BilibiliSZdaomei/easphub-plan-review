@@ -23,7 +23,8 @@ import BrandLoading, { useDelayedLoading } from './BrandLoading'
 import { systemText, tr, useLanguage } from './i18n'
 import DisplayControls from './workspace/DisplayControls'
 import { useWorkspaceMotion } from './motion'
-import NotificationCenter, { defaultInbox, type InboxItem } from './NotificationCenter'
+import NotificationCenter, { defaultInbox, NotificationPreview, type InboxItem } from './NotificationCenter'
+import { ToolMenu } from './plan/ToolMenu'
 import PersonalAccount from './PersonalAccount'
 import type { ReviewExit } from './plan/useReviewVisit'
 import type { PlanDestination } from './plan/workflow'
@@ -376,8 +377,16 @@ export default function App() {
         {showBrand && <BrandLoading theme={eaTheme} />}
       </>
     )
-  const platformUrl = easphubPlatformUrl(eaTheme)
   const plansLabel = systemText(reviewer ? '计划复审' : '计划列表')
+  const platformUrl = easphubPlatformUrl(eaTheme)
+  const unreadCount = inboxPreview?.counts.unread ?? 0
+  const bellLabel = tr('通知中心，未读 ' + unreadCount + ' 条', 'Notifications, ' + unreadCount + ' unread')
+  const bell = (
+    <>
+      <Bell size={18} />
+      {unreadCount > 0 && <b key={unreadCount}>{unreadCount > 99 ? '99+' : unreadCount}</b>}
+    </>
+  )
   const section = view === 'plan' ? planOrigin : view
   const sectionName =
     section === 'materials'
@@ -479,7 +488,6 @@ export default function App() {
         refresh={refresh}
         load={load}
         inboxPreview={inboxPreview}
-        openNote={openNote}
         nav={nav}
         openBatch={openBatch}
         preparePlanView={preparePlanView}
@@ -666,24 +674,34 @@ export default function App() {
             <strong>{sectionName}</strong>
           </div>
           <div className="ea-topbar__actions">
-            <button
-              type="button"
-              className="inbox-bell"
-              aria-current={section === 'inbox' ? 'page' : undefined}
-              aria-label={tr(
-                '通知中心，未读 ' + (inboxPreview?.counts.unread ?? 0) + ' 条',
-                'Notifications, ' + (inboxPreview?.counts.unread ?? 0) + ' unread',
-              )}
-              title={systemText('通知中心')}
-              onClick={() => nav('inbox')}
-            >
-              <Bell size={18} />
-              {!!inboxPreview?.counts.unread && (
-                <b key={inboxPreview.counts.unread}>
-                  {inboxPreview.counts.unread > 99 ? '99+' : inboxPreview.counts.unread}
-                </b>
-              )}
-            </button>
+            {view === 'home' ? (
+              <ToolMenu kind="notifications" label={bellLabel} trigger={bell}>
+                {(close) => (
+                  <NotificationPreview
+                    data={inboxPreview}
+                    onOpen={(note) => {
+                      close()
+                      void openNote(note)
+                    }}
+                    onAll={() => {
+                      close()
+                      nav('inbox')
+                    }}
+                  />
+                )}
+              </ToolMenu>
+            ) : (
+              <button
+                type="button"
+                className="inbox-bell"
+                aria-current={section === 'inbox' ? 'page' : undefined}
+                aria-label={bellLabel}
+                title={systemText('通知中心')}
+                onClick={() => nav('inbox')}
+              >
+                {bell}
+              </button>
+            )}
             <DisplayControls theme={eaTheme} onThemeChange={setEaTheme} />
           </div>
         </div>

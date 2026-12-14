@@ -1,24 +1,40 @@
-# 服务器 Agent 部署 v2.6.0
+# 公司服务器部署测试 · 2.7.0-dev.1 · UI 86
 
-适用 Linux x86-64。服务器需已有 Docker Engine、Docker Compose v2 和 flock。以下命令在 Bash 中运行。
+适用 Linux x86-64 和 Bash。构建机需能获取锁定的基础镜像与依赖。服务器需已有 Docker Engine、支持 `up --wait` 的 Docker Compose v2 和 flock。已拿到本版离线包的同事可直接从第二步开始。
 
-## 获取已含依赖的程序
+## 1. 在联网构建机生成离线包
 
-选择一个新的私有工作目录，下载同一发行版的 Linux 包及校验清单。若服务器离线，可在联网电脑下载这两个文件后传入。
+在计划审核仓库根目录执行。已有改动时先保留工作内容，使用干净的检出目录。使用对应提交的源码压缩包时，解压后从 `out=` 这行开始。
+
+```bash
+set -euo pipefail
+git switch main
+git pull --ff-only origin main
+git rev-parse HEAD
+out=$(mktemp -d "$HOME/plan-review-build.XXXXXXXX")
+sh deploy/offline/build-server-release.sh "$out"
+cd "$out"
+sha256sum -c SHA256SUMS.txt
+```
+
+将生成的 Linux 压缩包和同目录的 `SHA256SUMS.txt` 一起交付到测试机。请勿混用 v2.6.0 的应用包、启动脚本和校验清单。
+
+## 2. 在测试机核验并解压
+
+进入上述两个文件所在目录执行。每次解压都使用新目录，保留旧程序和原有数据目录。
 
 ```bash
 set -euo pipefail
 umask 077
-mkdir -p "$HOME/plan-review-releases"
-cd "$(mktemp -d "$HOME/plan-review-releases/v2.6.0.XXXXXXXX")"
-gh release download v2.6.0 --repo BilibiliSZdaomei/easphub-plan-review \
-  --pattern 'EASPhub-Plan-Review-v2.6.0-linux-amd64.tar.gz' --pattern SHA256SUMS.txt
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.6.0-linux-amd64.tar.gz
-cd EASPhub-Plan-Review-Server
+release=$(mktemp -d "$HOME/plan-review-test.XXXXXXXX")
+tar -xzf EASPhub-Plan-Review-v2.7.0-dev.1-linux-amd64.tar.gz -C "$release"
+cd "$release/EASPhub-Plan-Review-Server"
 ```
 
-## 选择安装方式
+## 3. 选择安装方式
+
+**独立试装。** 在没有计划审核实例的测试机执行 `sudo sh server.sh install`，再执行 `sudo sh server.sh status`。初始密码由本机生成，位置见《部署说明.md》。安装脚本固定使用同一个 Compose 项目名。同一 Docker 主机已有实例时，另换数据目录或端口仍会影响现有容器，请使用单独测试机或按升级流程操作。
 
 **已有正式实例。** 使用先前的状态目录，在维护窗口执行升级。状态目录示例为默认值。先核对路径与可用备份空间。
 
@@ -30,7 +46,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 **新实例沿用已有登录。** 通过已授权的 GitHub CLI 和 OpenSSL，在本机产生一次性收件密钥。GitHub 身份需要本仓库的 Actions 读写权限；GitHub 细粒度令牌请仅授予此仓库，下载发行包另需 Contents 读权限。领取目录须尚不存在。离线服务器可由有权限的运维在联网电脑领取，再通过公司批准的渠道交付这两个文件。
 
 ```bash
-config_dir="$HOME/plan-review-accounts-v2.6.0"
+config_dir="$HOME/plan-review-accounts-$(date +%s)"
 bash fetch-accounts.sh "$config_dir"
 sudo sh server.sh install "$config_dir/accounts.easphub" "$config_dir/accounts.key"
 sudo sh server.sh status
@@ -40,7 +56,7 @@ sudo sh server.sh status
 
 已安装实例如确需补入账号，先备份，再执行 `sudo sh server.sh restore-accounts "$config_dir/accounts.easphub" "$config_dir/accounts.key"`。完全一致的账号会跳过。同名不同账号、设置冲突会整批停止，现有库不会被覆盖。请将配置包和解密文件按公司凭据管理制度保管。
 
-## 本次升级后的业务配置
+## 4. 本次升级后的业务配置
 
 - **分类清单**　在“管理 → 分类清单”选择现行欧洲标准。若三张清单待初始化，向业务侧取得原始 1130 工作簿，在服务器内部执行下面的命令。命令一次导入保养件、油液和用品精品清单。已有清单会跳过。今后的修订由复审员在页面维护、预览并发布。
 - **邮件收件人**　在原状态目录的 `app.env` 中设置 `PLAN_REVIEW_SUPERVISOR_ACCOUNT` 和 `PLAN_REVIEW_SECOND_REVIEWER_ACCOUNT`，值分别填写本系统主管和第二复审员的登录账号。也可沿用数据目录中已有的 `workflow-recipients.json`。沿用公司的 SMTP 设置。修改环境配置后运行 `server.sh start`，让 Web 服务读入新值。
@@ -56,10 +72,17 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-v4 /内部路�
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh import-volumes /内部路径/包装体积.csv 2026-12-01
 ```
 
-## 验收
+## 5. 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.6.0`。如调整过端口，请使用原实例的端口。
-2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 V4-1211。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.7.0-dev.1`。如调整过端口，请使用原实例的端口。
+2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-12 修订的 V4。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 
 GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务器的解密文件按当次公钥包装，加密下载件一天后过期；后续部署可重新领取。公开下载程序即可离线运行，领取组织账号需单独授权。
+
+### 本次更新的核验项
+
+- 在解压目录执行 `sudo docker run --rm --pull=never --network none easphub-plan-review-app:2.7.0-dev.1 cat frontend/dist/app-build.json`，确认 `ui_revision` 为 86，`base_path` 为 `/apps/plan-review`。
+- 工作台只显示原版，首份计划默认展开。铃铛可再次点击收起，刷新完成保留箭头。固定几个常用筛选项，收起后刷新页面，检查选择和展开状态。
+- 在测试草稿中修改海运或空运数量，保存前刷新，检查恢复提示、恢复后的数值及保存结果。复审页刷新后仍应停在原计划。
+- 选配满足率联查时，按同目录《PLAN_FULFILLMENT.md》核对两个服务、网络和只读密钥。使用测试物料核对 30 天和 90 天数据。未启用联查也能独立审核。
