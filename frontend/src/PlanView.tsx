@@ -1508,6 +1508,7 @@ export default function PlanView({
         <ItemDrawer
           key={detail.id}
           row={detail}
+          warehouse={batch.warehouse}
           ver={ver}
           tab={detailTab}
           setTab={setDetailTab}
