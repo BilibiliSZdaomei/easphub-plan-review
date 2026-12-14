@@ -127,6 +127,29 @@ def test_header_reads_do_not_materialize_rows_or_bypass_permissions(clients,monk
                 'reviewer_id','reviewer_name'}<=inspect(version).unloaded
 
 
+def test_pinned_progress_agrees_with_filtered_rows_and_master_abc():
+    from backend.table_query import review_group_progress
+
+    def row(code, abc, decision=None, *, air=False, modified=False, error=False):
+        return dict(id=code,input={'material_code':code,'material_abc':abc},
+                    decision={'status':decision} if decision else None,
+                    adjustment={'quantity':1} if modified else None,
+                    result=dict(errors=[],quantity_status='BELOW',review_mode='NORMAL',
+                                data_status='ERROR' if error else 'OK',manual_flags=['AIR'] if air else []))
+
+    rows=[row('UK1',' A ',air=True,modified=True),row('UK2','B','APPROVED',air=True,error=True),
+          row('UK3','b','REJECTED',modified=True),row('UK4','C'),row('OTHER','A',error=True)]
+    rows[1]['result']['master_basis']={'values':{'material_abc':'a'}}
+    groups=review_group_progress(query_items(rows,q='uk'))
+    assert groups['all']==groups['BELOW']=={'reviewed':2,'pending':2}
+    assert groups['abc:A']==groups['air']==groups['modified']=={'reviewed':1,'pending':1}
+    assert groups['ERROR']==groups['abc:B']==groups['rejected']=={'reviewed':1,'pending':0}
+    assert groups['abc:C']=={'reviewed':0,'pending':1}
+    for category in ('all','BELOW','air','modified','ERROR','abc:A','abc:B','abc:C','rejected'):
+        for stage,count in groups[category].items():
+            assert len(query_items(rows,q='uk',filter=category+'/'+stage))==count
+
+
 def test_stage_filters_never_widen_the_selected_category():
     def row(id_,air,decision,abc):
         return dict(id=id_,input={'material_abc':abc},decision=decision,

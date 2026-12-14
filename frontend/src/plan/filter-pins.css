@@ -139,11 +139,78 @@
 .plan-filters .pin-scroll { width: 24px; padding-inline: 0; }
 .plan-filters .pin-scroll:disabled { opacity: .35; }
 .plan-view .plan-filters[data-pins] .plan-shortcuts { gap: 2px; }
-.plan-view .plan-filters[data-pins] .plan-shortcuts button { padding-inline: 5px; gap: 4px; }
-.plan-view .plan-filters[data-pins] .plan-shortcuts button span { padding-inline: 4px; }
+.plan-view .plan-filters[data-pins] .plan-shortcuts > button { padding-inline: 5px; gap: 4px; }
+.plan-view .plan-filters[data-pins] .plan-shortcuts > button span { padding-inline: 4px; }
 .plan-view .plan-filters[data-pins] .plan-filter-choice { flex: none; max-width: min(44%, 255px); }
 .plan-view .plan-filters[data-pins] .tool-filters { min-width: 0; padding-inline: 6px; }
 .plan-view .plan-filters[data-pins] .tool-filters span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Category buttons stay direct children for MotionGroup keyboard navigation. */
+.plan-view .plan-filters[data-review] .plan-shortcuts {
+  --stage-height: 24px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: 26px var(--stage-height);
+  gap: 0 6px;
+}
+.plan-view .plan-filters[data-review] .plan-shortcuts > button {
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  padding-block: 0;
+  border-radius: 6px;
+}
+.plan-view .plan-filters[data-review] .plan-shortcuts > button:is([data-category=pending], [data-category=reviewed]) {
+  grid-row: span 2;
+  flex-direction: column;
+  min-width: 46px;
+  gap: 3px;
+}
+.plan-filters[data-review] .plan-shortcuts:not(:has(> button[aria-pressed=true])) > button:has(+ .pin-stages [aria-pressed=true]) {
+  color: var(--ea-action);
+  font-weight: 600;
+}
+.plan-filters[data-review] .plan-shortcuts > button[aria-pressed=true]::after {
+  bottom: -5px;
+}
+.plan-filters[data-review] .plan-shortcuts > button[aria-pressed=true]:has(+ .pin-stages)::after {
+  bottom: calc(-5px - var(--stage-height));
+}
+.pin-stages {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+}
+.pin-stages button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  gap: 3px;
+  min-width: 32px;
+  min-height: var(--stage-height);
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  border-radius: 6px;
+  color: var(--ea-secondary);
+}
+.pin-stages button[data-stage=reviewed]:enabled { color: var(--ea-success); }
+.pin-stages button[data-stage=pending]:enabled { color: var(--ea-action); }
+.pin-stages button:disabled { opacity: .57; }
+.pin-stages button:enabled:hover { background: var(--ea-hover); }
+.pin-stages button[data-stage=reviewed][aria-pressed=true] { background: var(--ea-success-soft); }
+.pin-stages button[data-stage=pending][aria-pressed=true] { background: var(--ea-selection); }
+.pin-stages button[aria-pressed=true] { font-weight: 650; box-shadow: inset 0 0 0 1px currentColor; }
+.pin-stages button:focus-visible { outline-offset: -2px; }
+@media (pointer: coarse) {
+  .plan-view .plan-filters[data-review] .plan-shortcuts {
+    --stage-height: 32px;
+    grid-template-rows: 32px var(--stage-height);
+  }
+}
 /* Longer lists get the entire table width. Keep the fold and menu buttons next to the tools. */
 @container plan-details (min-width: 891px) {
   .plan-view .plan-table-header .plan-filters[data-pins=wide] { display: contents; }

@@ -4,16 +4,24 @@ import { systemText, tr } from '../i18n'
 import { remember, saved } from '../preferences'
 import { PurposePicker } from '../Workflow'
 import { ToolMenu } from './ToolMenu'
-import { FilterPinEditor, FilterShortcuts } from './FilterShortcuts'
-import { pinKey, pinLayout, readPins, updatePins, type FilterPins, type Shortcut } from './filterPins'
+import { FilterPinEditor, FilterShortcuts, ReviewStageButtons } from './FilterShortcuts'
+import {
+  pinKey,
+  pinLayout,
+  readPins,
+  shortcutActive,
+  updatePins,
+  type FilterPins,
+  type ReviewProgress,
+  type Shortcut,
+} from './filterPins'
 
 type Tab = (number | string)[]
-type Group = { reviewed: number; pending: number }
 
 type Props = {
   owner: string
   tabs: Tab[]
-  groups?: Record<string, Group>
+  groups?: Record<string, ReviewProgress>
   reviewing: boolean
   selected: string
   busy: boolean
@@ -28,12 +36,15 @@ export function PlanFilters({ owner, tabs, groups, reviewing, selected, busy, on
     remember(storage, JSON.stringify(next))
   }
   const labels = { reviewed: tr('已审', 'Reviewed'), pending: tr('待审', 'Pending') }
-  const options = tabs.map(([id, title, total]) => {
-    const key = String(id)
+  function shortcut(key: string, label: string, total?: number): Shortcut {
+    if (!reviewing) return { key, label, count: total }
+    if (key === 'pending' || key === 'reviewed') {
+      return { key, label: labels[key], count: groups?.all?.[key] ?? 0 }
+    }
     const progress = groups?.[key] ?? { reviewed: 0, pending: 0 }
-    const count = reviewing ? progress.reviewed + progress.pending : Number(total)
-    return { key, label: key === 'pending' ? labels.pending : String(title), progress, count }
-  })
+    return { key, label, progress, count: progress.reviewed + progress.pending }
+  }
+  const options = tabs.map(([id, title, total]) => shortcut(String(id), String(title), Number(total)))
   const extras: Record<string, string> = {
     ERROR: systemText('数据错误'),
     air: systemText('包含空运'),
@@ -49,24 +60,22 @@ export function PlanFilters({ owner, tabs, groups, reviewing, selected, busy, on
   ]
   const [category, stage] = selected.split('/')
   const shortcuts: Shortcut[] = [...options]
-  if (reviewing) shortcuts.push({ key: 'reviewed', label: labels.reviewed, count: groups?.all?.reviewed })
-  for (const [key, label] of Object.entries(extras)) shortcuts.push({ key, label })
+  if (reviewing) shortcuts.push(shortcut('reviewed', labels.reviewed))
+  for (const [key, label] of Object.entries(extras)) shortcuts.push(shortcut(key, label))
   const { choices, pinned, visible, extraCount } = pinLayout(shortcuts, primary, pins)
-  const active = visible.some((t) => t.key === selected)
-  const current =
-    selected === 'reviewed'
-      ? labels.reviewed
-      : selected.startsWith('any:')
-        ? tr('组合待审', 'Combined')
-        : extras[selected] ||
-          [options.find((t) => t.key === category)?.label, labels[stage as keyof Group]]
-            .filter(Boolean)
-            .join(' · ')
+  const active = visible.some((t) => shortcutActive(t, selected))
+  const current = selected.startsWith('any:')
+    ? tr('组合待审', 'Combined')
+    : [shortcuts.find((t) => t.key === category)?.label, labels[stage as keyof ReviewProgress]]
+        .filter(Boolean)
+        .join(' · ')
+  const layout = pins.folded ? 'folded' : visible.length > 6 ? 'wide' : 'inline'
   return (
     <div
       className="plan-filters"
       data-usage-target="filter"
-      data-pins={!extraCount ? undefined : pins.folded ? 'folded' : visible.length > 6 ? 'wide' : 'inline'}
+      data-review={reviewing || undefined}
+      data-pins={extraCount ? layout : reviewing ? 'base' : undefined}
     >
       <FilterShortcuts
         items={visible}
@@ -136,23 +145,16 @@ export function PlanFilters({ owner, tabs, groups, reviewing, selected, busy, on
                           <span>{label}</span>
                           <b>{count}</b>
                         </button>
-                        {reviewing &&
-                          (['reviewed', 'pending'] as const).map((which) => {
-                            const code = key === 'all' ? which : key + '/' + which
-                            const pressed = selected === code || selected === key + '/' + which
-                            return (
-                              <button
-                                key={which}
-                                data-stage={which}
-                                aria-label={label + ' · ' + labels[which] + ' ' + progress[which]}
-                                aria-pressed={pressed}
-                                disabled={busy || (!progress[which] && !pressed)}
-                                onClick={() => choose(pressed ? key : code)}
-                              >
-                                {progress[which]}
-                              </button>
-                            )
-                          })}
+                        {progress && (
+                          <ReviewStageButtons
+                            category={key}
+                            label={label}
+                            progress={progress}
+                            selected={selected}
+                            busy={busy}
+                            onSelect={choose}
+                          />
+                        )}
                       </div>
                     ))}
                 </div>

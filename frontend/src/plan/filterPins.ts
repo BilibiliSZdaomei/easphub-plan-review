@@ -1,7 +1,25 @@
-export type Shortcut = { key: string; label: string; count?: number }
+export type ReviewProgress = { reviewed: number; pending: number }
+export type Shortcut = { key: string; label: string; count?: number; progress?: ReviewProgress }
 export type FilterPins = { added: string[]; hidden: string[]; folded: boolean }
 
 export const defaultPins: FilterPins = { added: [], hidden: [], folded: false }
+
+// The table uses bare stage names for All. Keep category + stage filters scoped on a second click.
+export function stageAction(key: string, stage: keyof ReviewProgress, selected: string) {
+  const scoped = key + '/' + stage
+  const filter = key === 'all' ? stage : scoped
+  const pressed = selected === filter || selected === scoped
+  return { pressed, next: pressed ? key : filter }
+}
+
+export function shortcutActive(item: Shortcut, selected: string) {
+  return (
+    item.key === selected ||
+    (!!item.progress &&
+      (stageAction(item.key, 'reviewed', selected).pressed ||
+        stageAction(item.key, 'pending', selected).pressed))
+  )
+}
 
 export function pinKey(owner: string, reviewing: boolean) {
   return 'plan-filter-pins-' + (reviewing ? 'review-' : 'plan-') + owner

@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="计划审核",
-        version="2.7.0",
+        version="2.7.1",
         lifespan=lifespan,
         docs_url=BASE_PATH + "/api/docs" if DEPLOY_ENV == "local" else None,
         openapi_url=BASE_PATH + "/api/openapi.json",

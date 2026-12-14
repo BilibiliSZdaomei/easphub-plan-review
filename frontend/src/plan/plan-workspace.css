@@ -59,12 +59,12 @@
 }
 .plan-view .plan-table-header .plan-filters,.plan-filter-choice,.plan-shortcuts { display:flex; align-items:center; gap:5px; min-width:0; }
 .plan-view .plan-table-header .plan-filters { gap:12px; flex-wrap:wrap; }
-.plan-shortcuts button { position:relative; display:flex; align-items:center; gap:6px; padding:7px 8px; min-height:34px; color:var(--ea-secondary); font-size:14px; white-space:nowrap; }
-.plan-view .plan-shortcuts button span { padding:1px 5px; line-height:1.45; border-radius:5px; background:var(--ea-subtle); color:inherit; font-size:12px; font-variant-numeric:tabular-nums; }
-.plan-shortcuts button:is([aria-pressed=true],:hover) { color:var(--ea-action); }
-.plan-shortcuts button[aria-pressed=true] { font-weight:600; }
-.plan-shortcuts button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 7px -9px; height:2px; border-radius:3px; background:currentColor; }
-.plan-shortcuts button[aria-pressed=true] span { background:var(--ea-selection); }
+.plan-shortcuts > button { position:relative; display:flex; align-items:center; gap:6px; padding:7px 8px; min-height:34px; color:var(--ea-secondary); font-size:14px; white-space:nowrap; }
+.plan-view .plan-shortcuts > button span { padding:1px 5px; line-height:1.45; border-radius:5px; background:var(--ea-subtle); color:inherit; font-size:12px; font-variant-numeric:tabular-nums; }
+.plan-shortcuts > button:is([aria-pressed=true],:hover) { color:var(--ea-action); }
+.plan-shortcuts > button[aria-pressed=true] { font-weight:600; }
+.plan-shortcuts > button[aria-pressed=true]::after { content:""; position:absolute; inset:auto 7px -9px; height:2px; border-radius:3px; background:currentColor; }
+.plan-shortcuts > button[aria-pressed=true] span { background:var(--ea-selection); }
 .plan-view .plan-table-header :is(.plan-tool-trigger,.plan-focus-toggle) span { color:inherit; font-size:13px; }
 .plan-filter-choice { gap:0; }
 .plan-filter-choice .filter-cancel { display:grid; place-items:center; color:var(--ea-action); padding:7px 4px; border-radius:5px; }
@@ -211,14 +211,14 @@
   .plan-view .plan-table-panel .plan-table-header[role=group] { gap:6px; padding-inline:10px; }
   .plan-view:not(.is-focused) .plan-head-tools .plan-focus-toggle span { display:none; }
   .plan-view:not(.is-focused) .plan-table-header .plan-head-tools .plan-focus-toggle { inline-size:32px; padding:0; }
-  .plan-view .plan-shortcuts button { padding-inline:5px; gap:4px; }
+  .plan-view .plan-shortcuts > button { padding-inline:5px; gap:4px; }
   .plan-view .plan-table-header .plan-filters { gap:6px; }
 }
 @container plan-details (max-width:890px) {
   .plan-view .plan-table-header .plan-filters { flex:1 1 100%; }
   .plan-view .plan-table-header>.query-field { margin:0; flex:1; }
   .plan-view .plan-table-header .actions.plan-head-tools { margin-inline-start:auto; }
-  .plan-shortcuts button[aria-pressed=true]::after { bottom:0; }
+  .plan-shortcuts > button[aria-pressed=true]::after { bottom:0; }
 }
 @container plan-details (max-width:600px) {
   .plan-view.is-focused .plan-head-tools .display-controls { margin-inline:0; }
@@ -235,7 +235,7 @@
   .plan-view .plan-table-header .selection-bar { flex-basis:100%; }
   .plan-view .plan-table-header .tool-view span,.plan-view .plan-table-header .tool-filters:not([data-active]) span { display:none; }
   .plan-view .plan-shortcuts { gap:0; }
-  .plan-view .plan-shortcuts button { font-size:13px; }
+  .plan-view .plan-shortcuts > button { font-size:13px; }
   .plan-view .plan-table-header .plan-filter-choice { margin-inline-start:auto; }
   .plan-view .plan-table-header .tool-filters { padding-inline:5px; }
   .plan-view .plan-draft-line { padding-inline:10px; }
@@ -245,8 +245,8 @@
   .plan-view .plan-table-header .plan-filters,.plan-view .plan-table-header .selection-bar { gap:4px; }
   .plan-view .plan-commands .tool-actions { min-width:32px; }
   .plan-view .plan-filters .plan-shortcuts { flex-wrap:wrap; }
-  .plan-view .plan-shortcuts button { padding-inline:3px; }
-  .plan-view .plan-shortcuts button span { padding-inline:3px; }
+  .plan-view .plan-shortcuts > button { padding-inline:3px; }
+  .plan-view .plan-shortcuts > button span { padding-inline:3px; }
   .plan-view .plan-table-header .actions.plan-head-tools { flex-wrap:wrap; }
   .plan-view .plan-table-header .tool-filters { max-width:100%; }
   .plan-view .plan-table-header .tool-filters span { white-space:normal; }

@@ -246,7 +246,14 @@ def review_group_progress(items):
     groups={}
     for row in items:
         stage='reviewed' if (row.get('decision') or {}).get('status') else 'pending'
-        for key in set(review_group_keys(row)):
+        # Pinned extras use the same row criteria as query_items, before pagination.
+        keys=set(review_group_keys(row))
+        if 'AIR' in row['result']['manual_flags']:keys.add('air')
+        if row.get('adjustment'):keys.add('modified')
+        if row['result'].get('data_status')=='ERROR':keys.add('ERROR')
+        abc=option_key(effective_input(row).get('material_abc'),'enum')
+        if abc in ('a','b','c'):keys.add('abc:'+abc.upper())
+        for key in keys:
             if key is None:continue
             if key not in groups:groups[key]={'reviewed':0,'pending':0}
             groups[key][stage]+=1

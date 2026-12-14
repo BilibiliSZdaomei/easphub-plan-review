@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, Pin } from 'lucide-react'
+import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, Clock3, Pin } from 'lucide-react'
 import { tr } from '../i18n'
 import { MotionGroup } from '../MotionGroup'
-import type { Shortcut } from './filterPins'
+import { stageAction, type ReviewProgress, type Shortcut } from './filterPins'
 import './filter-pins.css'
 
 type EditorProps = {
@@ -76,6 +76,46 @@ type BarProps = {
   onFold: () => void
 }
 
+type StageProps = Pick<BarProps, 'selected' | 'busy' | 'onSelect'> & {
+  category: string
+  label: string
+  progress: ReviewProgress
+  inline?: boolean
+}
+
+export function ReviewStageButtons({
+  category,
+  label,
+  progress,
+  selected,
+  busy,
+  onSelect,
+  inline,
+}: StageProps) {
+  return (['reviewed', 'pending'] as const).map((stage) => {
+    const { pressed, next } = stageAction(category, stage, selected)
+    const name = stage === 'reviewed' ? tr('已审', 'Reviewed') : tr('待审', 'Pending')
+    const caption = label + ' · ' + name + ' ' + progress[stage]
+    const Icon = stage === 'reviewed' ? Check : Clock3
+    return (
+      <button
+        key={stage}
+        type="button"
+        data-stage={stage}
+        aria-label={caption}
+        title={inline ? caption : undefined}
+        aria-pressed={pressed}
+        disabled={busy || (!progress[stage] && !pressed)}
+        onClick={() => onSelect(next)}
+      >
+        {inline && <Icon size={13} aria-hidden="true" />}
+        {inline && category === 'all' && name + ' '}
+        {progress[stage]}
+      </button>
+    )
+  })
+}
+
 export function FilterShortcuts({ selected, busy, items, extraCount, folded, onSelect, onFold }: BarProps) {
   const frame = useRef<HTMLDivElement>(null)
   const rail = useRef<HTMLDivElement>(null)
@@ -93,10 +133,19 @@ export function FilterShortcuts({ selected, busy, items, extraCount, folded, onS
   // Keep the active shortcut on screen without scrolling the material table or the page.
   function revealActive() {
     const el = rail.current!
-    const tab = el.querySelector<HTMLButtonElement>('button[aria-pressed=true]')
-    if (tab && el.scrollWidth > el.clientWidth) {
-      const rect = tab.getBoundingClientRect()
+    const active = Array.from(el.querySelectorAll<HTMLButtonElement>('button[aria-pressed=true]'))
+    if (active.length && el.scrollWidth > el.clientWidth) {
       const bounds = el.getBoundingClientRect()
+      // A pinned stage and its count under All select the same rows. Keep the one the user chose in view.
+      const tab =
+        active.find((button) => button === document.activeElement) ??
+        active.find((button) => {
+          const box = button.getBoundingClientRect()
+          return box.left >= bounds.left && box.right <= bounds.right
+        }) ??
+        active[0]
+      const pair = tab.closest('.pin-stages')
+      const rect = (pair && pair.clientWidth <= el.clientWidth ? pair : tab).getBoundingClientRect()
       const inset = Math.min(12, Math.max(0, (bounds.width - rect.width) / 2))
       if (rect.left < bounds.left + inset) el.scrollLeft += rect.left - bounds.left - inset
       else if (rect.right > bounds.right - inset) el.scrollLeft += rect.right - bounds.right + inset
@@ -154,17 +203,32 @@ export function FilterShortcuts({ selected, busy, items, extraCount, folded, onS
           data-right={!end || undefined}
         >
           <MotionGroup className="plan-shortcuts" role="group" aria-label={tr('常用筛选', 'Quick filters')}>
-            {items.map(({ key, label, count }) => (
-              <button
-                type="button"
-                key={key}
-                disabled={busy}
-                aria-pressed={selected === key}
-                onClick={() => onSelect(key === selected ? 'all' : key)}
-              >
-                {label}
-                {count !== undefined && <span>{count}</span>}
-              </button>
+            {items.map(({ key, label, count, progress }) => (
+              <Fragment key={key}>
+                <button
+                  type="button"
+                  data-category={key}
+                  disabled={busy}
+                  aria-pressed={selected === key}
+                  onClick={() => onSelect(key === selected ? 'all' : key)}
+                >
+                  {label}
+                  {count !== undefined && <span>{count}</span>}
+                </button>
+                {progress && (
+                  <div className="pin-stages" data-category={key}>
+                    <ReviewStageButtons
+                      inline
+                      category={key}
+                      label={label}
+                      progress={progress}
+                      selected={selected}
+                      busy={busy}
+                      onSelect={onSelect}
+                    />
+                  </div>
+                )}
+              </Fragment>
             ))}
           </MotionGroup>
         </div>

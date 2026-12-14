@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defaultPins, pinKey, pinLayout, readPins, updatePins } from './filterPins.ts'
+import {
+  defaultPins,
+  pinKey,
+  pinLayout,
+  readPins,
+  shortcutActive,
+  stageAction,
+  updatePins,
+} from './filterPins.ts'
 
 const tabs = ['all', 'attention', 'turnover', 'BELOW', 'EXEMPT', 'pending', 'reviewed', 'air'].map((key) => ({
   key,
@@ -37,4 +45,31 @@ test('pin preferences are scoped by user and role and tolerate invalid or missin
   }
   const pin = { ...save(defaultPins, ['EXEMPT']), folded: true }
   assert.deepEqual(readPins(JSON.stringify(pin)), pin)
+})
+
+test('review counts toggle only their own stage and keep the category when cleared', () => {
+  for (const key of ['all', 'attention', 'delay', 'BELOW', 'air', 'abc:A', 'modified', 'ERROR']) {
+    for (const stage of ['pending', 'reviewed']) {
+      const code = key === 'all' ? stage : key + '/' + stage
+      assert.deepEqual(stageAction(key, stage, key), { pressed: false, next: code })
+      assert.deepEqual(stageAction(key, stage, code), { pressed: true, next: key })
+      assert.equal(stageAction(key, stage, key + '/' + stage).next, key)
+      assert.ok(shortcutActive({ key, progress: { reviewed: 0, pending: 0 } }, code))
+      assert.ok(!shortcutActive({ key }, code))
+    }
+  }
+  assert.deepEqual(stageAction('BELOW', 'pending', 'BELOW/reviewed'), {
+    pressed: false,
+    next: 'BELOW/pending',
+  })
+})
+
+test('folding the active category leaves its stage available via the menu, without matching All', () => {
+  const items = tabs.map((tab) => ({ ...tab, progress: { reviewed: 7, pending: 2 } }))
+  const pins = save(defaultPins, ['attention', 'BELOW'], items)
+  const active = (p, filter) => layout(p, items).visible.some((t) => shortcutActive(t, filter))
+  assert.ok(active(pins, 'BELOW/pending'))
+  assert.ok(!active({ ...pins, folded: true }, 'BELOW/pending'))
+  assert.ok(active(pins, 'reviewed'))
+  assert.ok(!active(pins, 'any:BELOW,air/pending'))
 })
