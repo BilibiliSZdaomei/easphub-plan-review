@@ -25,6 +25,8 @@ def smoke(archive, workdir):
     with zipfile.ZipFile(archive) as z:
         if z.testzip() is not None:
             raise RuntimeError('Damaged ZIP')
+        for module in ('plans/counts.py', 'routes/review.py'):
+            z.getinfo('PlanReview-Windows-x64/backend/' + module)
         for name in z.namelist():
             if (not name.startswith('PlanReview-Windows-x64/') or '..' in Path(name).parts or
                     name.lower().endswith(('.db','.sqlite3','.clixml','.env','.log','.pem','.key','.pyc','.pyo'))):
@@ -114,10 +116,18 @@ def smoke(archive, workdir):
                 assert json.loads(fetch('api/v1/batches')) == []
                 for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx'),('v4','plan-review-v4-1211.xlsx')]:
                     payload = fetch('api/v1/template?kind='+kind)
-                    assert payload == (app/'backend'/'templates'/name).read_bytes()
+                    # V4 is generated with the active rule, sales months and stock floor.
+                    if kind != 'v4':
+                        assert payload == (app/'backend'/'templates'/name).read_bytes()
                     with zipfile.ZipFile(BytesIO(payload)) as xlsx:
                         assert xlsx.testzip() is None
                         assert 'xl/workbook.xml' in xlsx.namelist()
+                        if kind == 'v4':
+                            assert b'V4-1212' in xlsx.read('xl/worksheets/sheet2.xml')
+                            rows = ElementTree.fromstring(xlsx.read('xl/worksheets/sheet1.xml'))
+                            formulas = [c.findtext('{*}f') for c in rows.findall('.//{*}c')
+                                        if c.get('r', '').startswith('AH') and c.find('{*}f') is not None]
+                            assert formulas and all('MAX(0,ROUND(' in f for f in formulas)
                         if kind == 'plan':
                             for comments in ('xl/comments/comment1.xml','xl/comments/comment2.xml'):
                                 assert len(ElementTree.fromstring(xlsx.read(comments)).findall('.//{*}comment')) == 7

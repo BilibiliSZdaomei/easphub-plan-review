@@ -148,7 +148,7 @@ def build(args):
                          'scripts/bootstrap.py', 'scripts/restore_accounts.py', 'scripts/initialize_classification_catalogs.py',
                          'scripts/import_v4_reference.py', 'scripts/import_part_volumes.py'):
                 add_file(z, source/file, file)
-            for path in sorted((source/'backend').glob('*.py')):
+            for path in sorted((source/'backend').rglob('*.py')):
                 add_file(z,path,path.relative_to(source))
             for filename in ('plan-review-v2.xlsx', 'plan-review-v3.xlsx', 'plan-review-v3-1130.xlsx', 'plan-review-v4-1211.xlsx', 'replenishment-plan.xlsx', 'workbook-en.json'):
                 template = source/'backend'/'templates'/filename
