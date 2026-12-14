@@ -136,7 +136,7 @@
   transition:background-color .14s ease-out,border-color .14s ease-out,color .14s ease-out,box-shadow .15s ease-out;
  }
  .issue-counts button::after,.draft-issues-head svg,.sign-in__submit svg { transition:transform .2s var(--ea-glide),translate .2s var(--ea-glide); }
- .row-decision-receipt svg path,.refresh-control[data-refresh-state=success] svg path,.material-copy button .lucide-check path {
+ .row-decision-receipt svg path,.material-copy button .lucide-check path {
   stroke-dasharray:24; animation:ea-check .24s ease-out;
  }
 }

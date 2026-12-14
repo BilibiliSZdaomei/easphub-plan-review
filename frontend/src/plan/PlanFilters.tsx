@@ -1,13 +1,17 @@
-import { MotionGroup } from '../MotionGroup'
+import { useState } from 'react'
 import { ChevronDown, ListFilter, X } from 'lucide-react'
 import { systemText, tr } from '../i18n'
+import { remember, saved } from '../preferences'
 import { PurposePicker } from '../Workflow'
 import { ToolMenu } from './ToolMenu'
+import { FilterPinEditor, FilterShortcuts } from './FilterShortcuts'
+import { pinKey, pinLayout, readPins, updatePins, type FilterPins, type Shortcut } from './filterPins'
 
 type Tab = (number | string)[]
 type Group = { reviewed: number; pending: number }
 
 type Props = {
+  owner: string
   tabs: Tab[]
   groups?: Record<string, Group>
   reviewing: boolean
@@ -16,7 +20,13 @@ type Props = {
   onSelect: (key: string) => void
 }
 
-export function PlanFilters({ tabs, groups, reviewing, selected, busy, onSelect }: Props) {
+export function PlanFilters({ owner, tabs, groups, reviewing, selected, busy, onSelect }: Props) {
+  const storage = pinKey(owner, reviewing)
+  const [pins, setPins] = useState(() => readPins(saved(storage)))
+  function savePins(next: FilterPins) {
+    setPins(next)
+    remember(storage, JSON.stringify(next))
+  }
   const labels = { reviewed: tr('已审', 'Reviewed'), pending: tr('待审', 'Pending') }
   const options = tabs.map(([id, title, total]) => {
     const key = String(id)
@@ -38,8 +48,11 @@ export function PlanFilters({ tabs, groups, reviewing, selected, busy, onSelect 
     'attention',
   ]
   const [category, stage] = selected.split('/')
-  const quick = primary.map((key) => options.find((t) => t.key === key)).filter((t) => t !== undefined)
-  const active = quick.find((t) => t.key === selected)
+  const shortcuts: Shortcut[] = [...options]
+  if (reviewing) shortcuts.push({ key: 'reviewed', label: labels.reviewed, count: groups?.all?.reviewed })
+  for (const [key, label] of Object.entries(extras)) shortcuts.push({ key, label })
+  const { choices, pinned, visible, extraCount } = pinLayout(shortcuts, primary, pins)
+  const active = visible.some((t) => t.key === selected)
   const current =
     selected === 'reviewed'
       ? labels.reviewed
@@ -50,21 +63,20 @@ export function PlanFilters({ tabs, groups, reviewing, selected, busy, onSelect 
             .filter(Boolean)
             .join(' · ')
   return (
-    <div className="plan-filters" data-usage-target="filter">
-      <MotionGroup className="plan-shortcuts" role="group" aria-label={tr('常用筛选', 'Quick filters')}>
-        {quick.map(({ key, label, count }) => (
-          <button
-            type="button"
-            key={key}
-            disabled={busy}
-            aria-pressed={selected === key}
-            onClick={() => onSelect(key === selected ? 'all' : key)}
-          >
-            {label}
-            <span>{count}</span>
-          </button>
-        ))}
-      </MotionGroup>
+    <div
+      className="plan-filters"
+      data-usage-target="filter"
+      data-pins={!extraCount ? undefined : pins.folded ? 'folded' : visible.length > 6 ? 'wide' : 'inline'}
+    >
+      <FilterShortcuts
+        items={visible}
+        extraCount={extraCount}
+        selected={selected}
+        busy={busy}
+        onSelect={onSelect}
+        folded={pins.folded}
+        onFold={() => savePins({ ...pins, folded: !pins.folded })}
+      />
       <div className="plan-filter-choice">
         <ToolMenu
           label={tr('筛选物料', 'Filter materials')}
@@ -86,6 +98,15 @@ export function PlanFilters({ tabs, groups, reviewing, selected, busy, onSelect 
             }
             return (
               <>
+                <FilterPinEditor
+                  choices={choices}
+                  pinned={pinned}
+                  primary={primary}
+                  onApply={(checked) => {
+                    savePins(updatePins(pins, choices, primary, checked))
+                    close()
+                  }}
+                />
                 <div
                   className="filter-matrix"
                   data-review={reviewing}

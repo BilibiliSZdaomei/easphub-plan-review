@@ -21,7 +21,7 @@
 
 ## Linux 公司部署
 
-两个项目分别构建镜像。先更新满足率的 `app/plan_evidence.py` 与 `app/service.py`，再启用计划审核。原有镜像若缺少 v1 接口，工作台会提示接口不匹配。两种服务可独立升级，均无需迁移数据库。以下示例假定共用已存在的 `proxy-net` 和 EASPhub 网关。
+两个项目分别构建镜像。先更新满足率的 `app/plan_evidence.py` 与 `app/service.py`，再启用计划审核。原有镜像若缺少 v1 接口，工作台会提示接口不匹配。两种服务可独立升级。联查本身无需额外建表，计划主程序升级仍要按版本执行数据库迁移。以下示例假定共用已存在的 `proxy-net` 和 EASPhub 网关。
 
 1. 在公司密钥管理目录准备一个新文件，写入至少 32 字节随机值的十六进制文本。仅允许这两个 Web 容器的运行用户读取。请勿复用同步密钥、登录凭据或数据库密码。在两个项目各自的外部环境文件中设置 `PLAN_EVIDENCE_HOST_FILE` 为文件在对应主机上的绝对路径。跨主机时分发同一份只读密钥，使用内网 HTTPS 地址及受信的证书。
 2. 满足率项目用 `deploy/compose.company.yml` 叠加 `deploy/compose.plan-review.yml`。计划项目用 `deploy/compose.company.yml` 叠加 `deploy/compose.fulfillment.yml`。两个 overlay 都只将独立密钥挂到 web 的 `/run/secrets/plan_evidence`，用 `PLAN_EVIDENCE_TOKEN_FILE` 指定容器内路径。保持网关原有登录、访问范围和服务前缀。不要向公网开放容器端口。
@@ -58,3 +58,11 @@ docker compose --env-file "$PLAN_ENV" -f deploy/compose.company.yml -f deploy/co
 恢复单独运行时先撤掉计划端的联查 overlay 并更新 web，再撤掉满足率端的 overlay。不可用时，用户仍可编制、保存和复审。轮换密钥后验证两端均能读取新文件。常规健康检查保持独立。
 
 桌面模式下，计划审核默认走同机的 `http://127.0.0.1:18086/apps/fulfillment`，由本机满足率服务提供网关身份。若该服务未运行，展开时会提示并允许重试。此回环地址仅用于桌面模式。
+
+## 计划审核离线包
+
+离线包已包含 `deploy/compose.fulfillment.yml`。默认关闭联查。启用前先确认满足率服务已支持上述 v1 接口。
+
+1. 在计划服务的 `STATE_DIR/app.env` 中设置 `PLAN_EVIDENCE_HOST_FILE`，旧版配置缺少该行时可以追加。只填写宿主机上只读密钥文件的绝对路径。两个 Web 服务必须互相可达。默认离线网络与 `proxy-net` 分离，只有在两个 Web 容器共享网络时才使用默认别名。否则填写计划容器可访问的内网 HTTPS 地址 `PLAN_REVIEW_FULFILLMENT_URL`，带上服务前缀。
+2. 从新版解压目录使用原来的 `STATE_DIR` 执行 `sudo sh server.sh start`。脚本有密钥路径时自动加载联查配置。使用非默认状态目录时请执行 `sudo env STATE_DIR=/实际状态目录 sh server.sh start`。
+3. 若要关闭，清空 `PLAN_EVIDENCE_HOST_FILE` 并再次执行上述启动命令。已有数据库、计划和审核规则保持不变。

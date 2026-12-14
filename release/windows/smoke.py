@@ -90,7 +90,7 @@ def smoke(archive, workdir):
                     raise TimeoutError('Desktop health endpoint did not become ready')
                 assert health['version'] == versions['version'] and not health['demo'] and health['database']=='sqlite'
                 ui_manifest = json.loads((app/'frontend'/'dist'/'app-build.json').read_text(encoding='utf-8'))
-                assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == 80
+                assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == versions['ui_revision']
                 page = fetch('').decode()
                 assets = re.findall(r'(?:src|href)="(/plan-review/[^"]+)"',page)
                 assert len(assets)>=2

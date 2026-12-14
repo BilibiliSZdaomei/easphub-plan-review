@@ -1,4 +1,8 @@
-## 开发快照 2.7.0-dev.1 · UI 85
+## 计划审核 · 部署测试版 2.7.0-dev.1 · UI 86
+
+**本次测试请用 main 源码。** [Linux 打包、升级与验收步骤](deploy/offline/服务器Agent.md)适用于当前分支。下方 v2.6.0 下载链接保留给旧版用户。
+
+工作台沿用原版布局，首份计划默认展开。通知预览收进右上角铃铛，刷新按钮保留旋转箭头。计划和复审页可在「筛选 → 常驻筛选」中固定常用分类，按用户和页面分别记住设置。
 
 已合并[刷新找回未保存数量](docs/experiments/07-draft-recovery.md)和[物料满足率联查](docs/experiments/08-fulfillment-evidence.md)。计划服务可独立运行。联查使用满足率服务的只读 v1 接口，部署说明见[联查配置与验收](docs/PLAN_FULFILLMENT.md)。
 
