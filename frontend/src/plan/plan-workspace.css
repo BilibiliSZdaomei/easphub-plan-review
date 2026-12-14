@@ -29,20 +29,11 @@
 .plan-view .plan-head-tools .plan-focus-toggle:hover,.plan-tool-trigger:hover:enabled,.plan-view .plan-commands>:is(.secondary,.plan-command):hover:enabled { background:var(--ea-hover); color:var(--ea-ink); }
 .plan-tool-trigger:is([aria-expanded=true],[data-active=true]),.plan-view .plan-head-tools .plan-focus-toggle[aria-pressed=true] { color:var(--ea-action); background:var(--ea-selection); }
 
-/* One line for review progress or submission checks. */
-.main-content .plan-view .plan-review-status,.plan-draft-line {
+/* Submission checks on editable plans. */
+.plan-draft-line {
   display:flex; align-items:center; flex-wrap:wrap; gap:4px 14px; padding:7px 16px; margin:0;
   background:var(--ea-base); border-bottom:1px solid var(--ea-line); flex:none;
 }
-.plan-view:not(.is-focused) .plan-review-status { border-radius:12px 12px 0 0; }
-.plan-view:not(.is-focused) .plan-review-status:has(+ :not(.plan-table-panel)) { margin-bottom:10px; border-radius:12px; }
-.plan-view .plan-review-status+.plan-table-panel { border-start-start-radius:0; border-start-end-radius:0; }
-.plan-view .plan-review-status .review-progress-row { flex:1 1 410px; }
-.plan-view .plan-review-status .qa-handoff { margin:0; padding:0; font-size:13px; }
-.plan-view .review-progress-meter { max-width:380px; }
-.plan-review-status .tool-progress { font-size:13px; }
-.plan-view.is-focused .plan-review-status .review-progress-row { flex:0 1 560px; }
-.plan-view.is-focused .review-progress-row .review-progress-meter { max-width:340px; }
 .plan-view .plan-draft-line { padding-block:6px; }
 .plan-view .plan-draft-line .draft-issues { margin:0; padding:0; border:0; flex:1 1 480px; min-width:0; background:transparent; font-size:13px; }
 .plan-view .plan-draft-line .draft-issues:has(.issue-details) { flex-basis:100%; }
@@ -266,7 +257,6 @@
   .plan-view .plan-review-status .review-progress-row,.plan-view.is-focused .plan-review-status .review-progress-row { flex:1 1 180px; gap:1px 10px; }
   .plan-view .plan-review-status .review-progress-meter { min-width:min(100%,185px); }
   .main-content .plan-view .plan-review-status { gap:4px; padding-inline:10px; }
-  .plan-view .plan-review-status .tool-progress { padding-inline:3px; }
   .plan-view.is-focused .plan-review-status { max-height:33dvh; }
 }
 

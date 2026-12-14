@@ -1,5 +1,4 @@
 import {
-  ArrowRightLeft,
   Download,
   Ellipsis,
   FileDown,
@@ -18,11 +17,7 @@ import { ToolMenu } from './ToolMenu'
 type Props = {
   busy: boolean
   editable: boolean
-  reviewing: boolean
-  showBulk: boolean
-  hasRows: boolean
   exporting: 'all' | 'filtered' | null
-  onBulk: () => void
   onHistory: () => void
   onLedger: () => void
   onExport: (scope: 'all' | 'filtered') => void
@@ -33,11 +28,7 @@ type Props = {
 export function PlanCommands({
   busy,
   editable,
-  reviewing,
-  showBulk,
-  hasRows,
   exporting,
-  onBulk,
   onHistory,
   onLedger,
   onExport,
@@ -70,12 +61,6 @@ export function PlanCommands({
           </button>
         </>
       )}
-      {showBulk && (
-        <button type="button" className="plan-command" disabled={busy || !hasRows} onClick={onBulk}>
-          <ListChecks size={16} />
-          {systemText('批量复审')}
-        </button>
-      )}
       <ToolMenu
         kind="actions"
         label={tr('更多操作', 'More actions')}
@@ -107,18 +92,6 @@ export function PlanCommands({
               <History size={16} />
               {systemText('版本记录')}
             </button>
-            {reviewing && (
-              <button
-                data-usage-target="transfer"
-                onClick={() => {
-                  close()
-                  open('transfer')
-                }}
-              >
-                <ArrowRightLeft size={16} />
-                {systemText('转交复审')}
-              </button>
-            )}
             {editable && (
               <button
                 onClick={() => {

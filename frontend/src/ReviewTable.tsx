@@ -38,6 +38,7 @@ function columnTitle(c: Column) {
 }
 
 type ViewControlsProps = {
+  expanded: boolean
   children: ReactNode
   hasCustom: boolean
   preset: ViewPreset
@@ -48,6 +49,7 @@ type ViewControlsProps = {
 }
 
 export function TableViewControls({
+  expanded,
   preset,
   onChange,
   density,
@@ -56,6 +58,42 @@ export function TableViewControls({
   children,
   hasCustom,
 }: ViewControlsProps) {
+  if (expanded) {
+    const presets = [
+      { key: 'quick', label: systemText('快速审核') },
+      { key: 'inventory', label: systemText('库存依据') },
+      { key: 'all', label: systemText('完整数据') },
+    ]
+    return (
+      <>
+        <div className="table-view-controls">
+          <select
+            aria-label={systemText('表格视图')}
+            value={preset}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value as ViewPreset)}
+          >
+            {presets.map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.label}
+              </option>
+            ))}
+            {hasCustom && <option value="custom">{systemText('自定义视图')}</option>}
+          </select>
+          <select
+            aria-label={systemText('表格密度')}
+            value={density}
+            disabled={disabled}
+            onChange={(e) => onDensityChange(e.target.value as Density)}
+          >
+            <option value="compact">{systemText('紧凑行距')}</option>
+            <option value="standard">{systemText('标准行距')}</option>
+          </select>
+        </div>
+        {children}
+      </>
+    )
+  }
   const presets: Record<ViewPreset, string> = {
     quick: tr('简洁视图', 'Essentials'),
     inventory: systemText('库存依据'),

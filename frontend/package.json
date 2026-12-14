@@ -1,7 +1,7 @@
 {
   "name": "plan-review",
   "private": true,
-  "version": "2.7.1",
+  "version": "2.7.2",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 3351",
@@ -24,7 +24,7 @@
     "vite": "8.2.2"
   },
   "planReview": {
-    "ui_revision": 87,
+    "ui_revision": 88,
     "review_model": "V4",
     "market_scope": "EUROPE",
     "account_mode": "managed"

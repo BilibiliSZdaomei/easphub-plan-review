@@ -50,6 +50,14 @@ export function WorkflowActions({
       )}
       {reviewing && (
         <>
+          <button
+            className="secondary"
+            disabled={busy}
+            data-usage-target="transfer"
+            onClick={() => open('transfer')}
+          >
+            {systemText('转交复审')}
+          </button>
           {rejectedCount > 0 ? (
             !approvedCount && (
               <button
@@ -93,8 +101,8 @@ export function WorkflowActions({
 export function ReviewConsequences({ outcome }: { outcome: Outcome }) {
   const { progress, rejectedCount, approvedCount, splitReady, allApproved } = outcome
   return (
-    <div className="review-consequences">
-      <h4>{tr('终审范围与可选操作', 'Final review options')}</h4>
+    <details className="qa-purpose qa-consequences">
+      <summary>{tr('终审范围与可选操作', 'Final review options')}</summary>
       <ul>
         <li>
           {tr('整单通过', 'Approve entire plan')} ·{' '}
@@ -129,6 +137,6 @@ export function ReviewConsequences({ outcome }: { outcome: Outcome }) {
             : tr('需有不批准行且无已批准行', 'Requires rejected lines and no approved lines')}
         </li>
       </ul>
-    </div>
+    </details>
   )
 }

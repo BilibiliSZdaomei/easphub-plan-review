@@ -1,5 +1,8 @@
 import {
   ArrowLeft,
+  CheckCheck,
+  Download,
+  History,
   ChevronDown,
   Copy,
   FileSpreadsheet,
@@ -25,7 +28,12 @@ import ActionDialog from './plan/ActionDialog'
 import AddMaterial from './plan/AddMaterial'
 import ItemDrawer from './plan/ItemDrawer'
 import { planQuery, planWriter } from './plan/planClient'
-import { capturePlanPosition, clearPlanPosition, restorePlanScroll, type PlanPosition } from './plan/planReload'
+import {
+  capturePlanPosition,
+  clearPlanPosition,
+  restorePlanScroll,
+  type PlanPosition,
+} from './plan/planReload'
 import { usePlanProjection } from './plan/usePlanProjection'
 import { useQuickReview } from './plan/useQuickReview'
 import { useReviewSync } from './plan/useReviewSync'
@@ -39,7 +47,7 @@ import { saved as readPreference, remember } from './preferences'
 import ReleasedLines from './ReleasedLines'
 import ReviewLedger from './ReviewLedger'
 import ReviewPendingLabel from './ReviewPendingLabel'
-import { HandoffProgress, ReviewStatus, ProgressStrip } from './ReviewProgress'
+import { HandoffProgress, ReviewStatus, ReviewTabs } from './ReviewProgress'
 import ReviewTable, { ColumnPicker, EMPTY_TABLE, TableState, TableViewControls } from './ReviewTable'
 import ReviewTransfer from './ReviewTransfer'
 import { canPlan, canReview } from './roles'
@@ -54,12 +62,12 @@ import { playMotion } from './motion'
 import { readMaterial, useReviewTiming } from './useReviewTiming'
 import VersionHistory from './VersionHistory'
 import WarehouseLabel from './WarehouseLabel'
-import { ReturnChanges } from './Workflow'
+import { PurposePicker, ReturnChanges } from './Workflow'
 import { PlanCommands } from './plan/PlanCommands'
 import { readView, viewColumns, viewPreferenceKey } from './plan/tableViews'
 import { PlanFilters } from './plan/PlanFilters'
-import { ToolMenu } from './plan/ToolMenu'
 import './plan/plan-workspace.css'
+import './plan/review-workspace.css'
 const pageCapacities = ['15', '50', '100', '300', '500', '1000', 'all']
 const tableFocusTarget = '.plan-table-header'
 export default function PlanView({
@@ -239,7 +247,12 @@ export default function PlanView({
   useLayoutEffect(() => {
     if (!versionId) return
     return capturePlanPosition(user.id, batchId, {
-      versionId, q, filter, page, tableState, focused: focus.active,
+      versionId,
+      q,
+      filter,
+      page,
+      tableState,
+      focused: focus.active,
     })
   }, [user.id, batchId, versionId, q, filter, page, tableState, focus.active])
   useLayoutEffect(() => {
@@ -853,161 +866,349 @@ export default function PlanView({
   const showReturned = returnedDraft && counts.return_requested > 0
   const outcome = reviewOutcome(counts)
   const { rejectedCount, approvedCount, splitReady, progress } = outcome
-  const canBulkReview = reviewing && progress.pending > 0
-  const selecting = (editable || reviewing) && (selected.size > 0 || (canBulkReview && bulkMode))
+  const selecting = (editable || reviewing) && (selected.size > 0 || (reviewing && bulkMode))
   const workflowButtons = (
+    <WorkflowActions
+      editable={editable}
+      reviewing={reviewing}
+      canClaim={canClaim}
+      busy={busy}
+      claiming={workingOn === 'claim'}
+      outcome={outcome}
+      claim={takeReview}
+      open={(action) => (action === 'submit' ? proceed(() => setDialog(action)) : setDialog(action))}
+    />
+  )
+  const planCommands = (
     <PlanCommands
       busy={busy}
       editable={editable}
-      reviewing={reviewing}
-      showBulk={canBulkReview && !selecting}
-      hasRows={!!ver.total}
       exporting={exporting}
-      onBulk={() => setBulkMode(true)}
       onHistory={() => setHistory(true)}
       onLedger={() => setLedgerOpen(true)}
       onExport={(scope) => proceed(() => doExport(scope))}
       open={(action) => proceed(() => setDialog(action))}
     >
-      <WorkflowActions
-        editable={editable}
-        reviewing={reviewing}
-        canClaim={canClaim}
-        busy={busy}
-        claiming={workingOn === 'claim'}
-        outcome={outcome}
-        claim={takeReview}
-        open={(action) => (action === 'submit' ? proceed(() => setDialog(action)) : setDialog(action))}
-      />
+      {workflowButtons}
     </PlanCommands>
   )
-  return (
-    <div className={'plan-view' + (focus.active ? ' is-focused' : '')}>
-      {!focus.active && (
+  const basis = (
+    <div className="basis-line">
+      <span>
+        <span className="live-dot" /> {ver.rule.name}
+      </span>
+      <span>
+        <DatabaseIcon />{' '}
+        {ver.snapshot ? (
+          <>
+            {ver.snapshot.name}
+            <small>
+              {systemText('数据日期')} {ver.snapshot.as_of}
+              {counts.plan_reference ? ' · ' + counts.plan_reference + systemText(' 行已维护') : ''}
+            </small>
+          </>
+        ) : counts.plan_reference ? (
+          systemText('本计划基础数据')
+        ) : counts.total ? (
+          systemText('待补基础数据')
+        ) : (
+          systemText('待导入计划')
+        )}
+      </span>
+      {editable && (
+        <button className="text-button" disabled={busy} onClick={() => proceed(() => setDialog('basis'))}>
+          {ver.latest_rule_id !== ver.rule.id
+            ? systemText('更换计算依据')
+            : ver.snapshot
+              ? systemText('更换仓库数据')
+              : systemText('使用仓库数据')}
+          <SlidersHorizontal size={13} />
+        </button>
+      )}
+      <span className="spacer" />
+      {!reviewStage && (
+        <span>
+          {ver.id === batch.current_id
+            ? systemText('已保存 ') + date(batch.updated_at)
+            : systemText('历史版本 · 只读')}
+        </span>
+      )}
+    </div>
+  )
+  const summary = (
+    <PlanOverviewSummary
+      key={'PlanOverviewSummary:' + ver.id}
+      version={ver.id}
+      revision={ver.revision}
+      state={ver.state}
+      dirty={Object.keys(edits).length > 0}
+    />
+  )
+  const tabs = [
+    ['all', systemText('全部'), counts.total],
+    ...(showReturned ? [['returned', systemText('需修改'), counts.return_requested]] : []),
+    ...(counts.return_marked > 0 ? [['return_marked', systemText('退回修改'), counts.return_marked]] : []),
+    ...(reviewStage || counts.rejected > 0 ? [['rejected', systemText('不批准'), counts.rejected || 0]] : []),
+    ['attention', systemText('需关注'), counts.attention],
+    ...(['V3', 'V4'].includes(ver.rule?.model)
+      ? [['turnover', systemText('周转预警'), counts.turnover || 0]]
+      : []),
+    ...(['V2', 'V3', 'V4'].includes(ver.rule?.model)
+      ? [['delay', systemText('建议延迟'), counts.delay || 0]]
+      : []),
+    ['WITHIN', systemText('合理'), counts.WITHIN],
+    ['BELOW', systemText('偏少'), counts.BELOW],
+    ['ABOVE', systemText('偏多'), counts.ABOVE],
+    ...(usesOpenOrders(ver.rule) ? [['VERIFY', systemText('待核实'), counts.VERIFY || 0]] : []),
+    ['MANUAL', systemText('人工判断'), counts.MANUAL],
+    ['EXEMPT', systemText('免数量审核'), counts.EXEMPT],
+    [
+      reviewStage ? 'pending' : 'unexplained',
+      reviewStage ? systemText('未复审') : tr('填写提醒', 'Input reminders'),
+      reviewStage ? counts.total - counts.reviewed : counts.unexplained,
+    ],
+  ]
+  function chooseFilter(key: string) {
+    proceed(() => {
+      setFilter(key)
+      setPage(1)
+      clearSelection()
+    })
+  }
+  const search = (
+    <SearchField
+      label={systemText('搜索物料号或名称')}
+      value={q}
+      disabled={busy}
+      onEnter={() => runSearch.current?.()}
+      onChange={(value, typing) =>
+        proceed(() => {
+          setBulkMode(false)
+          typedQuery.current = typing ? value : ''
+          setQ(value)
+          setPage(1)
+          setSelected(new Set())
+        })
+      }
+    />
+  )
+  const viewControls = (
+    <TableViewControls
+      expanded={reviewStage}
+      preset={view.preset}
+      hasCustom={view.columns.length > 0}
+      onChange={(preset) => setView({ preset, columns: view.columns })}
+      density={density}
+      onDensityChange={setDensity}
+      disabled={busy}
+    >
+      <ColumnPicker
+        onResetDimensions={() => resetDimensionsRef.current?.()}
+        disabled={busy}
+        columns={scopedColumns}
+        visible={viewKeys}
+        onChange={customColumns}
+        onReset={() => setView({ preset: 'quick', columns: [] })}
+      />
+    </TableViewControls>
+  )
+  const tableTools = (
+    <>
+      {(editable || reviewing) && (
+        <PlanHistoryControls
+          undo={undoHint}
+          redo={redoHint}
+          disabled={historyLocked}
+          onAction={replayLatest}
+        />
+      )}
+      {focus.active && displayControls}
+      <FocusControls focus={focus} />
+    </>
+  )
+  const selectionBar = selecting && (
+    <div className="selection-bar" inert={staleRows}>
+      <strong>
+        {selected.size
+          ? tr(`已选 ${selected.size} 行`, `${selected.size} rows selected`)
+          : systemText('勾选要复审的物料')}
+      </strong>
+      <button
+        className="text-button"
+        disabled={busy || !ver.total}
+        aria-busy={workingOn === 'allRows' || undefined}
+        onClick={() => readSelection('allRows')}
+      >
+        <ReviewPendingLabel busy={workingOn === 'allRows'} waiting={tr('正在选择…', 'Selecting…')}>
+          {tr(`全选筛选结果 (${ver.total})`, `Select all matches (${ver.total})`)}
+        </ReviewPendingLabel>
+      </button>
+      <span className="spacer" />
+      {editable && (
         <>
-          <div className="page-heading plan-heading">
-            <div className="plan-identity">
-              <button
-                className="icon-button plan-back"
-                type="button"
-                title={systemText(backLabel)}
-                aria-label={systemText(backLabel)}
-                disabled={busy}
-                onClick={() => proceed(onBack)}
-              >
-                <ArrowLeft size={18} />
-              </button>
-              <div className="plan-identity-copy">
+          <button disabled={busy} onClick={() => proceed(() => setDialog('reason'))}>
+            {systemText('批量填写说明')}
+          </button>
+          <button disabled={busy} onClick={() => proceed(() => setDialog('delete'))}>
+            {systemText('移除')}
+          </button>
+        </>
+      )}
+      {reviewing && (
+        <button
+          disabled={busy || !selected.size}
+          aria-busy={workingOn === 'selection' || undefined}
+          onClick={() => readSelection('selection')}
+        >
+          <ReviewPendingLabel busy={workingOn === 'selection'} waiting={systemText('正在读取…')}>
+            {systemText('复审所选')}
+          </ReviewPendingLabel>
+        </button>
+      )}
+      <button title={systemText('取消选择')} aria-label={systemText('取消选择')} onClick={clearSelection}>
+        <X size={15} />
+      </button>
+    </div>
+  )
+
+  return (
+    <div
+      className={'plan-view' + (reviewStage ? ' review-workspace' : '') + (focus.active ? ' is-focused' : '')}
+    >
+      {!focus.active &&
+        (reviewStage ? (
+          <>
+            <button className="back-link" disabled={busy} onClick={() => proceed(onBack)}>
+              <ArrowLeft size={15} />
+              {systemText(backLabel)}
+            </button>
+            <div className="page-heading plan-heading">
+              <div>
                 <div className="heading-inline">
-                  <h1 title={batch.title}>{batch.title}</h1>
+                  <h1>{batch.title}</h1>
                   <Badge
                     value={ver.state}
                     label={reviewStage && !ver.reviewer_id ? systemText('待领取') : planStateLabel(ver.state)}
                   />
                 </div>
-
-                <div className="plan-subtitle">
+                <p>
                   <WarehouseLabel code={batch.warehouse} name={batch.warehouse_name} />
-                  <span>{periodLabel(batch.period, batch.period_info?.label)}</span>
-                  <span>{tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}</span>
-                  <button
-                    type="button"
-                    className="plan-info-toggle"
-                    aria-expanded={infoOpen}
-                    aria-controls="plan-info"
-                    onClick={() => setInfoOpen((v) => !v)}
-                  >
-                    {tr('计划详情', 'Plan details')}
-                    <ChevronDown size={14} />
-                  </button>
-                </div>
+                  <span className="separator">/</span>
+                  {batch.number}
+                  <span className="separator">/</span>
+                  {tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}
+                  <span className="separator">/</span>
+                  {batch.owner_name}
+                  <span className="separator">/</span>
+                  {periodLabel(batch.period, batch.period_info?.label)}
+                  {ver.reviewer_name && (
+                    <>
+                      <span className="separator">/</span>
+                      {systemText('复审人 ·')} {ver.reviewer_name}
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="actions">
+                <button className="secondary" onClick={() => setHistory(true)} disabled={busy}>
+                  <History size={16} />
+                  {systemText('版本记录')}
+                </button>
+                <button
+                  className="secondary"
+                  data-usage-target="export"
+                  onClick={() => proceed(() => doExport('all'))}
+                  disabled={!!exporting || busy}
+                  aria-busy={exporting === 'all' || undefined}
+                >
+                  <ReviewPendingLabel busy={exporting === 'all'} waiting={tr('正在导出…', 'Exporting…')}>
+                    <Download size={16} />
+                    {systemText('导出')}
+                  </ReviewPendingLabel>
+                </button>
+                {workflowButtons}
               </div>
             </div>
-            {workflowButtons}
-          </div>
-          {infoOpen && (
-            <section id="plan-info" className="plan-info">
-              {ver.id === batch.current_id && batch.state !== 'VOID' && (
-                <Stepper
-                  current={
-                    completedStates.includes(ver.state)
-                      ? 4
-                      : ver.state === 'DRAFT'
-                        ? counts.total
-                          ? 2
-                          : 1
-                        : 3
-                  }
-                />
-              )}
-
-              <div className="plan-attributes">
-                <span>{batch.number}</span>
-                <span>
-                  {tr('计划员', 'Planner')} · {batch.owner_name}
-                </span>
-                {ver.reviewer_name && (
-                  <span>
-                    {systemText('复审人 ·')} {ver.reviewer_name}
-                  </span>
-                )}
-              </div>
-              <div className="basis-line">
-                <span>
-                  <span className="live-dot" /> {ver.rule.name}
-                </span>
-                <span>
-                  <DatabaseIcon />{' '}
-                  {ver.snapshot ? (
-                    <>
-                      {ver.snapshot.name}
-                      <small>
-                        {systemText('数据日期')} {ver.snapshot.as_of}
-                        {counts.plan_reference ? ' · ' + counts.plan_reference + systemText(' 行已维护') : ''}
-                      </small>
-                    </>
-                  ) : counts.plan_reference ? (
-                    systemText('本计划基础数据')
-                  ) : counts.total ? (
-                    systemText('待补基础数据')
-                  ) : (
-                    systemText('待导入计划')
-                  )}
-                </span>
-                {editable && (
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => proceed(() => setDialog('basis'))}
-                  >
-                    {ver.latest_rule_id !== ver.rule.id
-                      ? systemText('更换计算依据')
-                      : ver.snapshot
-                        ? systemText('更换仓库数据')
-                        : systemText('使用仓库数据')}
-                    <SlidersHorizontal size={13} />
-                  </button>
-                )}
-                <span className="spacer" />
-                {!reviewStage && (
-                  <span>
-                    {ver.id === batch.current_id
-                      ? systemText('已保存 ') + date(batch.updated_at)
-                      : systemText('历史版本 · 只读')}
-                  </span>
-                )}
-              </div>
-              <PlanOverviewSummary
-                key={'PlanOverviewSummary:' + ver.id}
-                version={ver.id}
-                revision={ver.revision}
-                state={ver.state}
-                dirty={Object.keys(edits).length > 0}
+            {ver.id === batch.current_id && batch.state !== 'VOID' && (
+              <Stepper
+                current={
+                  completedStates.includes(ver.state) ? 4 : ver.state === 'DRAFT' ? (counts.total ? 2 : 1) : 3
+                }
               />
-            </section>
-          )}
-        </>
-      )}
+            )}
+          </>
+        ) : (
+          <>
+            <div className="page-heading plan-heading">
+              <div className="plan-identity">
+                <button
+                  className="icon-button plan-back"
+                  type="button"
+                  title={systemText(backLabel)}
+                  aria-label={systemText(backLabel)}
+                  disabled={busy}
+                  onClick={() => proceed(onBack)}
+                >
+                  <ArrowLeft size={18} />
+                </button>
+                <div className="plan-identity-copy">
+                  <div className="heading-inline">
+                    <h1 title={batch.title}>{batch.title}</h1>
+                    <Badge value={ver.state} label={planStateLabel(ver.state)} />
+                  </div>
+
+                  <div className="plan-subtitle">
+                    <WarehouseLabel code={batch.warehouse} name={batch.warehouse_name} />
+                    <span>{periodLabel(batch.period, batch.period_info?.label)}</span>
+                    <span>{tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}</span>
+                    <button
+                      type="button"
+                      className="plan-info-toggle"
+                      aria-expanded={infoOpen}
+                      aria-controls="plan-info"
+                      onClick={() => setInfoOpen((v) => !v)}
+                    >
+                      {tr('计划详情', 'Plan details')}
+                      <ChevronDown size={14} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {planCommands}
+            </div>
+            {infoOpen && (
+              <section id="plan-info" className="plan-info">
+                {ver.id === batch.current_id && batch.state !== 'VOID' && (
+                  <Stepper
+                    current={
+                      completedStates.includes(ver.state)
+                        ? 4
+                        : ver.state === 'DRAFT'
+                          ? counts.total
+                            ? 2
+                            : 1
+                          : 3
+                    }
+                  />
+                )}
+
+                <div className="plan-attributes">
+                  <span>{batch.number}</span>
+                  <span>
+                    {tr('计划员', 'Planner')} · {batch.owner_name}
+                  </span>
+                  {ver.reviewer_name && (
+                    <span>
+                      {systemText('复审人 ·')} {ver.reviewer_name}
+                    </span>
+                  )}
+                </div>
+                {basis}
+                {summary}
+              </section>
+            )}
+          </>
+        ))}
       {ver.state === 'REJECTED' && (
         <Notice
           tone="info"
@@ -1060,31 +1261,9 @@ export default function PlanView({
         />
       )}
       {reviewStage && (
-        <ReviewStatus focused={focus.active}>
-          <HandoffProgress progress={progress} />
-          <ToolMenu
-            label={tr('复审详情', 'Review details')}
-            kind="progress"
-            trigger={
-              <>
-                <span>{tr('复审详情', 'Review details')}</span>
-                <ChevronDown size={14} />
-              </>
-            }
-          >
-            {() => (
-              <>
-                <ProgressStrip counts={progress} />
-                {ver.handoff?.last_code && (
-                  <p>
-                    {tr('上次处理', 'Last reviewed')} {ver.handoff.last_code} · {ver.handoff.last_reviewer}
-                  </p>
-                )}
-                {reviewing && <ReviewConsequences outcome={outcome} />}
-              </>
-            )}
-          </ToolMenu>
-          {focus.active && workflowButtons}
+        <ReviewStatus focused={focus.active} selecting={selecting}>
+          <HandoffProgress data={ver.handoff} progress={progress} />
+          {reviewing && <ReviewConsequences outcome={outcome} />}
         </ReviewStatus>
       )}
       {ver.seq > 1 && (
@@ -1210,8 +1389,10 @@ export default function PlanView({
           disabled={busy || staleRows || !!detail || !!dialog || quickPending}
         />
       )}
+      {reviewStage && !focus.active && basis}
+
       <section className={`panel plan-table-panel density-${density}`}>
-        {((editable && counts.total > 0) || (focus.active && !reviewStage)) && (
+        {!reviewStage && ((editable && counts.total > 0) || focus.active) && (
           <div className="plan-draft-line">
             {editable && counts.total > 0 && (
               <DraftIssues
@@ -1231,146 +1412,114 @@ export default function PlanView({
                 }
               />
             )}
-            {focus.active && !reviewStage && workflowButtons}
+            {focus.active && planCommands}
           </div>
         )}
-        <div className="plan-table-header" role="group" tabIndex={-1} aria-label={batch.title}>
-          {selecting ? (
-            <div className="selection-bar" inert={staleRows}>
-              <strong>
-                {selected.size
-                  ? tr(`已选 ${selected.size} 行`, `${selected.size} rows selected`)
-                  : systemText('勾选要复审的物料')}
-              </strong>
-              <button
-                className="text-button"
-                disabled={busy || !ver.total}
-                aria-busy={workingOn === 'allRows' || undefined}
-                onClick={() => readSelection('allRows')}
-              >
-                <ReviewPendingLabel busy={workingOn === 'allRows'} waiting={tr('正在选择…', 'Selecting…')}>
-                  {tr(`全选筛选结果 (${ver.total})`, `Select all matches (${ver.total})`)}
-                </ReviewPendingLabel>
-              </button>
-              {editable && (
-                <>
-                  <button disabled={busy} onClick={() => proceed(() => setDialog('reason'))}>
-                    {systemText('批量填写说明')}
-                  </button>
-                  <button disabled={busy} onClick={() => proceed(() => setDialog('delete'))}>
-                    {systemText('移除')}
-                  </button>
-                </>
+        {reviewStage ? (
+          <>
+            <div className="plan-table-header" role="group" tabIndex={-1} aria-label={batch.title}>
+              {!focus.active && (
+                <div className="plan-head-summary">
+                  <h2 tabIndex={-1}>{reviewing ? systemText('核对与复审') : systemText('计划明细')}</h2>
+                  <span>{tr(`${counts.total} 行物料`, `${counts.total} line items`)}</span>
+                </div>
               )}
-              {canBulkReview && (
-                <button
-                  disabled={busy || !selected.size}
-                  aria-busy={workingOn === 'selection' || undefined}
-                  onClick={() => readSelection('selection')}
-                >
-                  <ReviewPendingLabel busy={workingOn === 'selection'} waiting={systemText('正在读取…')}>
-                    {systemText('复审所选')}
-                  </ReviewPendingLabel>
+              <div className="actions plan-head-workflow">
+                {reviewing && (
+                  <button
+                    className="secondary compact"
+                    aria-pressed={bulkMode || selected.size > 0}
+                    disabled={busy || staleRows || !ver.total}
+                    onClick={() => (selected.size ? readSelection('selection') : setBulkMode(!bulkMode))}
+                  >
+                    <CheckCheck size={16} />
+                    {systemText('批量复审')}
+                  </button>
+                )}
+                <button className="text-button" disabled={busy} onClick={() => setLedgerOpen(true)}>
+                  <History size={15} />
+                  {tr('操作记录', 'Activity history')}
                 </button>
-              )}
-              <button
-                title={systemText('取消选择')}
-                aria-label={systemText('取消选择')}
-                onClick={clearSelection}
-              >
-                <X size={15} />
-              </button>
+                {focus.active && workflowButtons}
+              </div>
+              <div className="actions plan-head-tools">
+                {focus.active && (
+                  <button
+                    type="button"
+                    className="icon-button plan-tool-icon"
+                    disabled={busy}
+                    onClick={() => setHistory(true)}
+                    title={systemText('版本记录')}
+                    aria-label={systemText('版本记录')}
+                  >
+                    <History size={16} />
+                  </button>
+                )}
+                {tableTools}
+              </div>
             </div>
-          ) : (
-            <PlanFilters
-              key={user.id + (reviewStage ? '-review' : '-plan')}
-              owner={user.id}
-              reviewing={reviewStage}
-              groups={reviewStage ? ver.review_groups : undefined}
+            {!focus.active && summary}
+            <PurposePicker selected={filter} disabled={busy} change={chooseFilter} />
+            <ReviewTabs
+              groups={ver.review_groups}
               selected={filter}
               busy={busy}
-              onSelect={(key) =>
-                proceed(() => {
-                  setFilter(key)
-                  setPage(1)
-                  setSelected(new Set())
-                })
-              }
-              tabs={[
-                ['all', systemText('全部'), counts.total],
-                ...(showReturned ? [['returned', systemText('需修改'), counts.return_requested]] : []),
-                ...(counts.return_marked > 0
-                  ? [['return_marked', systemText('退回修改'), counts.return_marked]]
-                  : []),
-                ...(reviewStage || counts.rejected > 0
-                  ? [['rejected', systemText('不批准'), counts.rejected || 0]]
-                  : []),
-                ['attention', systemText('需关注'), counts.attention],
-                ...(['V3', 'V4'].includes(ver.rule?.model)
-                  ? [['turnover', systemText('周转预警'), counts.turnover || 0]]
-                  : []),
-                ...(['V2', 'V3', 'V4'].includes(ver.rule?.model)
-                  ? [['delay', systemText('建议延迟'), counts.delay || 0]]
-                  : []),
-                ['WITHIN', systemText('合理'), counts.WITHIN],
-                ['BELOW', systemText('偏少'), counts.BELOW],
-                ['ABOVE', systemText('偏多'), counts.ABOVE],
-                ...(usesOpenOrders(ver.rule) ? [['VERIFY', systemText('待核实'), counts.VERIFY || 0]] : []),
-                ['MANUAL', systemText('人工判断'), counts.MANUAL],
-                ['EXEMPT', systemText('免数量审核'), counts.EXEMPT],
-                [
-                  reviewStage ? 'pending' : 'unexplained',
-                  reviewStage ? systemText('未复审') : tr('填写提醒', 'Input reminders'),
-                  reviewStage ? counts.total - counts.reviewed : counts.unexplained,
-                ],
-              ]}
+              onSelect={chooseFilter}
+              tabs={tabs}
             />
-          )}
-          <SearchField
-            label={systemText('搜索物料号或名称')}
-            value={q}
-            disabled={busy}
-            onEnter={() => runSearch.current?.()}
-            onChange={(value, typing) =>
-              proceed(() => {
-                setBulkMode(false)
-                typedQuery.current = typing ? value : ''
-                setQ(value)
-                setPage(1)
-                setSelected(new Set())
-              })
-            }
-          />
-          <div className="actions plan-head-tools">
-            <TableViewControls
-              preset={view.preset}
-              hasCustom={view.columns.length > 0}
-              onChange={(preset) => setView({ preset, columns: view.columns })}
-              density={density}
-              onDensityChange={setDensity}
-              disabled={busy}
-            >
-              <ColumnPicker
-                onResetDimensions={() => resetDimensionsRef.current?.()}
+            <div className="list-toolbar">
+              {search}
+              <select
+                aria-label={systemText('更多物料筛选')}
                 disabled={busy}
-                columns={scopedColumns}
-                visible={viewKeys}
-                onChange={customColumns}
-                onReset={() => setView({ preset: 'quick', columns: [] })}
-              />
-            </TableViewControls>
-            {(editable || reviewing) && (
-              <PlanHistoryControls
-                undo={undoHint}
-                redo={redoHint}
-                disabled={historyLocked}
-                onAction={replayLatest}
+                value={['ERROR', 'air', 'modified', 'abc:A', 'abc:B', 'abc:C'].includes(filter) ? filter : ''}
+                onChange={(e) => chooseFilter(e.target.value || 'all')}
+              >
+                <option value="">{systemText('更多筛选')}</option>
+                <option value="ERROR">{systemText('数据错误')}</option>
+                <option value="air">{systemText('包含空运')}</option>
+                <option value="modified">{systemText('已修改')}</option>
+                <option value="abc:A">{systemText('物料分类 A')}</option>
+                <option value="abc:B">{systemText('物料分类 B')}</option>
+                <option value="abc:C">{systemText('物料分类 C')}</option>
+              </select>
+              {viewControls}
+              <span className="spacer" />
+              <button
+                className="text-button"
+                disabled={busy || !!exporting}
+                aria-busy={exporting === 'filtered' || undefined}
+                data-usage-target="export"
+                onClick={() => proceed(() => doExport('filtered'))}
+              >
+                <ReviewPendingLabel busy={exporting === 'filtered'} waiting={tr('正在导出…', 'Exporting…')}>
+                  <Download size={14} />
+                  {systemText('导出筛选')}
+                </ReviewPendingLabel>
+              </button>
+            </div>
+            {selectionBar}
+          </>
+        ) : (
+          <div className="plan-table-header" role="group" tabIndex={-1} aria-label={batch.title}>
+            {selectionBar || (
+              <PlanFilters
+                key={user.id}
+                owner={user.id}
+                reviewing={false}
+                selected={filter}
+                busy={busy}
+                onSelect={chooseFilter}
+                tabs={tabs}
               />
             )}
-            {focus.active && displayControls}
-            <FocusControls focus={focus} />
+            {search}
+            <div className="actions plan-head-tools">
+              {viewControls}
+              {tableTools}
+            </div>
           </div>
-        </div>
+        )}
         <ReviewTable
           rangeKey={versionId + queryIdentity}
           loadRows={loadRows}
