@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { reviewAccess, reviewOutcome, reviewPercentage } from './workflow.ts'
+import { followsWorkflow, reviewAccess, reviewOutcome, reviewPercentage, syncTarget } from './workflow.ts'
 
 const unclaimed = { state: 'SUBMITTED', owner: 'planner', reviewer_id: null }
 const assigned = { ...unclaimed, state: 'IN_REVIEW', reviewer_id: 'anna' }
 const counts = { total: 3, reviewed: 0, rejected: 0, return_marked: 0 }
+
+test('a live tab follows returns, resubmissions and skipped rounds', () => {
+  const open = { id: 'v1', batch_current_id: 'v1', revision: 7, state: 'IN_REVIEW', batch_state: 'IN_REVIEW' }
+  assert.equal(syncTarget(open, { current_id: 'v1', revision: 7 }), null)
+  assert.equal(syncTarget(open, { current_id: 'v2', revision: 7 }), 'v2')
+  const draft = { id: 'v2', batch_current_id: 'v2', revision: 1, state: 'DRAFT', batch_state: 'RETURNED' }
+  assert.equal(followsWorkflow(draft), true)
+  assert.equal(syncTarget(draft, { current_id: 'v2', revision: 3 }), 'v2')
+  assert.equal(syncTarget(draft, { current_id: 'v4', revision: 4 }), 'v4')
+  assert.equal(syncTarget({ ...open, batch_current_id: 'v2' }, { current_id: 'v3', revision: 8 }), null)
+  assert.equal(followsWorkflow({ ...draft, batch_state: 'VOID' }), false)
+  for (const state of ['APPROVED', 'REJECTED', 'RETURNED', 'RELEASED_WITH_RETURNS'])
+    assert.equal(followsWorkflow({ ...open, state }), false)
+})
 
 test('only another reviewer can claim a current submitted round', () => {
   assert.equal(reviewAccess(unclaimed, 'anna', true).canClaim, true)

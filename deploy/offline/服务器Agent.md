@@ -1,10 +1,10 @@
-# 公司服务器部署 · 2.7.2 · UI 88
+# 公司服务器部署 · 2.7.3 · UI 94
 
 适用 Linux x86-64 和 Bash。构建机需能获取锁定的基础镜像与依赖。服务器需已有 Docker Engine、支持 `up --wait` 的 Docker Compose v2 和 flock。已拿到本版离线包的同事可直接从第二步开始。
 
 ## 1. 获取正式版离线包
 
-下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.2/EASPhub-Plan-Review-v2.7.2-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.2/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
+下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.3/EASPhub-Plan-Review-v2.7.3-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.3/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
 
 ### 可选 · 从正式版源码构建
 
@@ -12,8 +12,8 @@
 
 ```bash
 set -euo pipefail
-git fetch origin tag v2.7.2
-git switch --detach v2.7.2
+git fetch origin tag v2.7.3
+git switch --detach v2.7.3
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/plan-review-build.XXXXXXXX")
 sh deploy/offline/build-server-release.sh "$out"
@@ -32,7 +32,7 @@ set -euo pipefail
 umask 077
 sha256sum --check --ignore-missing SHA256SUMS.txt
 release=$(mktemp -d "$HOME/plan-review-test.XXXXXXXX")
-tar -xzf EASPhub-Plan-Review-v2.7.2-linux-amd64.tar.gz -C "$release"
+tar -xzf EASPhub-Plan-Review-v2.7.3-linux-amd64.tar.gz -C "$release"
 cd "$release/EASPhub-Plan-Review-Server"
 ```
 
@@ -43,7 +43,7 @@ cd "$release/EASPhub-Plan-Review-Server"
 **已有正式实例。** 先核对本机实际使用的 `STATE_DIR`、备份空间及维护时间。以下命令示例使用默认路径，自定义过目录时必须换成原路径。请勿在复审员操作期间执行安装。
 
 1. 升级前请复审员保存决定，等待成功回执。记下计划编号、版本、经办人、已审和待审行数，确认团队已暂停上传、提交和复审。无需提前整单通过。
-2. 切换应用版本时，脚本会停止 Web、Worker 和 MySQL，冷备原数据，再迁移并启动。从 v2.7.0 升级到 v2.7.2 保持数据库结构 `0024`。
+2. 切换应用版本时，脚本会停止 Web、Worker 和 MySQL，冷备原数据，再迁移并启动。从 v2.7.0、v2.7.1 或 v2.7.2 升级到 v2.7.3 保持数据库结构 `0024`。
 3. 服务恢复后，刷新原页面，必要时重新登录。核对上述信息与最后一次操作记录，再继续复审。若停服时有提交未收到回执，先查该行和操作记录，确认未保存后再提交。
 
 ```bash
@@ -82,7 +82,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh import-volumes /内
 
 ## 5. 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.7.2`。如调整过端口，请使用原实例的端口。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.7.3`。如调整过端口，请使用原实例的端口。
 2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-12 修订的 V4。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 
@@ -90,9 +90,13 @@ GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务
 
 ### 本次更新的核验项
 
+- 升级后先让已打开网页的用户刷新一次，载入新版页面。用两个不同角色的测试账号，在独立浏览器中打开同一份模拟计划。复审员退回后留在原页，计划员将一行海运从 8 改为 36、空运从 0 改为 4，保存并重提给该复审员。
+- 保持页面可见，关闭弹窗。复审页每 15 秒检查更新，工作台和计划列表每 30 秒检查。复审页应进入「待领取」，明细应显示 36 和 4。展开「上版意见与本轮修改」核对改量。只用模拟单测试，切勿用在审业务单试退回。
+- 进入「通知中心」核对新旧版本，旧版应显示「历史版本」。再次退回并重提，在历史页面点「返回最新版」应直接打开当前轮次。
+
 - 打开复审中的测试计划，分别在普通和专注模式查看分类下的已审、待审数量。筛选并勾选几行后确认「批量复审」仍在，两个入口「批量复审」和「复审所选」都应打开相同范围的确认框。核对行数后关闭即可。
 
-- 在解压目录执行 `sudo docker run --rm --pull=never --network none easphub-plan-review-app:2.7.2 cat frontend/dist/app-build.json`，确认 `ui_revision` 为 88，`base_path` 为 `/apps/plan-review`。
+- 在解压目录执行 `sudo docker run --rm --pull=never --network none easphub-plan-review-app:2.7.3 cat frontend/dist/app-build.json`，确认 `ui_revision` 为 94，`base_path` 为 `/apps/plan-review`。
 - 工作台只显示原版，首份计划默认展开。铃铛可再次点击收起，刷新完成保留箭头。用计划员的测试草稿检查常驻筛选的收起和恢复。
 - 在测试草稿中修改海运或空运数量，保存前刷新，检查恢复提示、恢复后的数值及保存结果。复审页刷新后仍应停在原计划。
 - 选配满足率联查时，按同目录《PLAN_FULFILLMENT.md》核对两个服务、网络和只读密钥。使用测试物料核对 30 天和 90 天数据。未启用联查也能独立审核。

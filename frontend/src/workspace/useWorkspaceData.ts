@@ -5,7 +5,12 @@ import type { RefreshResult } from '../RefreshButton'
 import type { BatchSummary, Warehouse } from './types'
 type LoadError = (error: unknown, show: (msg: string) => void) => void
 
-export function useWorkspaceData(userId: string | undefined, fail: LoadError, ready: () => void) {
+export function useWorkspaceData(
+  userId: string | undefined,
+  fail: LoadError,
+  ready: () => void,
+  listVisible: boolean,
+) {
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [inboxPreview, setInboxPreview] = useState<InboxPage | null>(null)
@@ -43,22 +48,23 @@ export function useWorkspaceData(userId: string | undefined, fail: LoadError, re
   }, [fail])
 
   const load = useCallback(
-    async (waitForInbox = false): Promise<RefreshResult> => {
+    async (waitForInbox = false, background = false): Promise<RefreshResult> => {
+      if (background && plans.current) return 'superseded'
       plans.current?.abort()
       const request = new AbortController()
       plans.current = request
-      setRefresh(true)
-      const preview = refreshInbox()
+      if (!background) setRefresh(true)
+      const preview = background && inbox.current ? undefined : refreshInbox()
       try {
         const [nextBatches, nextWarehouses] = await Promise.all([
           api<BatchSummary[]>('/batches', undefined, 'GET', undefined, request.signal),
-          api<Warehouse[]>('/warehouses', undefined, 'GET', undefined, request.signal),
+          background ? undefined : api<Warehouse[]>('/warehouses', undefined, 'GET', undefined, request.signal),
         ])
         if (request.signal.aborted) return 'superseded'
         setBatches(nextBatches)
-        setWarehouses(nextWarehouses)
+        if (nextWarehouses) setWarehouses(nextWarehouses)
         setPlanReadError('')
-        const status = waitForInbox ? await preview : 'success'
+        const status = waitForInbox && preview ? await preview : 'success'
         return request.signal.aborted ? 'superseded' : status
       } catch (error) {
         if (request.signal.aborted) return 'superseded'
@@ -67,8 +73,10 @@ export function useWorkspaceData(userId: string | undefined, fail: LoadError, re
       } finally {
         if (plans.current === request) {
           plans.current = null
-          setRefresh(false)
-          ready()
+          if (!background) {
+            setRefresh(false)
+            ready()
+          }
         }
       }
     },
@@ -92,17 +100,26 @@ export function useWorkspaceData(userId: string | undefined, fail: LoadError, re
       return
     }
     void load()
+    return cancel
+  }, [userId, cancel, load])
+
+  useEffect(() => {
+    if (!userId) return
     const onVisible = () => {
-      if (document.visibilityState === 'visible' && !inbox.current) void refreshInbox()
+      if (document.visibilityState !== 'visible') return
+      // A plan can enter the shared queue even when another reviewer received the notice.
+      if (listVisible) void load(false, true)
+      else if (!inbox.current) void refreshInbox()
     }
     const timer = window.setInterval(onVisible, 30000)
+    window.addEventListener('focus', onVisible)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(timer)
+      window.removeEventListener('focus', onVisible)
       document.removeEventListener('visibilitychange', onVisible)
-      cancel()
     }
-  }, [userId, cancel, load, refreshInbox])
+  }, [userId, listVisible, load, refreshInbox])
   return {
     batches,
     warehouses,

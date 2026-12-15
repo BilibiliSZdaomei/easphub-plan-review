@@ -28,7 +28,7 @@ import { ToolMenu } from './plan/ToolMenu'
 import PersonalAccount from './PersonalAccount'
 import type { ReviewExit } from './plan/useReviewVisit'
 import type { PlanDestination } from './plan/workflow'
-import { clearPlanPosition, readPlanReload, rememberPlanRoute, type PlanPosition } from './plan/planReload'
+import { clearPlanPosition, pinnedRound, readPlanReload, rememberPlanRoute, type PlanPosition } from './plan/planReload'
 import { easphubPlatformUrl } from './platformLink'
 import { remember } from './preferences'
 import { canPlan, canReview as hasReviewRole } from './roles'
@@ -195,7 +195,7 @@ export default function App() {
     load,
     refreshInbox,
     cancel,
-  } = useWorkspaceData(user?.id, fail, ready)
+  } = useWorkspaceData(user?.id, fail, ready, ['home', 'plans', 'history'].includes(view))
   const showRefreshProgress = useDelayedLoading(refresh)
   useEffect(() => {
     api('/session-state')
@@ -222,7 +222,8 @@ export default function App() {
     const restored = readPlanReload(user.id, url)
     if (restored) {
       const { batchId, origin, position } = restored
-      openBatch(batchId, true, position ? { section: 'round', round: position.versionId } : null, position)
+      const pinned = pinnedRound(position)
+      openBatch(batchId, true, pinned ? { section: 'round', round: pinned } : null, position)
       setPlanOrigin(origin)
       return
     }

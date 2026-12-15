@@ -3,6 +3,7 @@ import test from 'node:test'
 import {
   capturePlanPosition,
   clearPlanPosition,
+  pinnedRound,
   readPlanReload,
   rememberPlanRoute,
   restorePlanScroll,
@@ -63,6 +64,17 @@ test('rapid reloads keep the position until the first render or intentional exit
   assert.deepEqual([grid.scrollTop, grid.scrollLeft, window.scrollY], [236, 832, 333])
   exit()
   assert.equal(reload().position, null)
+})
+
+test('reloading follows an active plan and preserves an intentionally opened historical round', t => {
+  const { exit } = browser(t)
+  for (const followCurrent of [true, false, undefined]) {
+    const stop = capturePlanPosition(route.owner, route.batchId, { ...view, followCurrent })
+    exit()
+    stop()
+    assert.equal(pinnedRound(reload().position), followCurrent === false ? view.versionId : null)
+  }
+  assert.equal(pinnedRound(null), null)
 })
 
 test('other plans, corrupt data and restricted storage cannot apply old filters', t => {

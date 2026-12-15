@@ -1,16 +1,16 @@
 import type { RefObject } from 'react'
 import { useEffect } from 'react'
 import { api } from '../api'
-type Cursor = { id: string; revision: number; batch_current_id: string }
+import { followsWorkflow, syncTarget, type ReviewCursor } from './workflow'
 export function useReviewSync(
-  ver: Cursor | null,
+  ver: ReviewCursor | null,
   enabled: boolean,
   lock: RefObject<boolean>,
   queryIdentity: string,
   reload: (id: string, signal: AbortSignal) => Promise<void>,
 ) {
   useEffect(() => {
-    if (!enabled || !ver) return
+    if (!enabled || !ver || !followsWorkflow(ver)) return
     const cursor = ver
     const controller = new AbortController()
     let checking = false
@@ -25,12 +25,9 @@ export function useReviewSync(
           undefined,
           controller.signal,
         )
-        if (
-          !controller.signal.aborted &&
-          !lock.current &&
-          (head.revision !== cursor.revision || head.current_id !== cursor.batch_current_id)
-        )
-          await reload(cursor.id, controller.signal)
+        const target = syncTarget(cursor, head)
+        if (target && !controller.signal.aborted && !lock.current)
+          await reload(target, controller.signal)
       } catch {
         /* The next focus or timer retries quietly. */
       } finally {
@@ -46,5 +43,5 @@ export function useReviewSync(
       window.removeEventListener('focus', sync)
       document.removeEventListener('visibilitychange', sync)
     }
-  }, [enabled, ver?.id, ver?.revision, ver?.batch_current_id, queryIdentity])
+  }, [enabled, ver?.id, ver?.revision, ver?.state, ver?.batch_current_id, ver?.batch_state, queryIdentity])
 }

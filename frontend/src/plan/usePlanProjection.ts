@@ -4,7 +4,7 @@ import { api } from '../api'
 import { systemText } from '../i18n'
 import { type HistoryDirection } from '../PlanUndo'
 import { TableState } from '../ReviewTable'
-import type { PlanDestination } from './workflow'
+import { followsWorkflow, type PlanDestination } from './workflow'
 type ProjectionContext = {
   batchId: string
   initialVersion?: string
@@ -22,6 +22,7 @@ type ProjectionContext = {
   hasRedo: boolean
   setSavedStepsToDraft: React.Dispatch<React.SetStateAction<number>>
   clearLocalHistory: () => void
+  onRoundAdvanced: () => void
 }
 export function usePlanProjection({
   batchId,
@@ -40,6 +41,7 @@ export function usePlanProjection({
   hasRedo,
   setSavedStepsToDraft,
   clearLocalHistory,
+  onRoundAdvanced,
 }: ProjectionContext) {
   const [batch, setBatch] = useState<any>(null),
     [ver, setVer] = useState<any>(null),
@@ -73,11 +75,11 @@ export function usePlanProjection({
         versionId ||
         (entryTarget.current?.section === 'material' || entryTarget.current?.section === 'round'
           ? entryTarget.current.round
-          : !entryTarget.current
+          : !entryTarget.current && !batch
             ? initialVersion
             : undefined)
       const [overviewData, earlyVersion] = await Promise.all([
-        refreshBatch || !batch ? api(overview, undefined, 'GET', undefined, signal) : batch,
+        refreshBatch || !batch || !versionId ? api(overview, undefined, 'GET', undefined, signal) : batch,
         hint ? readTable(hint) : null,
       ])
       if (signal?.aborted || seq !== requestSeq.current) return
@@ -90,8 +92,9 @@ export function usePlanProjection({
             v.id === target.round &&
             (target.section !== 'released' || ['RELEASED_WITH_RETURNS', 'APPROVED'].includes(v.state)),
         )
-      const vid = id || versionId || round?.id || summary.current_id
-      const version = vid === hint && earlyVersion ? earlyVersion : await readTable(vid)
+      const requested = id || versionId || round?.id
+      let vid = requested || summary.current_id
+      let version = vid === hint && earlyVersion ? earlyVersion : await readTable(vid)
       if (signal?.aborted || seq !== requestSeq.current) return
       if (
         summary.current_id !== version.batch_current_id ||
@@ -100,6 +103,17 @@ export function usePlanProjection({
       ) {
         summary = await api(overview, undefined, 'GET', undefined, signal)
         if (signal?.aborted || seq !== requestSeq.current) return
+      }
+      if (summary.current_id !== vid) {
+        // The plan can be returned between reading the overview and fetching a filtered page.
+        if (!requested) {
+          vid = summary.current_id
+          version = await readTable(vid)
+          if (signal?.aborted || seq !== requestSeq.current) return
+        } else if (ver?.id === vid && followsWorkflow(ver) && !lock.current && !dirtyRef.current) {
+          onRoundAdvanced()
+          return
+        }
       }
       const scope = [userId, vid, version.batch_current_id, version.state, version.reviewer_id].join('/')
       const previous = draftBase.current

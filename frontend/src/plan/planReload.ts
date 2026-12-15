@@ -4,12 +4,19 @@ type PlanRoute = { owner: string; batchId: string; origin: string }
 type PlanScroll = { top: number; left: number; windowY: number }
 export type PlanPosition = {
   versionId: string
+  followCurrent?: boolean
   q: string
   filter: string
   page: number
   tableState: TableState
   focused: boolean
   scroll: PlanScroll
+}
+
+// Older clients recorded a version even while the user was following the live plan.
+// Only keep a specific round when the user was already looking at history.
+export function pinnedRound(position: PlanPosition | null) {
+  return position?.followCurrent === false ? position.versionId : null
 }
 
 const positionKey = 'plan.review.position.v1'

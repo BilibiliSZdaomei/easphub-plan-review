@@ -33,6 +33,30 @@ export function reviewAccess(round: Round | null, userId: string, reviewer: bool
   return { reviewStage, eligible, canClaim, reviewing }
 }
 
+export type ReviewCursor = {
+  id: string
+  revision: number
+  state: string
+  batch_current_id: string
+  batch_state: string
+}
+
+// Returning creates a new draft. Submitting that draft changes its revision, not its id.
+export function followsWorkflow(round: ReviewCursor | null) {
+  return (
+    !!round &&
+    round.id === round.batch_current_id &&
+    round.batch_state !== 'VOID' &&
+    ['DRAFT', 'SUBMITTED', 'IN_REVIEW'].includes(round.state)
+  )
+}
+
+export function syncTarget(round: ReviewCursor, head: { revision: number; current_id: string }) {
+  if (!followsWorkflow(round)) return null
+  if (head.current_id !== round.id) return head.current_id
+  return head.revision !== round.revision ? round.id : null
+}
+
 export type ReviewCounts = {
   total: number
   reviewed: number

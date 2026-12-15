@@ -37,7 +37,7 @@ import {
 import { usePlanProjection } from './plan/usePlanProjection'
 import { useQuickReview } from './plan/useQuickReview'
 import { useReviewSync } from './plan/useReviewSync'
-import { reviewAccess, reviewOutcome, type PlanDestination, type PlanDialog } from './plan/workflow'
+import { followsWorkflow, reviewAccess, reviewOutcome, type PlanDestination, type PlanDialog } from './plan/workflow'
 import { ReviewConsequences, WorkflowActions } from './plan/WorkflowActions'
 import { FocusControls, usePlanFocus } from './PlanFocus'
 import { planMessage } from './planMessages'
@@ -243,22 +243,26 @@ export default function PlanView({
     hasRedo: !!draft.redoHint,
     setSavedStepsToDraft,
     clearLocalHistory,
+    onRoundAdvanced: () => selectVersion(),
   })
+  const followCurrent = followsWorkflow(ver)
   useLayoutEffect(() => {
     if (!versionId) return
     return capturePlanPosition(user.id, batchId, {
       versionId,
+      followCurrent,
       q,
       filter,
       page,
       tableState,
       focused: focus.active,
     })
-  }, [user.id, batchId, versionId, q, filter, page, tableState, focus.active])
+  }, [user.id, batchId, versionId, followCurrent, q, filter, page, tableState, focus.active])
   useLayoutEffect(() => {
     if (!pendingScroll.current || !ver || staleRows) return
     clearPlanPosition()
     if (ver.id === restored?.versionId) restorePlanScroll(pendingScroll.current)
+    else resetRoundView()
     pendingScroll.current = undefined
   }, [ver, staleRows, restored])
   usePlannerApproval(
@@ -279,17 +283,23 @@ export default function PlanView({
     setTableState(next)
     setPage(1)
   }
-  function selectVersion(id: string) {
+  function resetRoundView() {
+    setBulkMode(false)
+    setFilter('all')
+    setQ('')
+    setTableState(EMPTY_TABLE)
+    setPage(1)
+    setSelected(new Set())
+  }
+  // An omitted id asks the server which round is current, even from an old notification.
+  function selectVersion(id = '') {
     if (id === ver.id) return
     proceed(() => {
       clearLocalHistory()
       clearFeedback()
       setVersionId(id)
       setVer(null)
-      setTableState(EMPTY_TABLE)
-      setFilter('all')
-      setPage(1)
-      setSelected(new Set())
+      resetRoundView()
       setError('')
     })
   }
@@ -371,13 +381,18 @@ export default function PlanView({
     entryTarget.current = null
   }, [ver, returnedDraft, filter])
   useEffect(() => {
+    if (ver && filter === 'returned' && !returnedDraft) {
+      setFilter('all')
+      setPage(1)
+      return
+    }
     if (!ver || ['SUBMITTED', 'IN_REVIEW'].includes(ver.state)) return
     const [key, stage] = filter.split('/')
     if (stage || key === 'pending' || key === 'reviewed') {
       setFilter(stage ? key : 'all')
       setPage(1)
     }
-  }, [ver?.state, filter])
+  }, [ver?.state, returnedDraft, filter])
   const enteredReview = useRef('')
   useEffect(() => {
     if (!reviewing || !ver || enteredReview.current === ver.id) return
@@ -419,10 +434,13 @@ export default function PlanView({
 
   useReviewSync(
     ver,
-    reviewStage && !busy && !unsaved && !detail && !dialog && !history && !ledgerOpen && !pending,
+    !staleRows && !busy && !unsaved && !detail && !dialog && !history && !ledgerOpen && !pending,
     lock,
     queryIdentity,
-    (id, signal) => load(id, true, undefined, signal),
+    async (id, signal) => {
+      if (id !== ver.id) selectVersion()
+      else await load(id, true, undefined, signal)
+    },
   )
   useEffect(() => {
     onDirty(unsaved)
@@ -437,13 +455,7 @@ export default function PlanView({
     setIssueListOpen(false)
     try {
       const result = await fn()
-      if (result.version_id && result.version_id !== ver.id) {
-        setFilter('all')
-        setQ('')
-        setTableState(EMPTY_TABLE)
-        setPage(1)
-        setSelected(new Set())
-      }
+      if (result.version_id && result.version_id !== ver.id) resetRoundView()
       if (message) notify(message)
       const move = direction ? { direction, from: ver.revision, to: result.revision } : undefined
       if (
@@ -1347,7 +1359,7 @@ export default function PlanView({
           <span>
             {systemText('正在查看历史版本 ·')} {tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}
           </span>
-          <button className="text-button" onClick={() => selectVersion(batch.current_id)}>
+          <button className="text-button" onClick={() => selectVersion()}>
             {systemText('返回最新版')}
           </button>
         </div>

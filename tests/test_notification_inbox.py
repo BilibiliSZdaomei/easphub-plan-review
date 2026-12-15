@@ -50,11 +50,90 @@ def test_dynamic_work_after_claim_transfer_return_and_resubmission(clients):
         assert len(change)==1 and change[0]['action']=='EDIT' and change[0]['kind']=='RETURNED'
         path='/versions/'+returned.json()['version_id']
         draft=planner.get(P+path).json()
-        assert post(planner,path+'/submit',{'revision':draft['revision']}).status_code==200
+        line = v['items'][0]['id']
+        values = {'sea_plan_qty': '36', 'air_plan_qty': '4'}
+        saved = planner.patch(P + path + '/items', json={
+            'revision': draft['revision'], 'changes': [{'id': line, 'values': values}],
+        })
+        assert saved.status_code == 200, saved.text
+        assert post(planner,path+'/submit',{'revision':saved.json()['revision']}).status_code==200
         drain()
         assert feed(planner,'?tab=action')['total']==0
         latest=feed(peer,'?tab=action')['items']
         assert len(latest)==1 and latest[0]['action']=='CLAIM' and latest[0]['kind']=='SUBMITTED'
+        assert latest[0]['version_id'] == draft['id']
+        assert feed(reviewer, '?tab=action')['total'] == 0
+        item = peer.get(P + path + '/items/' + line).json()
+        assert all(item['input'][k] == v for k, v in values.items())
+
+
+def test_return_and_release_follow_changed_quantities_across_three_versions(clients):
+    planner, reviewer, _, _ = clients
+    batch, version = ready(planner)
+    path = '/versions/' + version['id']
+    line = version['items'][0]['id']
+    assert post(planner, path + '/submit', {'revision': version['revision']}).status_code == 200
+    original = claim(reviewer, path)
+    others = [r['id'] for r in original['items'] if r['id'] != line]
+
+    def quantities(client, route):
+        item = client.get(P + route + '/items/' + line).json()
+        return [item['input'][key] for key in ('sea_plan_qty', 'air_plan_qty')]
+
+    for seq, expected in [(2, ['36', '4']), (3, ['24', '0'])]:
+        previous = path
+        before = quantities(reviewer, previous)
+        rev = reviewer.get(P + previous).json()['revision']
+        if seq == 3:
+            approved = post(reviewer, previous + '/reviews', {
+                'revision': rev, 'ids': others, 'decision': 'APPROVED',
+            })
+            assert approved.status_code == 200 and not approved.json()['skipped']
+            rev = approved.json()['revision']
+        rejected = post(reviewer, previous + '/reviews', {
+            'revision': rev, 'ids': [line], 'decision': 'REJECTED', 'reason': '请核实数量',
+        })
+        assert rejected.status_code == 200
+        returned = post(reviewer, previous + '/return', {
+            'revision': rejected.json()['revision'], 'mode': 'return' if seq == 2 else 'release_approved',
+        })
+        assert returned.status_code == 200, returned.text
+        drain()
+        vid = returned.json()['version_id']
+        path = '/versions/' + vid
+        assert planner.get(P + previous + '/review-head').json()['current_id'] == vid
+        assert [n['version_id'] for n in feed(planner, '?tab=action')['items']] == [vid]
+        draft = reviewer.get(P + path + '/review-head').json()
+        assert quantities(reviewer, path) == before
+        saved = planner.patch(P + path + '/items', json={
+            'revision': draft['revision'],
+            'changes': [{'id': line, 'values': dict(zip(('sea_plan_qty', 'air_plan_qty'), expected))}],
+        })
+        assert saved.status_code == 200, saved.text
+        assert feed(reviewer, '?tab=action')['total'] == 0
+        submitted = post(planner, path + '/submit', {'revision': saved.json()['revision']})
+        assert submitted.status_code == 200, submitted.text
+        drain()
+        head = reviewer.get(P + path + '/review-head').json()
+        assert head['current_id'] == vid and head['revision'] > draft['revision']
+        queued = next(b for b in reviewer.get(P + '/batches').json() if b['id'] == batch['id'])
+        assert (queued['current_id'], queued['state'], queued['version']) == (vid, 'SUBMITTED', seq)
+        messages = feed(reviewer, '?kind=SUBMITTED')['items']
+        assert [(n['version_seq'], n['current_seq'], n['action']) for n in messages] == [
+            (i, seq, 'CLAIM' if i == seq else None) for i in range(seq, 0, -1)
+        ]
+        assert messages[0]['version_id'] == vid
+        assert feed(planner, '?tab=action')['total'] == 0
+        table = post(reviewer, path + '/table?filter=pending', {}).json()
+        assert table['total'] == (len(others) + 1 if seq == 2 else 1)
+        row = next(r for r in table['items'] if r['id'] == line)
+        assert row['decision'] is None and row['return_response'] == 'quantity'
+        assert [row['input']['sea_plan_qty'], row['input']['air_plan_qty']] == expected
+        diff = reviewer.get(P + path + '/responses', params={'revision': head['revision']}).json()
+        changed = next(r for r in diff['items'] if r['id'] == line)
+        assert (changed['before'], changed['after']) == (before, expected)
+        claim(reviewer, path)
+        assert quantities(reviewer, path) == expected and quantities(reviewer, previous) == before
 
 
 def test_scoped_read_and_visibility_with_late_delivery(clients):

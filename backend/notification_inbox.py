@@ -42,6 +42,7 @@ def inbox_rows(db, user, warehouse="", kind=""):
         scope(user, warehouse)
     demand(isinstance(kind, str) and (not kind or kind in KINDS), "通知类别无效")
     current = aliased(Version)
+    notified = aliased(Version)
     following = aliased(Note)
     event_time = func.coalesce(Note.occurred_at, Note.created_at)
     following_time = func.coalesce(following.occurred_at, following.created_at)
@@ -98,6 +99,8 @@ def inbox_rows(db, user, warehouse="", kind=""):
             Note.id,
             Note.batch_id,
             Note.version_id,
+            notified.seq.label("version_seq"),
+            current.seq.label("current_seq"),
             Note.warehouse,
             Warehouse.name.label("warehouse_name"),
             Batch.title,
@@ -114,6 +117,7 @@ def inbox_rows(db, user, warehouse="", kind=""):
         .select_from(Note)
         .join(Batch, Batch.id == Note.batch_id)
         .join(current, current.id == Batch.current_id)
+        .outerjoin(notified, and_(notified.id == Note.version_id, notified.batch_id == Batch.id))
         .join(Warehouse, Warehouse.code == Batch.warehouse)
         .where(*accessible(db, user))
     )
