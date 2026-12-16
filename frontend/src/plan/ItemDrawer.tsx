@@ -10,6 +10,7 @@ import ReviewForm, { ReasonOptions } from '../ReviewForm'
 import ReviewPendingLabel from '../ReviewPendingLabel'
 import { ReviewProgress } from '../ReviewProgress'
 import PartService from './PartService'
+import DmsReference from './DmsReference'
 import { RowEvidence } from '../RowEvidence'
 import { usesOpenOrders } from '../stockBasis'
 import { Badge, DialogLayer, Notice } from '../ui'
@@ -205,6 +206,7 @@ export default function ItemDrawer({
               )}
             </div>
             <RowEvidence row={row} />
+            <DmsReference key={ver.id + '/' + row.id} version={ver.id} rowId={row.id} />
             <PartService key={ver.id + row.id} version={ver.id} rowId={row.id} warehouse={warehouse} />
             {row.submission_override && (
               <div className="advice-box">

@@ -55,7 +55,7 @@ def ready_time(version, events):
         return None
     times = [stamp(r['decision'].get('reviewed_at')) for r in version.items]
     for ev in events:
-        if ev.action in ('撤销明细操作','重做明细操作') and ev.detail.get('operation') == '复审决定':
+        if ev.action in ('撤销明细操作','重做明细操作') and ev.detail.get('operation') in ('复审决定', '取消复审'):
             times.append(stamp(ev.created_at))
     if not all(times):
         return None

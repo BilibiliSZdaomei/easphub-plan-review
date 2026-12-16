@@ -2,7 +2,8 @@ import { ArrowRight } from 'lucide-react'
 import { FormEvent, useEffect, useState } from 'react'
 import { api, localDay } from '../api'
 import { systemText, warehouseName } from '../i18n'
-import { currentWeek, defaultPlanTitle, weekLabel } from '../periods'
+import { PlanName, usePlanName } from './PlanName'
+import { currentWeek, weekLabel } from '../periods'
 import SnapshotPicker from '../SnapshotPicker'
 import { Modal, Notice, useFormExit } from '../ui'
 import { WarehouseSelect } from '../WarehouseLabel'
@@ -10,11 +11,13 @@ import { CreationPreview } from '../Workflow'
 export default function NewPlan({
   warehouses,
   initialWarehouse,
+  plannerName,
   onClose,
   onCreated,
 }: {
   warehouses: any[]
   initialWarehouse: string
+  plannerName: string
   onClose: () => void
   onCreated: (b: any) => void
 }) {
@@ -24,7 +27,6 @@ export default function NewPlan({
       : warehouses.length === 1
         ? warehouses[0].code
         : '',
-    title: defaultPlanTitle(localDay(new Date().toISOString()).slice(0, 7)),
     period: localDay(new Date().toISOString()).slice(0, 7),
   }))
   const [warehouse, setWarehouse] = useState(initial.warehouse),
@@ -32,17 +34,17 @@ export default function NewPlan({
     [snapshot, setSnapshot] = useState(''),
     [loadingSnaps, setLoadingSnaps] = useState(false),
     [reuse, setReuse] = useState(false),
-    [title, setTitle] = useState(initial.title),
     [period, setPeriod] = useState(initial.period),
     [periodKind, setPeriodKind] = useState('month'),
-    [titleEdited, setTitleEdited] = useState(false),
     [usePlan, setUsePlan] = useState(true),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const [expectedRule, setExpectedRule] = useState('')
+  const selected = warehouses.find((w) => w.code === warehouse)
+  const name = usePlanName(selected?.market_name || selected?.market || '', plannerName)
   const dirty =
     warehouse !== initial.warehouse ||
-    title !== initial.title ||
+    name.dirty ||
     period !== initial.period ||
     periodKind !== 'month' ||
     !usePlan ||
@@ -76,6 +78,7 @@ export default function NewPlan({
     e.preventDefault()
     if (
       busy ||
+      !name.valid ||
       !warehouse ||
       !expectedRule ||
       (snapshot &&
@@ -89,7 +92,7 @@ export default function NewPlan({
         warehouse,
         expected_rule_id: expectedRule,
         snapshot_id: snapshot || null,
-        title: title.trim(),
+        ...name.fields,
         period,
         use_snapshot_plan: !!snapshot && usePlan,
       })
@@ -104,7 +107,7 @@ export default function NewPlan({
     <Modal title={systemText('新建计划')} closeDisabled={busy} onClose={close}>
       <form onSubmit={create} className="modal-body">
         {error && <Notice message={error} tone="error" />}
-        <div className="form-grid">
+        <div className="form-grid new-plan-fields">
           <label>
             {systemText('仓库')}
             <WarehouseSelect
@@ -137,7 +140,6 @@ export default function NewPlan({
                 const next = kind === 'week' ? currentWeek() : localDay(new Date().toISOString()).slice(0, 7)
                 setPeriodKind(kind)
                 setPeriod(next)
-                if (!titleEdited) setTitle(defaultPlanTitle(next))
               }}
             >
               <option value="month">{systemText('按月')}</option>
@@ -153,26 +155,13 @@ export default function NewPlan({
               onChange={(e) => {
                 const next = e.target.value
                 setPeriod(next)
-                if (!titleEdited && next) setTitle(defaultPlanTitle(next))
               }}
               required
             />
             {periodKind === 'week' && <small>{weekLabel(period)}</small>}
           </label>
+          <PlanName name={name} busy={busy} />
         </div>
-        <label>
-          {systemText('计划名称')}
-          <input
-            value={title}
-            disabled={busy}
-            onChange={(e) => {
-              setTitle(e.target.value)
-              setTitleEdited(true)
-            }}
-            maxLength={120}
-            required
-          />
-        </label>
         <details
           className="reuse-data"
           onToggle={(e) => {
@@ -211,7 +200,7 @@ export default function NewPlan({
           </button>
           <button
             className="primary"
-            disabled={busy || !expectedRule || !warehouse || !title.trim() || !period}
+            disabled={busy || !expectedRule || !warehouse || !name.valid || !period}
           >
             {busy ? systemText('正在创建…') : systemText('创建计划')}
             <ArrowRight size={16} />

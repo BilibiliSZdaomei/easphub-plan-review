@@ -18,6 +18,7 @@ from .review_recipients import can_receive
 from .roles import has_role
 from .workflow_mail_templates import render_payload
 from .workflow_outbox import recover_waiting_addresses
+from .review_reminders import scan_due, still_needed
 from .workflow_smtp import send_workflow_mail, smtp_enabled
 
 router = APIRouter()
@@ -69,6 +70,16 @@ def recipient_address(item, person):
     return None
 
 
+def cancel_obsolete(db, item):
+    if still_needed(db, item):
+        return False
+    item.state = 'CANCELLED'
+    item.last_error = 'REVIEW_MOVED'
+    item.destination = item.lease_token = None
+    item.lease_until = 0
+    return True
+
+
 def reserve_one():
     if not smtp_enabled():
         return None
@@ -96,6 +107,8 @@ def reserve_one():
             return None
         won = db.execute(update(mail).where(*match).values(state='RUNNING',lease_token=token,lease_until=stamp+LEASE_SECONDS))
         if not won.rowcount:
+            return None
+        if cancel_obsolete(db, item):
             return None
         address = recipient_address(item,db.get(User,item.recipient_id))
         if not address:
@@ -129,6 +142,8 @@ def mark_sending(message):
         if not changed.rowcount:
             return False
         item = db.get(mail,message['id'])
+        if cancel_obsolete(db, item):
+            return False
         address = recipient_address(item,person)
         if not address:
             item.attempts -= 1
@@ -171,7 +186,14 @@ def settle(message,result,code=None):
 
 
 def delivery_loop(stop):
+    next_scan = 0
     while not stop.is_set():
+        if time.monotonic() >= next_scan:
+            next_scan = time.monotonic() + 60
+            try:
+                scan_due()
+            except Exception:
+                logging.getLogger(__name__).exception('Review reminder scan failed')
         try:
             item=reserve_one()
             if item is None:

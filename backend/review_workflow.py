@@ -8,6 +8,7 @@ from sqlalchemy.orm import defer
 
 from . import plan_visibility, releases, snapshot_scope, v4
 from .auth import role, scope
+from .first_release import add_first_release
 from .db import Audit, Batch, Snapshot, Version
 from .exceptions import demand
 from .governance import effective_input
@@ -31,6 +32,7 @@ def elapsed(start, end):
 def queue(db, user, rows):
     if not rows:
         return rows
+    add_first_release(db, rows)
     active = select(Batch.current_id).where(
         plan_visibility.visible_batch_filter(db, user), Batch.state == "IN_REVIEW"
     )

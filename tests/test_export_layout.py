@@ -62,7 +62,8 @@ def test_workbook_version_layout_after_quantity_update_and_empty_filter(clients)
     content=export_bytes(planner,vid,scope='filtered',q='A-SELECT')
     formulas=load_workbook(BytesIO(content))
     main=formulas.active
-    assert main.title=='审核表' and main.max_row==2 and main.max_column==43 and main.freeze_panes=='B2'
+    assert main.title=='审核表' and main.max_row==2 and main.max_column==44 and main.freeze_panes=='B2'
+    assert main['AR1'].value=='特殊物料标签' and main['AR1'].comment
     assert main.column_dimensions['X'].width==31 and main['X1'].fill.fgColor.rgb.endswith('FDDA55')
     assert [main.cell(1,n).value for n in range(14,20)]==months
     assert main['X1'].comment and 'W2+X2+Y2' in main['AC2'].value
@@ -101,6 +102,6 @@ def test_quantity_only_export_preserves_its_columns_and_current_decision(clients
     result=load_workbook(BytesIO(export_bytes(planner,vid)),data_only=True)
     sheet=result.active
     assert sheet.title==source.title and sheet.column_dimensions['A'].width==27
-    assert [v.value for v in sheet[1]]==['空运计划','物料号','海运计划','审批建议','复审决定','复审备注']
+    assert [v.value for v in sheet[1]]==['空运计划','物料号','海运计划','审批建议','复审决定','复审备注','特殊物料标签']
     assert [v.value for v in sheet[2]][:3]==[4,'0003',0] and sheet['E2'].value=='未提交'
     result.close()

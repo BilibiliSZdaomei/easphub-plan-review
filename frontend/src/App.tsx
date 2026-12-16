@@ -489,7 +489,6 @@ export default function App() {
         refresh={refresh}
         load={load}
         inboxPreview={inboxPreview}
-        nav={nav}
         openBatch={openBatch}
         preparePlanView={preparePlanView}
         onNew={() => setNewOpen(true)}
@@ -734,6 +733,7 @@ export default function App() {
         <ActionFeedback message={toast} onDismiss={dismissToast} />
         {newOpen && (
           <NewPlan
+            plannerName={user.name}
             warehouses={warehouses}
             initialWarehouse={scopeWarehouse}
             onClose={() => setNewOpen(false)}

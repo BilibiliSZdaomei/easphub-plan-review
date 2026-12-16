@@ -10,7 +10,7 @@ from ..auth import role, scope
 from ..db import Batch, User, Version, Warehouse, begin_report_snapshot
 from ..exceptions import demand
 from ..periods import period_info
-from ..plan_visibility import visible_batch_filter
+from ..plan_visibility import TRASHED, visible_batch_filter
 from ..review_recipients import eligible_reviewer
 from ..version_rows import hydrate_read_rows
 from .counts import summary, version_counts
@@ -18,7 +18,7 @@ from .counts import summary, version_counts
 
 def batch_access(db, user, batch_id):
     batch = db.get(Batch, batch_id)
-    demand(batch is not None, "计划不存在", 404)
+    demand(batch is not None and batch.state != TRASHED, "计划不存在或已移入回收站", 404)
     scope(user, batch.warehouse)
     if batch.owner != user.id:
         allowed = db.scalar(select(Batch.id).where(Batch.id == batch.id, visible_batch_filter(db, user)))

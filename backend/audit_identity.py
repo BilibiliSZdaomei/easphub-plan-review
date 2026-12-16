@@ -7,7 +7,7 @@ PLANNER_ACTIONS = {
     '新建计划', '复制为新计划', '确认计划导入', '修改计划', '添加计划行', '删除计划行',
     '切换计算依据', '提交复审', '作废计划',
 }
-REVIEW_ACTIONS = {'领取复审', '转交复审', '保存行复审', '退回修改', '放行备料', '完成终审'}
+REVIEW_ACTIONS = {'领取复审', '转交复审', '保存行复审', '取消复审', '退回修改', '放行备料', '完成终审'}
 PLANNER_EDITS = {'修改计划明细', '添加物料', '删除物料', '更换计算依据', '导入计划'}
 GENERIC_NAMES = {
     '计划员', '复审人员', '复审员', '管理员', '系统管理员', '计划员 · 英国', '计划员 · 西班牙',
@@ -26,7 +26,7 @@ def action_role(action, detail):
         return 'REVIEWER'
     if action in ('撤销明细操作', '重做明细操作'):
         operation = detail.get('operation')
-        if operation == '复审决定':
+        if operation in ('复审决定', '取消复审'):
             return 'REVIEWER'
         if isinstance(operation, str) and operation in PLANNER_EDITS:
             return 'PLANNER'

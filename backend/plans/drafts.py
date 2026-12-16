@@ -9,6 +9,7 @@ from .. import plan_undo, releases, snapshot_scope
 from ..auth import role, scope
 from ..db import (
     Batch,
+    Warehouse,
     Rule,
     Snapshot,
     Version,
@@ -18,6 +19,7 @@ from ..db import (
 )
 from ..exceptions import demand
 from ..governance import MASTER_FIELDS
+from ..markets import MARKET_NAMES, market_key
 from ..periods import period_info
 from ..rules import (
     canonical_reason,
@@ -39,6 +41,25 @@ from .notifications import notify
 from .row_store import _store_row_updates
 
 
+def plan_title(db, user, warehouse, data):
+    # Existing clients and historical imports supply only a free-text title.
+    if "replenishment_type" not in data:
+        return str(data.get("title") or "").strip()
+    value = data["replenishment_type"]
+    demand(isinstance(value, str) and value.strip() and not any(ord(c) < 32 for c in value),
+           "请填写补货类型")
+    day = data.get("plan_date")
+    try:
+        date = datetime.strptime(day, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        demand(False, "计划日期无效，请重新打开新建计划")
+    market = db.get(Warehouse, warehouse).market
+    label = MARKET_NAMES.get(market_key(market), market)
+    title = f"{value.strip()}-{date:%Y%m%d}-{label}-{user.name.strip()}"
+    demand(len(title) <= 120, "计划名称过长，请缩短补货类型")
+    return title
+
+
 def new_batch(db, user, data, *, copied_from=None, source_rows=None):
     role(user, "PLANNER")
     warehouse = data.get("warehouse")
@@ -48,7 +69,7 @@ def new_batch(db, user, data, *, copied_from=None, source_rows=None):
     if snapshot_id is not None:
         snapshot = db.get(Snapshot, snapshot_id)
         demand(snapshot_scope.applicable(db, snapshot, warehouse), "请选择本仓有效数据快照")
-    title = str(data.get("title") or "").strip()
+    title = plan_title(db, user, warehouse, data)
     period = str(data.get("period") or "").strip()
     demand(bool(title) and len(title) <= 120 and bool(period) and len(period) <= 30, "请填写计划名称和周期")
     period_info(period)

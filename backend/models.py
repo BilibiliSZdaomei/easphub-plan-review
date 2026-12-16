@@ -142,6 +142,40 @@ class V4Source(Base):
     material_count = Column(Integer, nullable=False)
 
 
+class DmsEdition(Base):
+    __tablename__ = "dms_editions"
+    revision = Column(Integer, primary_key=True, autoincrement=False)
+    effective_on = Column(Date, nullable=False, index=True)
+    filename = Column(STRING, nullable=False)
+    digest = Column(String(64), nullable=False)
+    published_at = Column(STRING, nullable=False, default=now)
+    published_by = Column(STRING, nullable=False)
+    summary = Column(JSON, nullable=False)
+
+
+class DmsItem(Base):
+    """One material across its sales organisations, valid in [revision, until)."""
+
+    __tablename__ = "dms_items"
+    material_key = Column(STRING, primary_key=True)
+    revision = Column(Integer, ForeignKey("dms_editions.revision"), primary_key=True)
+    until = Column(Integer)
+    added = Column(Boolean, nullable=False)
+    code = Column(STRING, nullable=False)
+    name = Column(Text, nullable=False)
+    series = Column(Text, nullable=False)
+    grade = Column(String(64), nullable=False)
+    hazard = Column(String(64), nullable=False)
+    unit_cm3 = Column(String(64))
+    organizations = Column(Integer, nullable=False)
+    digest = Column(String(64), nullable=False)
+    payload = Column(LargeBinary().with_variant(mysql.LONGBLOB(), "mysql"), nullable=False)
+    __table_args__ = (
+        Index("ix_dms_current", "until", "material_key"),
+        Index("ix_dms_edition", "revision", "added"),
+    )
+
+
 class PartVolume(Base):
     __tablename__ = "part_volumes"
     material_key = Column(STRING, primary_key=True)

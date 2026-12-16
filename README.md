@@ -1,6 +1,6 @@
 # EASPhub 计划审核
 
-[下载正式版 v2.7.3](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.7.3) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
+[下载正式版 v2.8.0](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.8.0) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
 
@@ -10,7 +10,14 @@
 
 跟着英国中心仓的 50 行模拟计划，查看[为什么要改量](docs/guide/v2.7.0/README.md#p11)、[如何复审](docs/guide/v2.7.0/README.md#p17)和[放行后按哪一版备料](docs/guide/v2.7.0/README.md#p24)。手册含 29 张界面截图和 6 道练习。
 
-## v2.7.3 · UI 94
+## v2.8.0 · UI 98
+
+- 工作台支持按办理状态定位计划。新计划按补货类型、日期、市场和计划员命名，提交后可查看复审进度、催单和首轮放行率。
+- 复审分类横向展示，保留已审和待审入口。可取消选中行的复审，自定义冻结和整列高亮，在物料名称表头按特殊标签筛选。完整与筛选导出均附标签。
+- 支持管理员共享回收站和计划员个人回收站。管理员可管理所有计划，计划员只能删除自己从未提交的草稿。清空会永久删除回收站内的计划。
+- 「物料主数据」支持导入 DMS 汇总表与历史查询。实际数据留在各自的部署环境。
+
+### 退回重提
 
 修复退回重提后复审员仍看到旧数量、待办列表滞后和多轮退回后「返回最新版」停在中间版本的问题。通知中心区分首次提交、重提和历史版本。正在办理的页面跟随最新轮次，主动打开的历史版本保持原样。
 
@@ -20,7 +27,7 @@
 
 普通模式和专注模式都恢复了展开的复审工具栏。勾选物料后，「批量复审」、分类卡片和搜索框仍可用。也可从蓝色选择栏点「复审所选」。[查看操作示例](操作手册.md#复审)
 
-从 v2.7.0、v2.7.1 或 v2.7.2 升级沿用数据库结构 `0024`。Linux 离线安装会停服冷备。请先让复审员保存决定、核对已审行数并暂停操作，升级后刷新页面，再核对计划版本和已审行数。
+从 v2.7.x 升级时，数据库由 0024 迁到 0025，新增 DMS 版本和物料表，保留已有计划。启用邮件时请提前核对收件人，已超时的在审计划也可能触发提醒。Linux 离线安装会停服冷备。请先让复审员保存决定、核对已审行数并暂停操作，升级后刷新页面，再核对计划版本和已审行数。
 
 ### v2.7 系列功能
 
@@ -38,11 +45,11 @@
 
 服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和五份空白 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
 
-下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.3/EASPhub-Plan-Review-v2.7.3-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.3/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
+下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.8.0/EASPhub-Plan-Review-v2.8.0-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.8.0/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.7.3-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.8.0-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh install
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
@@ -57,7 +64,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 
 ## Windows 工作电脑
 
-下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.3/PlanReview-v2.7.3-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.7.3`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
+下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.8.0/PlanReview-v2.8.0-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.8.0`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
 
 Windows 便携版同一 Windows 用户的数据目录为 `%LOCALAPPDATA%\EASPhubPlanReview\workspace`。更新时先关闭旧版，再启动新版；建议先备份该工作区。要处理公司服务器上的同一份计划，请使用公司的 HTTPS 入口。
 

@@ -22,6 +22,17 @@ def positive_volume(value):
     return amount if len(serial(amount)) <= 64 else None
 
 
+def dms_volume(row):
+    """Shared DMS unit volume for the library and the existing CSV importer."""
+    volume = positive_volume(row.get('体积'))
+    if volume is not None:
+        return volume, 'volume'
+    length, width, height = (positive_volume(row.get(k)) for k in ('长(cm)', '宽(cm)', '高(cm)'))
+    if length and width and height:
+        volume = positive_volume(length * width * height)
+    return volume, 'dimensions'
+
+
 def read_volume_master(stream):
     reader = csv.DictReader(stream)
     headers = set(reader.fieldnames or ())
@@ -38,13 +49,11 @@ def read_volume_master(stream):
             continue
         if len(key) > 255:
             raise ValueError(f'第 {read + 1} 行物料号过长')
-        volume = positive_volume(row['单件体积(cm³)' if compact else '体积'])
-        source = 'dimensions' if compact and row.get('取值依据') == '长宽高' else 'volume'
-        if not compact and volume is None:
-            length, width, height = (positive_volume(row[k]) for k in dimensions)
-            if length and width and height:
-                volume = positive_volume(length * width * height)
-                source = 'dimensions'
+        if compact:
+            volume = positive_volume(row['单件体积(cm³)'])
+            source = 'dimensions' if row.get('取值依据') == '长宽高' else 'volume'
+        else:
+            volume, source = dms_volume(row)
         if volume is None:
             continue
         previous = records.get(key)

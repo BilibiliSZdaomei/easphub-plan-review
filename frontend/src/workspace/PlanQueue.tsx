@@ -4,19 +4,21 @@ import {
   RotateCcw,
   Warehouse as WarehouseIcon,
   ChartColumn,
-  CheckCircle2,
   ChevronDown,
-  ClipboardCheck,
-  History,
   Plus,
+  Trash2,
+  UserRound,
 } from 'lucide-react'
-import { Fragment, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { date, planStateLabel } from '../api'
 import type { Notify } from '../ActionFeedback'
 import { usePlannerApproval } from '../plan/usePlannerApproval'
 import { systemText, tr, useLanguage, warehouseName } from '../i18n'
 import type { InboxPage } from '../NotificationCenter'
 import './home.css'
+import PageNavigator from '../PageNavigator'
+import { DeletePlanButton, PlanBin, PlanConfirmation } from './PlanBin'
+import { PlannerMetric } from './PlannerMetric'
 import { periodLabel } from '../periods'
 import type { PlanDestination } from '../plan/workflow'
 import PlanOverview from '../PlanOverview'
@@ -27,7 +29,7 @@ import WarehouseLabel, { WarehouseSelect } from '../WarehouseLabel'
 import { StageTime } from '../Workflow'
 import UpdateDates from './UpdateDates'
 import { collectQueue, type QueueContext } from './queue'
-import type { Warehouse } from './types'
+import type { BatchSummary, Warehouse } from './types'
 import type { useQueueFilters } from './useQueueFilters'
 
 type Props = Omit<QueueContext, 'filters'> & {
@@ -38,7 +40,6 @@ type Props = Omit<QueueContext, 'filters'> & {
   refresh: boolean
   load: (wait: boolean) => Promise<RefreshResult>
   inboxPreview: InboxPage | null
-  nav: (view: string, filter?: string, keep?: boolean) => void
   openBatch: (id: string, confirmed?: boolean, destination?: PlanDestination | null) => boolean
   preparePlanView: () => void
   onNew: () => void
@@ -57,23 +58,25 @@ export default function PlanQueue({
   refresh,
   load,
   inboxPreview,
-  nav,
   openBatch,
   preparePlanView,
   onNew,
   plansLabel,
 }: Props) {
   const { filters, change, clearScope, clearFilters } = queue
-  const { scopeWarehouse, scopePeriod, fromDay, toDay, search, state } = filters
+  const [bin, setBin] = useState(false)
+  const [removing, setRemoving] = useState<BatchSummary | null>(null)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const admin = user.roles.includes('ADMIN')
+  const { category, scopeOwner, scopeWarehouse, scopePeriod, fromDay, toDay, search, state } = filters
   const language = useLanguage()
   const {
     periods,
-    taskCount,
-    returnedCount,
-    closed,
+    people,
+    categories,
+    pagination,
     planUnit,
     hasWorkQueue,
-    homeStates,
     closedFilters,
     awaitingWarehouse,
     listFilterActive,
@@ -86,8 +89,8 @@ export default function PlanQueue({
     () => collectQueue({ filters, user, view, planner, reviewer, batches }),
     [filters, user, view, planner, reviewer, batches, language],
   )
-  const showResults = showApproval && planner && view !== 'history' && !refresh
-  usePlannerApproval(user.id, showResults ? visible : null, notify)
+  const showResults = showApproval && !bin && !removing && planner && view !== 'history' && !refresh
+  usePlannerApproval(user.id, showResults ? pagination.rows : null, notify)
 
   // The inbox also refreshes when returning to a tab. Re-read a stale queue once per result.
   const requestedResult = useRef<string | null>(null)
@@ -128,26 +131,26 @@ export default function PlanQueue({
         </WarehouseSelect>
         <ChevronDown size={14} />
       </div>
-      {view !== 'home' && (
-        <div className="scope-choice" data-active={!!scopePeriod || undefined}>
-          <CalendarRange size={16} />
-          <select
-            aria-label={systemText('筛选计划周期')}
-            value={scopePeriod}
-            onChange={(e) => change({ scopePeriod: e.target.value })}
-          >
-            <option value="">{systemText('全部周期')}</option>
-            {periods.map(([value, period]) => (
-              <option key={value} value={value}>
-                {period.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={14} />
-        </div>
-      )}
+      <div className="scope-choice" data-active={!!scopePeriod || undefined}>
+        <CalendarRange size={16} />
+        <select
+          aria-label={systemText('筛选计划周期')}
+          value={scopePeriod}
+          onChange={(e) => change({ scopePeriod: e.target.value })}
+        >
+          <option value="">{systemText('全部周期')}</option>
+          {scopePeriod && !periods.some(([id]) => id === scopePeriod) &&
+            <option value={scopePeriod}>{periodLabel(scopePeriod)}</option>}
+          {periods.map(([value, period]) => (
+            <option key={value} value={value}>
+              {period.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown size={14} />
+      </div>
       <UpdateDates key={view} fromDay={fromDay} toDay={toDay} onApply={change} />
-      {(scopeWarehouse || fromDay || toDay || scopePeriod) && (
+      {(scopeWarehouse || scopeOwner || fromDay || toDay || scopePeriod) && (
         <button
           className="scope-reset"
           title={systemText('重置范围')}
@@ -160,36 +163,21 @@ export default function PlanQueue({
       )}
     </div>
   )
-  const homeLabel = systemText(hasWorkQueue ? '我的待处理' : '当前计划')
+  const homeLabel = tr('计划工作台', 'Plan workspace')
   const totals = home && (
-    <nav className="stats-strip" aria-label={tr('计划概况', 'Plan totals')}>
-      <button type="button" onClick={() => nav('plans', hasWorkQueue ? 'pending' : 'active', true)}>
-        <span className="stat-icon rose">
-          <ClipboardCheck size={16} />
-        </span>
-        <span>{systemText(reviewer && !planner ? '等待复审' : hasWorkQueue ? '待我处理' : '进行中')}</span>
-        <strong>{taskCount}</strong>
-      </button>
-      <button type="button" onClick={() => nav('plans', 'RETURNED', true)}>
-        <span className="stat-icon coral">
-          <History size={16} />
-        </span>
-        <span>{systemText('退回修改')}</span>
-        <strong>{returnedCount}</strong>
-      </button>
-      <button type="button" onClick={() => nav('history', 'completed', true)}>
-        <span className="stat-icon teal">
-          <CheckCircle2 size={16} />
-        </span>
-        <span>{tr('已完成', 'Completed')}</span>
-        <strong>{closed.length}</strong>
-      </button>
-      <button type="button" className="text-button home-all" onClick={() => nav('plans', 'all', true)}>
-        {systemText('全部计划')}
-        <ArrowRight size={14} />
-      </button>
+    <nav className="stats-strip" aria-label={tr('计划分类', 'Plan categories')}>
+      {categories.map(({ id, label, count }) => (
+        <button type="button" key={id} aria-pressed={category === id} onClick={() => change({ category: id })}>
+          <span>{label}</span>
+          <strong>{count}</strong>
+        </button>
+      ))}
     </nav>
   )
+  function changePage(page: number) {
+    change({ page })
+    toolbar.current?.scrollIntoView({ block: 'start' })
+  }
   return (
     <>
       <div className={home ? 'page-heading home-heading' : 'page-heading'}>
@@ -204,6 +192,11 @@ export default function PlanQueue({
         </div>
         {home && scope}
         <div className="actions">
+          {planner && (
+            <button className="secondary plan-bin-open" onClick={() => setBin(true)}>
+              <Trash2 size={15} />{tr('回收站', 'Recycle bin')}
+            </button>
+          )}
           <RefreshButton
             key={view}
             label={systemText('刷新计划')}
@@ -236,17 +229,28 @@ export default function PlanQueue({
               </div>
             </div>
           )}
-          <div className="list-toolbar">
+          <div className="list-toolbar" ref={toolbar}>
             {totals}
-            {home && (search.trim() || state !== 'all' || visible.length !== taskCount) && (
-              <span className="home-result" role="status">
-                {tr('显示 ' + visible.length + ' 份', 'Showing ' + visible.length)}
-              </span>
+            {(people.length > 1 || scopeOwner) && (
+              <div className="scope-choice queue-status queue-owner" data-active={!!scopeOwner || undefined}>
+                <UserRound size={15} />
+                <select aria-label={tr('筛选计划员', 'Filter by planner')} value={scopeOwner}
+                  onChange={(e) => change({ scopeOwner: e.target.value })}>
+                  <option value="">{tr('全部计划员', 'All planners')}</option>
+                  {scopeOwner && !people.some(([id]) => id === scopeOwner) &&
+                    <option value={scopeOwner}>{tr('原计划员', 'Previous planner')}</option>}
+                  {people.map(([id, name]) => (
+                    <option key={id} value={id}>{id === user.id ? tr('我的计划', 'My plans') : name}</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} />
+              </div>
             )}
             <SearchField
-              label={systemText('搜索计划名称、编号或仓库')}
+              label={tr('搜名称、编号、仓库或姓名', 'Plan, code, warehouse or name')}
               value={search}
               onChange={(search) => change({ search })}
+              onEnter={() => { if (search.trim() && visible.length === 1) openBatch(visible[0].id) }}
             />
             <div className="scope-choice queue-status" data-active={state !== 'all' || undefined}>
               <select
@@ -260,22 +264,25 @@ export default function PlanQueue({
                 )}
                 {view === 'plans' && <option value="active">{systemText('进行中')}</option>}
                 {view === 'history' && <option value="completed">{systemText('已完成审核')}</option>}
-                {(view === 'plans' || (view === 'home' && homeStates.includes('IN_REVIEW'))) && (
+                {view !== 'history' && (
                   <option value="awaitingFinal">{tr('待终审', 'Awaiting final review')}</option>
                 )}
                 {(view === 'history'
                   ? [...closedFilters, 'VOID']
-                  : view === 'home'
-                    ? homeStates
-                    : ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'RETURNED', ...closedFilters, 'VOID']
+                  : ['DRAFT', 'SUBMITTED', 'IN_REVIEW', 'RETURNED', ...closedFilters, 'VOID']
                 ).map((s) => (
                   <option key={s} value={s}>
-                    {planStateLabel(s)}
+                    {s === 'RETURNED' ? systemText('退回修改') : planStateLabel(s)}
                   </option>
                 ))}
               </select>
               <ChevronDown size={14} />
             </div>
+            {listFilterActive && (
+              <button className="text-button plan-list-reset" onClick={clearFilters}>
+                {tr('清除筛选', 'Clear filters')}
+              </button>
+            )}
           </div>
           {visible.length ? (
             <div className="table-scroll plan-queue-scroll">
@@ -285,13 +292,13 @@ export default function PlanQueue({
                     <th>{systemText('计划 / 仓库')}</th>
                     <th>{systemText('状态')}</th>
                     <th>{reviewer && view !== 'history' ? systemText('未复审') : systemText('计划行')}</th>
-                    <th>{systemText('需关注')}</th>
+                    {!home && <th>{systemText('需关注')}</th>}
                     <th>{systemText('更新时间')}</th>
                     <th />
                   </tr>
                 </thead>
                 <tbody className="queue-rows">
-                  {visible.map((b) => {
+                  {pagination.rows.map((b) => {
                     const expanded = b.id === previewId
                     return (
                       <Fragment key={b.id}>
@@ -308,10 +315,11 @@ export default function PlanQueue({
                             </button>
                             <small>
                               <WarehouseLabel code={b.warehouse} name={b.warehouse_name} /> <span>·</span>{' '}
-                              {b.number} <span>·</span> {periodLabel(b.period, b.period_info?.label)} · V
-                              {b.version}
+                              {b.owner !== user.id && <>{b.owner_name} <span>·</span>{' '}</>}
+                              {b.number} <span>·</span> <span className="plan-period-version">{periodLabel(b.period, b.period_info?.label)} · V{b.version}</span>
                             </small>
-                            {b.has_release && <small>{tr('已有放行记录', 'Released lines available')}</small>}
+                            {b.has_release && !b.first_release && <small>{tr('已有放行记录', 'Released lines available')}</small>}
+                            <PlannerMetric batch={b} own={planner && b.owner === user.id} notify={notify} />
                           </td>
                           <td>
                             <Badge
@@ -339,11 +347,11 @@ export default function PlanQueue({
                                 : '—'
                               : b.summary.total}
                           </td>
-                          <td data-label={systemText('需关注')}>
+                          {!home && <td data-label={systemText('需关注')}>
                             <span className={b.summary.attention ? 'attention-count mono' : 'mono'}>
                               {b.summary.attention}
                             </span>
-                          </td>
+                          </td>}
                           <td className="muted">
                             {date(b.updated_at)}
                             <StageTime
@@ -354,6 +362,7 @@ export default function PlanQueue({
                           </td>
                           <td>
                             <div className="plan-queue-actions">
+                              {b.can_delete && <DeletePlanButton plan={b} onClick={() => setRemoving(b)} />}
                               <button
                                 type="button"
                                 className="plan-preview-toggle"
@@ -394,7 +403,7 @@ export default function PlanQueue({
                         </tr>
                         {expanded && (
                           <tr className="batch-overview-row">
-                            <td colSpan={6} id={'overview-' + b.id}>
+                            <td colSpan={home ? 5 : 6} id={'overview-' + b.id}>
                               <PlanOverview
                                 key={b.current_id}
                                 version={b.current_id}
@@ -436,11 +445,7 @@ export default function PlanQueue({
                 <span>
                   {tr('请联系管理员分配仓库权限。', 'Ask your administrator to assign you a warehouse.')}
                 </span>
-              ) : listFilterActive ? (
-                <button className="text-button" onClick={clearFilters}>
-                  {systemText('清除筛选')}
-                </button>
-              ) : (
+              ) : listFilterActive ? null : (
                 planner &&
                 view !== 'history' && (
                   <button
@@ -456,8 +461,17 @@ export default function PlanQueue({
               )}
             </Empty>
           )}
+          {pagination.pages > 1 && (
+            <div className="plan-list-pages">
+              <span>{pagination.start + 1}–{pagination.start + pagination.rows.length} / {visible.length} {planUnit(visible.length)}</span>
+              <PageNavigator page={pagination.page} pages={pagination.pages} disabled={false} onPage={changePage} />
+            </div>
+          )}
         </section>
       </div>
+      {bin && <PlanBin admin={admin} notify={notify} close={() => setBin(false)} refresh={() => void load(true)} />}
+      {removing && <PlanConfirmation action={{ kind: 'move', plan: removing }} admin={admin}
+        notify={notify} close={() => setRemoving(null)} refresh={() => void load(true)} />}
     </>
   )
 }

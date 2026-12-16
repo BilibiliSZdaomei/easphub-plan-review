@@ -126,11 +126,15 @@ def review_interaction(data, selected):
 def review(db, user, version_id, data, *, access=None):
     batch, ver = access or review_access(db, user, version_id, data.get("revision"), decision_edit=True)
     undo_before = plan_undo.capture(ver)
-    ids = set(data.get("ids", []))
-    demand(ids, "请选择复审记录")
+    raw = data.get("ids")
+    demand(isinstance(raw, list) and raw and all(isinstance(i, str) for i in raw), "请选择复审记录")
+    ids = set(raw)
     demand(ids <= {r["id"] for r in ver.items}, "所选记录不属于当前版本")
     action = data.get("decision", "APPROVED")
-    demand(action in ("APPROVED", "EXCEPTION_APPROVED", "REJECTED", "RETURNED"), "无效审批动作")
+    reset = action == "RESET"
+    demand(reset or action in ("APPROVED", "EXCEPTION_APPROVED", "REJECTED", "RETURNED"), "无效审批动作")
+    if reset:
+        demand(not data.get("only_pending") and "adjusted_plan" not in data, "取消复审只能用于已审行")
     reason = str(data.get("reason") or "").strip()
     demand(len(reason) <= 2000, "复审备注最多2000字")
     approve = action in ("APPROVED", "EXCEPTION_APPROVED")
@@ -149,15 +153,19 @@ def review(db, user, version_id, data, *, access=None):
     )
     only_pending = len(ids) > 1 or data.get("only_pending") is True
     rows = list(ver.items)
-    processed = []
     positions = []
-    before_changes = []
-    after_changes = []
     preserved = 0
     exceptions = 0
     reviewed_at = now()
     for index, row in enumerate(rows):
         if row["id"] not in ids:
+            continue
+        if reset:
+            if row.get("decision"):
+                rows[index] = {**row, "decision": None}
+                positions.append(index)
+            else:
+                preserved += 1
             continue
         if only_pending and row.get("decision"):
             preserved += 1
@@ -186,39 +194,41 @@ def review(db, user, version_id, data, *, access=None):
             preserved += 1
             continue
         exceptions += outcome == "EXCEPTION_APPROVED"
-        before_changes.append(row)
         rows[index] = {**row, "decision": {**decision, "reviewed_at": reviewed_at}}
-        after_changes.append(rows[index])
-        processed.append(row["id"])
         positions.append(index)
-    if processed:
+    if positions:
+        after_changes = [rows[i] for i in positions]
+        processed = [row["id"] for row in after_changes]
+        details = {} if reset else dict(
+            decision="APPROVED" if approve else "REJECTED",
+            exception_approved=exceptions,
+            reason=reason,
+            reason_code=reason_code,
+            interaction=review_interaction(data, len(ids)),
+        )
         batch.state = "IN_REVIEW"
         batch.updated_at = now()
         audit(
             db,
             user,
-            "保存行复审",
+            "取消复审" if reset else "保存行复审",
             batch.warehouse,
             batch.id,
             ver.id,
             ids=processed,
             count=len(processed),
-            material_before=before_changes,
+            material_before=[undo_before.rows[i] for i in positions],
             material_after=after_changes,
-            decision="APPROVED" if approve else "REJECTED",
-            exception_approved=exceptions,
-            reason=reason,
-            reason_code=reason_code,
             actor_name=user.name,
             line_statuses=status_groups(after_changes, processed),
-            interaction=review_interaction(data, len(ids)),
+            **details,
         )
         _store_row_updates(db, ver, rows, positions, decisions=True)
         db.flush()
-        plan_undo.record(db, user, ver, undo_before, "复审决定")
+        plan_undo.record(db, user, ver, undo_before, "取消复审" if reset else "复审决定")
         stage_review_rows(db, ver, undo_before.revision, undo_before.rows, positions)
     return {
-        "count": len(processed),
+        "count": len(positions),
         "exception_count": exceptions,
         "preserved": preserved,
         "skipped": [],

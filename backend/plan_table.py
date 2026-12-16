@@ -49,6 +49,7 @@ def table_page(
         reviewing=has_role(user, "REVIEWER") and ver.state in ("SUBMITTED", "IN_REVIEW"),
         version_state=ver.state,
         facets=facets,
+        package=package,
         snapshot=snapshot,
     )
     groups = {}
@@ -59,7 +60,7 @@ def table_page(
                 rows
                 if filter == "all"
                 else query_items(
-                    ver.items, q, "all", column_filters, version_state=ver.state, snapshot=snapshot
+                    ver.items, q, "all", column_filters, version_state=ver.state, snapshot=snapshot, package=package
                 )
             )
         groups = (

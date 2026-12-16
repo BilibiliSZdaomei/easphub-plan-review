@@ -50,7 +50,7 @@ for ext in ("js", "css"):
     assert gzip.decompress(Path(str(entry) + ".gz").read_bytes()) == entry.read_bytes()
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0024"
+assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0025"
 assert Path("scripts/restore_accounts.py").is_file()
 assert Path("scripts/initialize_classification_catalogs.py").is_file()
 ' "$version" "$ui_revision"

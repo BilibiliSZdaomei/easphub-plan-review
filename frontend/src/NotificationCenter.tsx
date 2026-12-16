@@ -34,6 +34,11 @@ function detail(n:InboxItem){
  const text=n.text.startsWith(n.title+' ')?n.text.slice(n.title.length+1):n.text
  if(n.kind==='FINALIZED' && n.state==='PARTIALLY_APPROVED')return tr('历史结案（旧规则），逐行意见可在计划明细中查看。','Closed under previous rules. See plan details for each line decision.')
  if(getLanguage()==='en'){
+  if(n.kind==='REMINDER'){
+   if(text.endsWith(' 提醒你处理「'+n.title+'」的复审'))return 'The planner asks you to follow up on this review.'
+   if(text.endsWith('提交已满 24 小时，请领取复审'))return 'Unclaimed for 24 hours. Please claim this plan.'
+   if(text.endsWith('连续 48 小时没有复审操作，请继续处理'))return 'No review activity for 48 hours. Please resume this review.'
+  }
   if(n.kind==='SUBMITTED' && text==='已提交，等待复审')return 'Submitted and awaiting review.'
   if(n.kind==='CLAIMED' && text.endsWith(' 已领取「'+n.title+'」的复审'))return text.slice(0,-(' 已领取「'+n.title+'」的复审').length)+' claimed this plan for review.'
   if(n.kind==='TRANSFERRED' && text.endsWith(' 将「'+n.title+'」转交给你复审'))return text.slice(0,-(' 将「'+n.title+'」转交给你复审').length)+' transferred this review to you.'

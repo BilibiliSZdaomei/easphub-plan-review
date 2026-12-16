@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import defer
@@ -16,7 +17,7 @@ from .plan_visibility import recorded_decision, visible_batch_filter
 from .review_recipients import eligible_reviewer
 from .version_rows import hydrate_read_rows
 
-ACTIONS = ("提交复审", "保存行复审", "完成终审", "退回修改", "转交复审", "撤销明细操作", "重做明细操作")
+ACTIONS = ("提交复审", "保存行复审", "取消复审", "完成终审", "退回修改", "转交复审", "撤销明细操作", "重做明细操作")
 OPEN = ("SUBMITTED", "IN_REVIEW")
 FINISHED = ("APPROVED", "REJECTED", "RETURNED", releases.SPLIT)
 
@@ -64,7 +65,7 @@ def review_operations(events):
     undo, redo = [], []
     for event in events:
         detail = event.detail
-        if event.action == "保存行复审":
+        if event.action in ("保存行复审", "取消复审"):
             active.append([event, True])
             undo.append(len(active) - 1)
             redo.clear()
@@ -73,7 +74,7 @@ def review_operations(events):
         elif event.action == "转交复审":
             undo.clear()
             redo.clear()
-        elif detail.get("operation") == "复审决定":
+        elif detail.get("operation") in ("复审决定", "取消复审"):
             if event.action == "撤销明细操作" and undo:
                 index = undo.pop()
                 active[index][1] = False
@@ -82,7 +83,30 @@ def review_operations(events):
                 index = redo.pop()
                 active[index][1] = True
                 undo.append(index)
-    return [ev for ev, enabled in active if enabled]
+    # A reset can affect part of a bulk save. Keep later decisions, and never
+    # rewrite the audit event or count a reset as another reviewed line.
+    effective, reopened = [], set()
+    for event, enabled in reversed(active):
+        if not enabled:
+            continue
+        if event.action == "取消复审":
+            reopened.update(event.detail["ids"])
+            continue
+        if reopened and event.action == "保存行复审" and not reopened.isdisjoint(event.detail.get("ids", [])):
+            groups = {
+                status: [rid for rid in ids if rid not in reopened]
+                for status, ids in decision_groups(event).items()
+            }
+            groups = {status: ids for status, ids in groups.items() if ids}
+            if not groups:
+                continue
+            event = SimpleNamespace(
+                id=event.id, user_id=event.user_id, created_at=event.created_at, action=event.action,
+                detail={**event.detail, "line_statuses": groups},
+            )
+        effective.append(event)
+    effective.reverse()
+    return effective
 
 
 def decision_groups(event):

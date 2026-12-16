@@ -1,6 +1,6 @@
 app_id: plan-review
 application:
-  version: '2.7.3'
+  version: '2.8.0'
   repository: https://github.com/BilibiliSZdaomei/easphub-plan-review
 database:
-  schema_head: '0024'
+  schema_head: '0025'

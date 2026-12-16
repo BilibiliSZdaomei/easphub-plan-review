@@ -11,11 +11,13 @@ from sqlalchemy.orm import aliased, defer, load_only
 
 from .. import (
     part_volumes,
+    plan_bin,
     plan_overview,
     plan_undo,
     plan_visibility,
     releases,
     review_workflow,
+    review_reminders,
     snapshot_scope,
 )
 from .. import quantity_review as qr
@@ -34,7 +36,7 @@ from ..db import (
 )
 from ..exceptions import demand
 from ..http_compression import PlanReadRoute
-from ..markets import EUROPE
+from ..markets import EUROPE, MARKET_NAMES, market_key
 from ..plans import access as plan_access
 from ..plans import drafts as plan_drafts
 from ..roles import has_role
@@ -65,12 +67,45 @@ def batches(ctx=Depends(context, scope="function")):
             plan_access.batch_summary(
                 b, v, owner, warehouse, plan_access.effective_assignment(b, v, assigned)
             ),
+            can_delete=plan_bin.can_move(user, b, v),
             _created=v.created_at,
             _submitted=v.submitted_at,
         )
         for b, v, owner, warehouse, assigned in db.execute(plans)
     ]
+    review_reminders.add_nudge_status(db, user, rows)
     return review_workflow.queue(db, user, rows)
+
+
+@router.get("/plan-management")
+def plan_management(ctx=Depends(context, scope="function")):
+    return plan_bin.management(*ctx)
+
+
+@router.get("/plan-bin")
+def recycled_plans(ctx=Depends(context, scope="function")):
+    return plan_bin.list_bin(*ctx)
+
+
+@router.post("/batches/{batch_id}/trash")
+def trash_plan(batch_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    return once(db, user, request, data, lambda: plan_bin.move(db, user, batch_id, data),
+                replay_conflicts=True)
+
+
+@router.post("/plan-bin/{batch_id}/restore")
+def restore_plan(batch_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    return once(db, user, request, data, lambda: plan_bin.restore(db, user, batch_id, data),
+                replay_conflicts=True)
+
+
+@router.post("/plan-bin/empty")
+def empty_bin(data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    return once(db, user, request, data, lambda: plan_bin.empty(db, user, data),
+                replay_conflicts=True)
 
 
 @router.get("/plan-preview")
@@ -103,6 +138,9 @@ def get_batch(batch_id: str, include_events: bool = True, ctx=Depends(context, s
     db, user = ctx
     batch = plan_access.batch_access(db, user, batch_id)
     result = plan_access.batch_json(db, batch)
+    review_reminders.add_nudge_status(db, user, [result])
+    market = db.get(Warehouse, batch.warehouse).market
+    result["market_name"] = MARKET_NAMES.get(market_key(market), market)
     versions = select(
         Version.id,
         Version.seq,
@@ -283,6 +321,7 @@ def copy_batch(batch_id: str, data: dict, request: Request, ctx=Depends(context,
                 "warehouse": old.warehouse,
                 "snapshot_id": v.snapshot_id,
                 "title": data.get("title", old.title[:115] + " · 副本"),
+                **{key: data[key] for key in ("replenishment_type", "plan_date") if key in data},
                 "period": data.get("period", old.period),
             },
             copied_from={"source_number": old.number, "source_seq": v.seq, "source_version_id": v.id},

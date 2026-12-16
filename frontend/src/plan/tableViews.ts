@@ -71,6 +71,8 @@ export function withMaterialColumns(columns: unknown): string[] {
   const saved = Array.isArray(columns)
     ? columns.filter((key): key is string => typeof key === 'string')
     : DEFAULT_COLUMNS
+  // A complete custom layout can move the two always-visible identifiers.
+  if (IDENTITY_COLUMNS.every((key) => saved.includes(key))) return [...new Set(saved)]
   return [...new Set([...IDENTITY_COLUMNS, ...saved])]
 }
 

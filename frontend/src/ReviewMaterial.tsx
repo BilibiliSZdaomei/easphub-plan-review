@@ -2,21 +2,22 @@ import {systemText,tr} from './i18n'
 import {useRef} from 'react'
 import {Minus,Plus} from 'lucide-react'
 
-const specialGroups:Record<string,string> = {small:'小件',maintenance:'保养件',dangerous:'危包',manual:'用品精品',no_stock:'不备货'}
+const specialGroups:Record<string,string> = {'小件':'small','保养件':'maintenance','危包':'dangerous','用品精品':'manual','不备货':'no_stock'}
 
 export function materialMarks(row:any) {
   const {override,matched_keywords}=row.result
-  const groups = override ? [override] : Object.keys(matched_keywords || {}).filter(key=>matched_keywords[key]?.length)
-  const special = groups.filter(key=>specialGroups[key]).map(key=>({
-    key, label:systemText(specialGroups[key]),
-    basis:override?tr('按物料号核定','Assigned by material number'):tr('命中词','Matched terms')+' · '+matched_keywords[key].join('、')
-  }))
-  const raw = String(row.input.large_value_flag ?? '').trim()
-  const value = raw.replace(/^[、，,\s]+|[、，,\s]+$/g,'')
-  const empty = /^(?:|0|否|无|普通|常规|无标记|正常|不适用|false|no|n|n\/a|[-—])$/i.test(value)
-  const yes = /^(?:是|有|1|true|yes|y)$/i.test(value)
-  const highlighted = yes || /(?:大金额|高单价|大体积|高金额|高价值)/.test(value) && !/^(?:非|不属于|不是|无)/.test(value)
-  const size = empty ? '' : yes ? systemText("高单价大体积") : value
+  const special: {key:string;label:string;basis:string}[] = []
+  const sizes: string[] = []
+  for(const tag of row.material_tags ?? []) {
+    const key = Object.hasOwn(specialGroups,tag) ? specialGroups[tag] : undefined
+    if(!key) { sizes.push(tag); continue }
+    special.push({
+      key, label:systemText(tag),
+      basis:override?tr('按物料号核定','Assigned by material number'):tr('命中词','Matched terms')+' · '+(matched_keywords?.[key] ?? []).join('、')
+    })
+  }
+  const size = sizes.join('、')
+  const highlighted = sizes.some(tag => /(?:大金额|高单价|大体积|高金额|高价值)/.test(tag) && !/^(?:非|不属于|不是|无)/.test(tag))
   return {special,size,highlighted}
 }
 

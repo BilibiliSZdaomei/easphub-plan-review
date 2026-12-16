@@ -89,7 +89,7 @@ def record_visit(version_id: str, body: Visit, ctx=Depends(context, scope="funct
                 .where(
                     Audit.version_id == Version.id,
                     Audit.user_id == user.id,
-                    Audit.action.in_(("转交复审", "保存行复审")),
+                    Audit.action.in_(("转交复审", "保存行复审", "取消复审")),
                 )
                 .correlate(Version)
                 .exists(),

@@ -10,21 +10,23 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useMemo, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { fmt } from './api'
 import { useDelayedLoading } from './BrandLoading'
 import ColumnFilterMenu, { describeFilter } from './ColumnFilterMenu'
 import { getLanguage, systemText, tr } from './i18n'
 import {
-  IDENTITY_COLUMNS,
-  sameColumns,
   withMaterialColumns,
   type Column,
   type Density,
   type ViewPreset,
 } from './plan/tableViews'
 import { ToolMenu } from './plan/ToolMenu'
+import { columnTitle, QuickColumnStyle } from './plan/ColumnSettings'
+import {
+  ACTION_COLUMN, CHECK_COLUMN, freezeLayout, moveColumn, partitionColumns, type Appearance, type Tone,
+} from './plan/columnAppearance'
 import { planMessage, tableDisplay } from './planMessages'
 import { revealTableCell, useQuantityNavigation } from './quantityNavigation'
 import './review-table-layout.css'
@@ -32,10 +34,6 @@ import { HeaderHeightHandle, ResizeHandle, useReviewWidths } from './ReviewColum
 import { materialMarks, PlanQuantity } from './ReviewMaterial'
 import { Badge } from './ui'
 import WindowedRows from './WindowedRows'
-
-function columnTitle(c: Column) {
-  return getLanguage() === 'en' && c.english ? c.english : systemText(c.label)
-}
 
 type ViewControlsProps = {
   expanded: boolean
@@ -156,65 +154,22 @@ export function TableViewControls({
 
 export type TableState = { filters: Record<string, any>; sortKey: string; sortDirection: string }
 export const EMPTY_TABLE: TableState = { filters: {}, sortKey: '', sortDirection: 'asc' }
-export function ColumnPicker({
-  columns,
-  visible,
-  onChange,
-  onReset,
-  onResetDimensions,
-  disabled,
-}: {
-  columns: Column[]
-  visible: string[]
-  onChange: (v: string[]) => void
-  onReset: () => void
-  onResetDimensions: () => void
-  disabled?: boolean
-}) {
+export function ColumnPicker({ disabled, onOpen }: { disabled: boolean; onOpen: () => void }) {
   return (
-    <details className="column-settings">
-      <summary>
-        <SlidersHorizontal size={14} />
-        {systemText('显示列')}
-      </summary>
-      <div className="dropdown column-picker">
-        <button
-          type="button"
-          className="text-button header-defaults"
-          disabled={disabled}
-          onClick={(e) => {
-            onResetDimensions()
-            const menu = e.currentTarget.closest('details')
-            if (menu) {
-              menu.open = false
-              menu.querySelector('summary')?.focus({ preventScroll: true })
-            }
-          }}
-        >
-          <RotateCcw size={14} />
-          {tr('恢复默认表头尺寸', 'Reset header dimensions')}
-        </button>
-        {columns
-          .filter((c) => !IDENTITY_COLUMNS.includes(c.key))
-          .map((c) => (
-            <label className="check-row" key={c.key}>
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={visible.includes(c.key)}
-                onChange={(e) =>
-                  onChange(e.target.checked ? [...visible, c.key] : visible.filter((k) => k !== c.key))
-                }
-              />
-              {columnTitle(c)}
-            </label>
-          ))}
-        <button className="text-button" disabled={disabled} onClick={onReset}>
-          {tr('恢复简洁视图', 'Reset to essentials')}
-        </button>
-      </div>
-    </details>
+    <button type="button" className="column-settings plan-tool-trigger tool-view" disabled={disabled}
+      aria-haspopup="dialog" title={tr('显示列、冻结与整列高亮', 'Visibility, freezing and column highlights')}
+      onClick={onOpen}>
+      <SlidersHorizontal size={15} />{tr('列设置', 'Column settings')}
+    </button>
   )
+}
+
+type DisplayColumn = Column & {
+  cell: {
+    'data-tone'?: Tone
+    'data-frozen'?: 'left' | 'edge'
+    style?: CSSProperties
+  }
 }
 
 function columnClass(c: Column) {
@@ -250,7 +205,7 @@ function MaterialRow({
   children,
 }: RowActions & {
   row: any
-  columns: Column[]
+  columns: DisplayColumn[]
   edit?: Record<string, string>
   editable: boolean
   locked: boolean
@@ -267,7 +222,7 @@ function MaterialRow({
       marks: materialMarks(row),
       values: columns.map((c) =>
         c.key === 'material_name' || (editable && ['sea_plan_qty', 'air_plan_qty'].includes(c.key)) ? null : (
-          <td key={c.key} className={columnClass(c)}>
+          <td key={c.key} className={columnClass(c)} {...c.cell}>
             {displayValue(row, c)}
           </td>
         ),
@@ -345,7 +300,7 @@ function MaterialRow({
       {columns.map(
         (c, index) =>
           values[index] ?? (
-            <td key={c.key} className={columnClass(c)}>
+            <td key={c.key} className={columnClass(c)} {...c.cell}>
               {control(c)}
             </td>
           ),
@@ -437,6 +392,9 @@ export default function ReviewTable({
   resetDimensionsRef,
   layoutOwner,
   layoutPreset,
+  appearance,
+  onAppearance,
+  onColumnSettings,
   filterContext,
   onReorder,
   quickActions,
@@ -461,6 +419,9 @@ export default function ReviewTable({
   resetDimensionsRef: Ref<() => void>
   layoutOwner: string
   layoutPreset: ViewPreset
+  appearance: Appearance
+  onAppearance: (value: Appearance) => void
+  onColumnSettings: () => void
   filterContext: string
   onReorder: (keys: string[]) => void
   quickActions?: (row: any) => ReactNode
@@ -499,30 +460,38 @@ export default function ReviewTable({
     () => (ver.columns || []).map((c: Column) => ({ ...c, label: columnTitle(c) })),
     [ver.columns, language],
   )
-  const orderedKeys = useMemo(() => withMaterialColumns(visible), [visible])
-  const columns = useMemo(
-    () => orderedKeys.map((key) => catalog.find((c) => c.key === key)).filter((c): c is Column => !!c),
-    [orderedKeys, catalog],
+  const baseKeys = useMemo(() => withMaterialColumns(visible), [visible])
+  const { ordered, requested } = useMemo(
+    () => partitionColumns(baseKeys, appearance.frozen), [baseKeys, appearance.frozen],
   )
-  const view = columns.map((c) => c.key).join(',')
+  const orderedColumns = useMemo(
+    () => ordered.map((key) => catalog.find((c) => c.key === key)).filter((c): c is Column => !!c),
+    [ordered, catalog],
+  )
   const checkWidth = editable || reviewing ? 38 : 0
   const actionWidth = reviewing && quickActions ? 108 : 48
-  const layout = useReviewWidths(layoutOwner, layoutPreset, view, columns, checkWidth, actionWidth, editable)
+  const layout = useReviewWidths(layoutOwner, layoutPreset, baseKeys.join(','), orderedColumns, checkWidth, actionWidth, editable)
+  const { checkPinned, actionPinned, count: frozenCount, suspended } = freezeLayout(
+    ordered, requested, layout.widths, checkWidth, actionWidth, layout.available, appearance,
+  )
+  const checkPin = checkPinned ? (frozenCount ? 'left' : 'edge') : undefined
+  const columns = useMemo<DisplayColumn[]>(() => {
+    // Offsets use the live CSS track variables, including intermediate pointer-resize frames.
+    let offset = checkPinned ? 'var(--check-width)' : '0px'
+    return orderedColumns.map((c, index) => {
+      const cell: DisplayColumn['cell'] = { 'data-tone': appearance.highlights[c.key] }
+      if (index < frozenCount) {
+        cell['data-frozen'] = index === frozenCount - 1 ? 'edge' : 'left'
+        cell.style = { left: 'calc(' + offset + ')' }
+        offset += ' + var(--width-' + c.key + ')'
+      }
+      return { ...c, cell }
+    })
+  }, [orderedColumns, appearance.highlights, frozenCount, checkPinned])
   useImperativeHandle(resetDimensionsRef, () => layout.resetDimensions)
   const locked = dirty || busy
   function nextOrder(from: string, to: string, edge: 'before' | 'after') {
-    if (
-      locked ||
-      from === to ||
-      !orderedKeys.includes(from) ||
-      !orderedKeys.includes(to) ||
-      IDENTITY_COLUMNS.includes(from) ||
-      IDENTITY_COLUMNS.includes(to)
-    )
-      return null
-    const next = orderedKeys.filter((k) => k !== from)
-    next.splice(next.indexOf(to) + (edge === 'after' ? 1 : 0), 0, from)
-    return sameColumns(next, orderedKeys) ? null : next
+    return locked ? null : moveColumn(baseKeys, appearance.frozen, from, to, edge)
   }
   function finishDrag() {
     dragging.current = ''
@@ -534,7 +503,7 @@ export default function ReviewTable({
     if (next) {
       onReorder(next)
       const label = catalog.find((c) => c.key === from)?.label || from,
-        position = next.indexOf(from) + 1
+        position = partitionColumns(next, appearance.frozen).ordered.indexOf(from) + 1
       setAnnouncement(tr(`${label}已移至第 ${position} 列`, `${label} moved to column ${position}`))
     }
   }
@@ -561,6 +530,11 @@ export default function ReviewTable({
       sortKey: state.sortKey === key && state.sortDirection === 'desc' ? '' : key,
       sortDirection: state.sortKey === key && state.sortDirection === 'asc' ? 'desc' : 'asc',
     })
+  }
+  function openHeader(column: Column, th: HTMLTableCellElement) {
+    const anchor = [...th.querySelectorAll<HTMLButtonElement>('.column-sort,.column-compact-menu')]
+      .find((button) => button.getClientRects().length > 0)
+    if (anchor && !locked) setFilterCol({ ...column, anchor })
   }
   function toggleColumnMenu(column: Column, anchor: HTMLButtonElement) {
     setFilterCol((current) => (current?.key === column.key ? null : { ...column, anchor }))
@@ -615,6 +589,12 @@ export default function ReviewTable({
           </span>
         </div>
       )}
+      {layout.available > 0 && suspended > 0 && (
+        <button type="button" className="col-width-note" onClick={onColumnSettings} disabled={busy}>
+          {tr('宽度不足，' + suspended + ' 列暂随表格滚动 · 调整冻结列',
+            'Not enough space. ' + suspended + ' columns scroll temporarily · Adjust frozen columns')}
+        </button>
+      )}
       <div ref={scroll} className="table-scroll plan-scroll" aria-busy={pending}>
         <span className="review-sr-only" role="status">
           {announcement}
@@ -627,6 +607,7 @@ export default function ReviewTable({
           style={layout.style}
           data-reordering={!!source}
           data-review-actions={Boolean(reviewing && quickActions)}
+          data-pin-actions={actionPinned}
           aria-label={systemText('计划物料')}
           onPointerOver={(e) => {
             const cell =
@@ -655,7 +636,7 @@ export default function ReviewTable({
           >
             <tr>
               {(editable || reviewing) && (
-                <th className="check-cell">
+                <th className="check-cell" data-frozen={checkPin} data-tone={appearance.highlights[CHECK_COLUMN]}>
                   <input
                     type="checkbox"
                     aria-label={systemText('选择当前页')}
@@ -669,7 +650,7 @@ export default function ReviewTable({
                 </th>
               )}
               {columns.map((c, index) => {
-                const movable = !locked && !IDENTITY_COLUMNS.includes(c.key)
+                const movable = !locked
                 const shortLabel =
                   layoutPreset === 'quick' && c.key === 'decision' ? tr('复审决定', 'Decision') : c.label
                 const dragHint = movable ? tr('拖动换序', 'Drag to reorder') : ''
@@ -678,6 +659,12 @@ export default function ReviewTable({
                     key={c.key}
                     scope="col"
                     data-col={c.key}
+                    {...c.cell}
+                    onContextMenu={(e) => {
+                      if (locked) return
+                      e.preventDefault()
+                      openHeader(c, e.currentTarget)
+                    }}
                     data-movable={movable || undefined}
                     className={columnClass(c)}
                     aria-sort={
@@ -749,7 +736,7 @@ export default function ReviewTable({
                         if (e.altKey && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
                           e.preventDefault()
                           const left = e.key === 'ArrowLeft'
-                          reorder(c.key, orderedKeys[index + (left ? -1 : 1)], left ? 'before' : 'after')
+                          reorder(c.key, ordered[index + (left ? -1 : 1)], left ? 'before' : 'after')
                         }
                       }}
                     >
@@ -856,7 +843,7 @@ export default function ReviewTable({
                   </th>
                 )
               })}
-              <th scope="col" aria-label={systemText('操作')} className="review-actions">
+              <th scope="col" aria-label={systemText('操作')} className="review-actions" data-tone={appearance.highlights[ACTION_COLUMN]}>
                 <div className="layout-action-head">
                   {(actionWidth > 48 || !layout.customized) && systemText('操作')}
                   {layout.customized && (
@@ -894,7 +881,7 @@ export default function ReviewTable({
                 setNumber={setNumber}
                 selection={
                   (editable || reviewing) && (
-                    <td className="check-cell">
+                    <td className="check-cell" data-frozen={checkPin} data-tone={appearance.highlights[CHECK_COLUMN]}>
                       <input
                         type="checkbox"
                         aria-label={systemText('选择 ') + r.input.material_code}
@@ -914,7 +901,7 @@ export default function ReviewTable({
                   )
                 }
               >
-                <td className="review-actions">
+                <td className="review-actions" data-tone={appearance.highlights[ACTION_COLUMN]}>
                   <div>
                     {reviewing && quickActions?.(r)}
                     <button
@@ -942,6 +929,13 @@ export default function ReviewTable({
         <ColumnFilterMenu
           key={filterCol.key}
           anchor={filterCol.anchor}
+          columnStyle={
+            <QuickColumnStyle name={filterCol.key} appearance={appearance} onChange={onAppearance}
+              close={() => {
+                filterCol.anchor.focus({ preventScroll: true })
+                setFilterCol(null)
+              }} />
+          }
           column={catalog.find((c) => c.key === filterCol.key) || filterCol}
           rule={state.filters[filterCol.key] || {}}
           filters={state.filters}

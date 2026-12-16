@@ -1,0 +1,82 @@
+.planner-metric, .planner-nudged, .plan-review-status .planner-nudge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ea-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.planner-metric {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  column-gap: 8px;
+}
+.planner-metric strong { color: var(--ea-ink); font-weight: 650; }
+.planner-metric:has(progress) strong { color: var(--ea-action); }
+.planner-metric[data-complete] strong { color: var(--ea-success); }
+.planner-metric progress {
+  --meter: var(--ea-action);
+  width: clamp(48px, 6vw, 96px);
+  height: 6px;
+  border: none;
+  border-radius: 6px;
+  background: var(--ea-line);
+  overflow: hidden;
+  appearance: none;
+}
+.planner-metric[data-complete] progress { --meter: var(--ea-success); }
+.planner-metric progress::-webkit-progress-bar { background: var(--ea-line); }
+.planner-metric progress::-webkit-progress-value { background: var(--meter); border-radius: 6px; }
+.planner-metric progress::-moz-progress-bar { background: var(--meter); border-radius: 6px; }
+.plan-review-status .planner-nudge {
+  padding: 5px 12px;
+  min-height: 32px;
+  background: var(--ea-action-soft);
+  color: var(--ea-action);
+  font-size: 13px;
+  font-weight: 600;
+}
+.plan-review-status .planner-nudge:hover { background: var(--ea-selection); }
+.planner-nudged { padding: 4px 8px; }
+.plan-name-fields { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
+.plan-name-fields > label { flex: 1 1 140px; min-width: 0; }
+.plan-name-preview { flex: 2 1 245px; display: grid; gap: 6px; font-size: 13px; color: var(--ea-secondary); }
+.plan-name-preview output {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  min-height: 38px;
+  border-radius: 9px;
+  background: var(--ea-action-soft);
+  color: var(--ea-ink);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 550;
+}
+.plan-name-preview small { color: var(--ea-danger); }
+@media (max-width: 540px) {
+  .plan-name-preview { flex-basis: 100%; }
+}
+
+.new-plan-fields .plan-name-fields { display: contents; }
+.new-plan-fields .plan-name-preview, .new-plan-fields .plan-custom-type { grid-column: 1 / -1; }
+.new-plan-fields label:has(input[type="week"]) small { font-size: 11px; }
+.planner-metric .planner-nudge {
+  display: inline-flex;
+  gap: 4px;
+  font-size: 12px;
+  min-height: 24px;
+  padding: 2px 7px;
+  align-items: center;
+  border-radius: 7px;
+  color: var(--ea-action);
+  background: var(--ea-action-soft);
+}
+.planner-metric .planner-nudge:hover { background: var(--ea-selection); }
+.planner-metric .planner-nudged { gap: 3px; padding: 0; }
+.planner-metric .planner-nudge svg, .planner-metric .planner-nudged svg { width: 13px; height: 13px; }
+.plan-period-version { display: inline-block; }
+.nudge-plan-name { overflow-wrap: anywhere; }

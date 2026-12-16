@@ -32,6 +32,24 @@ EVENT_COPY = {
         '{actor} resubmitted the plan. Claim the new version and check the lines returned for changes.',
         '复审新版本 / Review revision',
     ),
+    'REVIEW_NUDGE': EventCopy(
+        '计划员催单', 'Planner reminder',
+        '{actor} 提醒你处理这份补货计划，请查看当前复审进度。',
+        '{actor} asks you to follow up on this plan. Please check the current review status.',
+        '查看复审 / Review plan',
+    ),
+    'UNCLAIMED_24H': EventCopy(
+        '待领取已满 24 小时', 'Unclaimed for 24 hours',
+        '本轮计划提交已满 24 小时，尚未领取。请本仓一位复审员领取处理。',
+        'This submission has been waiting for 24 hours. One warehouse reviewer should claim it.',
+        '领取复审 / Claim review',
+    ),
+    'IDLE_48H': EventCopy(
+        '复审停留已满 48 小时', 'Review idle for 48 hours',
+        '你负责的计划已连续 48 小时没有复审操作，请继续处理。',
+        'Your plan has had no review activity for 48 hours. Please resume the review.',
+        '继续复审 / Continue review',
+    ),
     'CLAIMED': EventCopy(
         '复审已领取', 'Review claimed',
         '{actor} 已领取这份计划并负责本轮复审，你无需再领取。',
@@ -305,7 +323,13 @@ def render_payload(payload, plan_url=None):
             action = Action(copy.action, _section_link(link, 'released', payload.get('version_id')) or link)
     elif event == 'REJECTED' and excluded is not None:
         details.append(('不执行行数 / Lines excluded', excluded))
-    if event in ('TRANSFERRED', 'RESUBMITTED', 'RETURNED') and reviewed is not None and pending is not None and reviewed + pending == total:
+    if event == 'REVIEW_NUDGE' and payload.get('state') == 'SUBMITTED':
+        chinese = f'{actor} 提醒你领取这份补货计划。'
+        english = f'{actor} asks you to claim this plan for review.'
+    if event in ('REVIEW_NUDGE', 'IDLE_48H') and payload.get('state') == 'IN_REVIEW' and pending == 0:
+        chinese += ' 全部行已审，请确认终审结果。'
+        english += ' All lines are reviewed. Please finalize the plan.'
+    if event in ('TRANSFERRED', 'RESUBMITTED', 'RETURNED', 'IDLE_48H', 'REVIEW_NUDGE') and reviewed is not None and pending is not None and reviewed + pending == total:
         details.extend([('已审 / Reviewed', reviewed), ('待审 / Pending review', pending)])
         if event == 'TRANSFERRED':
             summary = f'{copy.status} · 待审 {pending} 行 / Handover · {pending} pending'

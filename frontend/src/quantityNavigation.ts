@@ -5,9 +5,9 @@ export function revealTableCell(control:HTMLElement) {
  if(!cell || !table || !scroll || table.dataset.resizing || (cell.tagName==='TH'&&!control.matches(':focus-visible')) || scroll.scrollWidth<=scroll.clientWidth)return
  const header=table.tHead?.rows[0]
  if(!header)return
- const lastPinned=header.querySelector<HTMLTableCellElement>(table.dataset.pinName==='true'?'.material-col':table.dataset.pinCode==='true'?'.material-code-col':'.check-cell')
- const pinnedActions=table.dataset.pinActions==='true'&&table.dataset.reviewActions==='true'?header.querySelector<HTMLTableCellElement>('.review-actions'):null
- if((lastPinned&&cell.cellIndex<=lastPinned.cellIndex)||cell.cellIndex===pinnedActions?.cellIndex)return
+ const lastPinned=header.querySelector<HTMLTableCellElement>('[data-frozen="edge"]')
+ const pinnedActions=table.dataset.pinActions==='true'?header.querySelector<HTMLTableCellElement>('.review-actions'):null
+ if(cell.hasAttribute('data-frozen')||cell.cellIndex===pinnedActions?.cellIndex)return
  const port=scroll.getBoundingClientRect(),scale=port.width/scroll.offsetWidth
  const left=lastPinned?.getBoundingClientRect().right??port.left
  const right=pinnedActions?.getBoundingClientRect().left??(port.left+scroll.clientWidth*scale)

@@ -13,6 +13,7 @@ import SnapshotPicker,{sortSnapshots} from './SnapshotPicker'
 
 import CreateRule,{RuleFields,collectPackage,initialSource,overrideText,RuleScopeLabel,type Warehouse} from './RuleForm'
 import MaterialStandards from './MaterialStandards'
+import DmsLibrary from './dms/DmsLibrary'
 
 function deletionReason(code:string){
  switch(code){
@@ -59,6 +60,7 @@ function MarketCoverage({warehouses,coverage,rules}:{warehouses:any[];coverage:R
 
 export default function RuleCenter({warehouses,warehouse,notify,user,onDirty,materials=false}:{warehouses:any[];warehouse:string;notify:(s:string)=>void;user:any;onDirty:(dirty:boolean)=>void;materials?:boolean}){
  const [materialWarehouse,setMaterialWarehouse]=useState<Warehouse>()
+ const [parameters,setParameters]=useState(false)
  const [v3Defaults,setV3Defaults]=useState<Record<string,string|number>>({})
  const [v2Defaults,setV2Defaults]=useState<Record<string,string|number>>({})
  const [coverage,setCoverage]=useState<Record<string,string|null>|null>(null)
@@ -68,7 +70,10 @@ export default function RuleCenter({warehouses,warehouse,notify,user,onDirty,mat
  const sending=useRef(false),busy=pending!==null
  const [versionView,setVersionView]=useState('current')
  async function load(){const r=await api('/rules');const items=r.items.filter((item:{catalog_draft?:boolean;state:string})=>!(item.catalog_draft&&item.state==='DRAFT'));setList(items);setLabels(r.labels);setCoverage(r.coverage);setV2Defaults(r.v2_defaults || {});setV3Defaults(r.v3_defaults || {});return items}
- useEffect(()=>{load().catch(e=>setError(e.message));api('/snapshots').then(setSnaps).catch(e=>setError(e.message))},[])
+ useEffect(()=>{
+  if(materials&&!parameters)return
+  load().catch(e=>setError(e.message));api('/snapshots').then(setSnaps).catch(e=>setError(e.message))
+ },[materials,parameters])
  useEffect(()=>{onDirty(dirty||(publish&&publishReason!==note))},[dirty,publish,publishReason,note,onDirty])
  useEffect(()=>()=>onDirty(false),[onDirty])
  const availableSnaps=sortSnapshots(snaps.filter(s=>{
@@ -151,10 +156,17 @@ export default function RuleCenter({warehouses,warehouse,notify,user,onDirty,mat
  if(creating)return <CreateRule initial={creating} sources={published} warehouses={warehouses} localWarehouse={localWarehouse} labels={labels} materialWarehouse={materialWarehouse}
    v2Defaults={v2Defaults} v3Defaults={v3Defaults} onCreated={savedNew} onClose={()=>setCreating(null)} onDirty={onDirty}/>
  if(materials&&!selected)return <>
-  <div className="page-heading"><h1>{systemText('物料主数据')}</h1></div>
-  {error&&<Notice message={error} tone="error"/>}
-  {coverage?<MaterialStandards rules={list} coverage={coverage} warehouses={warehouses}
-    create={openCreator} resume={r=>{choose(r);window.scrollTo({top:0,behavior:'instant'})}}/>:!error&&<Busy/>}
+  <div className="page-heading dms-heading">
+    <h1>{systemText('物料主数据')}</h1>
+    <div className="dms-segment" role="group" aria-label={systemText('物料主数据')}>
+      <button aria-pressed={!parameters} onClick={()=>setParameters(false)}>{tr('DMS 物料库','DMS library')}</button>
+      <button aria-pressed={parameters} onClick={()=>setParameters(true)}>{tr('仓库审核参数','Warehouse parameters')}</button>
+    </div>
+  </div>
+  {parameters?<>{error&&<Notice message={error} tone="error"/>}
+    {coverage?<MaterialStandards rules={list} coverage={coverage} warehouses={warehouses}
+      create={openCreator} resume={r=>{choose(r);window.scrollTo({top:0,behavior:'instant'})}}/>:!error&&<Busy/>}
+  </>:<DmsLibrary notify={notify}/>}
  </>
  return <><div className="page-heading"><div><h1>{systemText(materials?'物料主数据':'审核标准')}</h1></div>
   {!selected&&canEdit&&<button className="primary" disabled={!defaultSource} onClick={()=>openCreator(defaultSource)}><Plus size={16}/>{systemText("新建标准")}</button>}

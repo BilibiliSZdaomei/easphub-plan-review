@@ -122,7 +122,7 @@ export default function CreateRule({initial, sources, warehouses, localWarehouse
   function changeCoverage(scope:string,code:string) {
     const changing=pkg.master_data && (scope!=='WAREHOUSE'||code!==pkg.master_data.warehouse)
     if(changing){
-      if(!window.confirm(systemText('新范围只带入审核规则，本仓物料主数据留在原仓。继续？')))return
+      if(!window.confirm(tr('新范围只带入审核规则，仓库审核参数留在原仓。继续？','Only the review rules will be copied. Parameters stay with the original warehouse. Continue?')))return
       const {master_data,...common}=pkg
       edit({scope,code,pkg:common})
     }else edit({scope,code})
@@ -161,7 +161,7 @@ export default function CreateRule({initial, sources, warehouses, localWarehouse
   }
   return <>
     <button className="back-link" disabled={busy} onClick={close}><ArrowLeft size={15}/>{materialWarehouse?tr('返回物料主数据','Back to material master data'):systemText("返回审核标准")}</button>
-    <div className="page-heading"><h1>{materialWarehouse?systemText("物料主数据"):systemText("新建标准")}</h1></div>
+    <div className="page-heading"><h1>{materialWarehouse?tr('仓库审核参数','Warehouse parameters'):systemText("新建标准")}</h1></div>
     <form className="panel new-standard" onSubmit={submit}>
       {materialWarehouse?<><div className="panel-heading"><h2><WarehouseLabel code={materialWarehouse.code}/></h2>
         <span>{systemText('基础标准')} · {source.name}</span></div>

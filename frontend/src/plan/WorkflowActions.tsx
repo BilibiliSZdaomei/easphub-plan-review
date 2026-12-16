@@ -1,4 +1,4 @@
-import { Ban, Check, CheckCheck, RotateCcw, Send } from 'lucide-react'
+import { ArrowRightLeft, Ban, Check, CheckCheck, RotateCcw, Send } from 'lucide-react'
 import { systemText, tr } from '../i18n'
 import ReviewPendingLabel from '../ReviewPendingLabel'
 import type { PlanDialog, reviewOutcome } from './workflow'
@@ -56,6 +56,7 @@ export function WorkflowActions({
             data-usage-target="transfer"
             onClick={() => open('transfer')}
           >
+            <ArrowRightLeft size={15} />
             {systemText('转交复审')}
           </button>
           {rejectedCount > 0 ? (
@@ -95,48 +96,5 @@ export function WorkflowActions({
         </>
       )}
     </>
-  )
-}
-
-export function ReviewConsequences({ outcome }: { outcome: Outcome }) {
-  const { progress, rejectedCount, approvedCount, splitReady, allApproved } = outcome
-  return (
-    <details className="qa-purpose qa-consequences">
-      <summary>{tr('终审范围与可选操作', 'Final review options')}</summary>
-      <ul>
-        <li>
-          {tr('整单通过', 'Approve entire plan')} ·{' '}
-          {rejectedCount
-            ? tr('存在不批准的行，暂不可用', 'Blocked by rejected lines')
-            : tr(
-                '未审 ' + progress.pending + ' 行将一并批准',
-                'Also approves ' + progress.pending + ' pending lines',
-              )}
-        </li>
-        <li>
-          {tr('整版退回', 'Return entire round')} ·{' '}
-          {splitReady
-            ? tr('本轮已审完，需分批处理', 'All lines reviewed. Use partial release.')
-            : allApproved
-              ? tr('已全部批准', 'All approved')
-              : tr('本版不新增放行，可修改重提', 'No new release. Revise and resubmit.')}
-        </li>
-        <li>
-          {tr('放行并退回', 'Release and return')} ·{' '}
-          {splitReady
-            ? tr(
-                '放行 ' + approvedCount + ' 行，退回 ' + rejectedCount + ' 行',
-                'Release ' + approvedCount + ' and return ' + rejectedCount,
-              )
-            : tr('需全部审完且同时有批准和不批准', 'Requires all lines reviewed with mixed decisions')}
-        </li>
-        <li>
-          {tr('整单不批准', 'Reject entire plan')} ·{' '}
-          {rejectedCount && !approvedCount
-            ? tr('终止本版，无新草稿或放行', 'Closes without a new draft or release')
-            : tr('需有不批准行且无已批准行', 'Requires rejected lines and no approved lines')}
-        </li>
-      </ul>
-    </details>
   )
 }

@@ -1,5 +1,4 @@
-/* Home uses two compact rows. Scope applies to the counters and the queue.
-   Search and status apply only to the plans below them. */
+/* Category counts follow the warehouse, person, period and search selection. */
 .main-content[data-view='home'] {
   padding-top: 12px;
   padding-inline: clamp(16px, 2vw, 36px);
@@ -82,40 +81,28 @@
 .home-queue .stats-strip > button + button::before {
   display: none;
 }
-.home-queue .stats-strip .stat-icon {
-  display: grid;
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  place-items: center;
-}
 .home-queue .stats-strip strong {
-  font-size: 17px;
-  color: var(--ea-ink);
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  background: var(--ea-subtle);
+  padding: 1px 6px;
+  min-width: 21px;
+  text-align: center;
   margin: 0;
-  letter-spacing: -0.02em;
-  font-weight: 620;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
 }
-.home-queue .stats-strip > button:first-child,
-.home-queue .stats-strip > button:first-child strong,
-.home-queue .stats-strip > button.home-all,
-.home-queue .stats-strip > button:hover,
-.home-queue .stats-strip > button.home-all > svg {
+.home-queue .stats-strip > button:hover {
+  background: var(--ea-hover);
+}
+.home-queue .stats-strip > button[aria-pressed='true'] {
   color: var(--ea-action);
+  font-weight: 620;
+  background: var(--ea-action-soft);
 }
-.home-queue .stats-strip .home-all > svg {
-  margin-left: 0;
-}
-.home-queue .stats-strip > button.home-all {
-  gap: 5px;
-  margin-left: 3px;
-}
-.home-queue .stats-strip > button.home-all::before {
-  display: block;
-  top: 10px;
-  bottom: 10px;
-  left: -4px;
-  background: var(--ea-line);
+.home-queue .stats-strip > button[aria-pressed='true'] strong {
+  background: var(--ea-base);
 }
 .main-content .home-queue > .panel > .list-toolbar .query-field {
   flex: 1 1 165px;
@@ -138,12 +125,6 @@
   min-height: 35px;
   font-size: 13px;
 }
-.home-queue .home-result {
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  color: var(--ea-secondary);
-}
 .home-queue .batch-table th {
   height: 34px;
   padding-block: 6px;
@@ -151,21 +132,21 @@
 .home-queue .batch-table td:first-child small {
   word-break: keep-all;
 }
-.home-queue .batch-table td:nth-child(5) small {
+.home-queue .batch-table td:nth-child(4) small {
   text-wrap: balance;
 }
 @container overview-queue (min-width:971px) {
   .home-queue .batch-table th:nth-child(2) {
     width: 10.5%;
   }
-  .home-queue .batch-table th:is(:nth-child(3), :nth-child(4)) {
+  .home-queue .batch-table th:nth-child(3) {
     width: 7.6%;
   }
-  .home-queue .batch-table th:nth-child(5) {
+  .home-queue .batch-table th:nth-child(4) {
     width: 22%;
   }
   .home-queue .batch-table th:last-child {
-    width: 222px;
+    width: 255px;
   }
   .home-queue:lang(en) .batch-table th:nth-child(2) {
     width: 14%;
@@ -174,13 +155,10 @@
     width: 105px;
   }
   .home-queue:lang(en) .batch-table th:nth-child(4) {
-    width: 94px;
-  }
-  .home-queue:lang(en) .batch-table th:nth-child(5) {
     width: 18%;
   }
   .home-queue:lang(en) .batch-table th:last-child {
-    width: 282px;
+    width: 314px;
   }
   .home-queue:lang(en) .batch-table .badge {
     white-space: normal;
@@ -208,10 +186,6 @@
     padding-inline: 7px;
     gap: 5px;
   }
-  .home-queue .stats-strip .stat-icon {
-    width: 22px;
-    height: 22px;
-  }
   .main-content .home-queue .list-toolbar .stats-strip {
     gap: 2px;
   }
@@ -223,12 +197,6 @@
   }
   .main-content .home-queue .list-toolbar .stats-strip {
     flex: 1 0 100%;
-  }
-  .home-queue .stats-strip > button.home-all {
-    margin-inline-start: auto;
-  }
-  .home-queue .stats-strip > button.home-all::before {
-    display: none;
   }
   .main-content .home-queue > .panel > .list-toolbar .query-field {
     flex: 1 1 175px;
@@ -249,16 +217,9 @@
     min-height: 42px;
     white-space: normal;
   }
-  .home-queue .stats-strip > button.home-all {
-    margin: 0;
-    justify-content: flex-start;
-  }
-  .home-queue .stats-strip .stat-icon {
-    flex: none;
-  }
   .home-queue .stats-strip strong {
     margin-inline-start: auto;
-    font-size: 16px;
+    font-size: 12px;
   }
   .main-content .home-queue > .panel > .list-toolbar {
     padding: 6px 10px 10px;
@@ -275,15 +236,8 @@
     font-size: 12px;
     text-overflow: ellipsis;
   }
-  .home-queue .home-result {
-    flex-basis: 100%;
-    padding-inline-start: 5px;
-  }
 }
 @container home-queue (max-width:370px) {
-  .home-queue .stats-strip .stat-icon {
-    display: none;
-  }
   .home-queue .stats-strip > button {
     font-size: 12px;
   }
@@ -291,12 +245,6 @@
 @container home-queue (min-width:921px) and (max-width:1110px) {
   .main-content .home-queue:lang(en) .list-toolbar .stats-strip {
     flex: 1 0 100%;
-  }
-  .home-queue:lang(en) .stats-strip > button.home-all {
-    margin-left: auto;
-  }
-  .home-queue:lang(en) .stats-strip > button.home-all:before {
-    display: none;
   }
   .main-content .home-queue:lang(en) > .panel > .list-toolbar .query-field {
     max-width: none;
@@ -362,4 +310,55 @@
 }
 .flyout-notifications .inbox-preview-list > button {
   padding: 13px 16px;
+}
+
+.main-content .queue-status.queue-owner {
+  margin-inline-start: 0;
+}
+.main-content .queue-status.queue-owner select {
+  padding-inline-start: 32px;
+  max-width: min(172px, 100%);
+}
+.main-content .plan-list-reset {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.main-content:is([data-view="home"],[data-view="history"],[data-view="plans"]) .list-toolbar {
+  scroll-margin-block-start: 68px;
+}
+@container overview-queue (min-width:611px) and (max-width:970px) {
+  .home-queue .batch-table .queue-rows>tr:not(.batch-overview-row) {
+    grid-template-columns: minmax(0,1fr) auto auto;
+    grid-template-areas: "plan plan state" "time lines actions";
+  }
+}
+@container overview-queue (max-width:970px) {
+  .home-queue .batch-table td:nth-child(4) {
+    grid-area: time;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .home-queue .batch-table td:nth-child(5) { grid-area: actions; }
+}
+@container overview-queue (max-width:610px) {
+  .home-queue .batch-table .queue-rows>tr:not(.batch-overview-row) {
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-areas: "plan plan" "state lines" "time time" "actions actions";
+  }
+  .home-queue .batch-table td:nth-child(4) small { display:inline; margin-inline-start:8px; }
+}
+@container home-queue (max-width:540px) {
+  .main-content .home-queue > .panel > .list-toolbar:has(.queue-owner) .query-field {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .home-queue .queue-owner { margin-inline-end:auto; }
+}
+@container home-queue (max-width:1100px) {
+  .home-queue .query-field kbd { display: none; }
+}
+.home-queue .query-field input { text-overflow: ellipsis; }
+@container overview-queue (min-width:971px) {
+  .main-content:not([data-view="home"]) .plan-queue-scroll .batch-table th:last-child { width:246px; }
+  .main-content:not([data-view="home"]) .plan-queue-scroll:lang(en) .batch-table th:last-child { width:310px; }
 }

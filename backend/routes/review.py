@@ -4,9 +4,11 @@ from fastapi import APIRouter, Depends, Request
 from sqlalchemy import select
 
 from .. import (
+    ledger_query,
     plan_undo,
     releases,
     review_recipients,
+    review_reminders,
 )
 from .. import quantity_review as qr
 from ..adapters import MAX_ROWS
@@ -27,6 +29,14 @@ from ..plans import review as plan_review
 from ..plans import submission as plan_submission
 
 router = APIRouter()
+
+
+@router.post("/versions/{version_id}/nudge")
+def nudge(version_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    return once(db, user, request, data, lambda: review_reminders.nudge(db, user, version_id, data),
+                on_replay=lambda: plan_access.read_projection(db, user, version_id, rows=False),
+                replay_conflicts=True)
 
 
 @router.post("/versions/{version_id}/issue-preview")
@@ -117,6 +127,14 @@ def review_summary(version_id: str, data: dict, ctx=Depends(context, scope="func
     ids = set(raw)
     selected = [r for r in ver.items if r["id"] in ids]
     demand(len(selected) == len(ids), "请选择当前版本的记录")
+    if data.get("decision") == "RESET":
+        # Only show codes whose decisions will change, even for cross-page selections.
+        reviewed = [r for r in selected if r.get("decision")]
+        return {
+            "revision": ver.revision,
+            **ledger_query.progress(selected),
+            "codes": [row["input"]["material_code"] for row in reviewed[:3]],
+        }
     rows = [r for r in selected if not r.get("decision")] if data.get("only_pending") is True else selected
     exceptions = sum(approval_status(r["result"]) == "EXCEPTION_APPROVED" for r in rows)
     summary = {

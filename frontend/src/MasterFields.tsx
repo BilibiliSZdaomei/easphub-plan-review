@@ -35,7 +35,7 @@ function EditMaterial({code,items,onClose,onSave}:{code:string;items:Items;onClo
     }
     onSave(key,entry)
   }
-  return <Modal title={code?systemText("编辑物料主数据"):systemText("新增物料主数据")} onClose={onClose} wide><form onSubmit={save} className="modal-body">
+  return <Modal title={code?tr('编辑物料审核参数','Edit material parameters'):tr('新增物料审核参数','Add material parameters')} onClose={onClose} wide><form onSubmit={save} className="modal-body">
     <div className="form-grid"><label>{systemText("物料号")}<input autoFocus disabled={!!code} required maxLength={120} value={nextCode} onChange={e=>setCode(e.target.value)}/></label>
     {Object.entries(fields).map(([field,label])=>{
       const value=String(row[field]??'')
@@ -65,9 +65,9 @@ function ImportMaster({warehouse,items,onClose,onApply}:{warehouse:string;items:
     }catch(e:any){if(active.current)setError(e.message)}finally{if(active.current)setBusy(false)}
   }
   const keys=Object.keys(rows||{}),updated=keys.filter(k=>Object.hasOwn(items,k)).length
-  return <Modal title={systemText("导入物料主数据")} onClose={onClose}><div className="modal-body">
-    <label>{systemText("V3 审核表或主数据模板")}<input type="file" disabled={busy} accept=".xlsx,.csv" onChange={e=>void read(e.target.files?.[0])}/></label>
-    <FileDownloadLink className="text-button" filename="material-master.csv" href={BASE+'/rules/master-template?lang='+tr('zh','en')}>{systemText("下载空白主数据模板")}</FileDownloadLink>
+  return <Modal title={tr('导入仓库审核参数','Import warehouse parameters')} onClose={onClose}><div className="modal-body">
+    <label>{tr('V3 审核表或仓库参数模板','V3 workbook or warehouse parameter template')}<input type="file" disabled={busy} accept=".xlsx,.csv" onChange={e=>void read(e.target.files?.[0])}/></label>
+    <FileDownloadLink className="text-button" filename="material-master.csv" href={BASE+'/rules/master-template?lang='+tr('zh','en')}>{tr('下载仓库参数模板','Download warehouse parameter template')}</FileDownloadLink>
     {busy&&<p role="status">{systemText("正在检查物料…")}</p>}{error&&<Notice tone="error" message={error}/>}
     {rows&&<p role="status">{tr(`新增 ${keys.length-updated} 项，更新 ${updated} 项。空白字段保留原值。`,`New: ${keys.length-updated}. Updated: ${updated}. Blank fields keep existing values.`)}</p>}
     <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>{systemText("取消")}</button><button type="button" className="primary" disabled={!rows||busy} onClick={()=>rows&&onApply(rows)}>{systemText("应用到草稿")}</button></div>
@@ -100,9 +100,9 @@ export default function MasterFields({config,warehouse,disabled,onChange,initial
   function applyItems(next:Items){if(warehouse)onChange({master_data:Object.keys(next).length?{warehouse,items:next}:undefined})}
   function applyPolicy(next?:Policy){onChange({target_policy:next})}
   return <>
-    <details className="rule-details master-data" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{systemText("物料主数据")}{warehouse?tr(` · ${keys.length} 项`,` · ${keys.length} materials`):''}</summary>
-      {!warehouse?<p>{systemText("选择「指定仓库」后可维护物料主数据。")}</p>:<>
-        <div className="actions master-actions"><input aria-label={systemText("查找物料主数据")} placeholder={systemText("物料号或备件描述")} value={q}
+    <details className="rule-details master-data" open={open} onToggle={e=>setOpen(e.currentTarget.open)}><summary>{tr('仓库审核参数','Warehouse parameters')}{warehouse?tr(` · ${keys.length} 项`,` · ${keys.length} materials`):''}</summary>
+      {!warehouse?<p>{tr('选择「指定仓库」后可维护仓库审核参数。','Choose a specific warehouse to edit its parameters.')}</p>:<>
+        <div className="actions master-actions"><input aria-label={tr('查找物料审核参数','Find material parameters')} placeholder={systemText("物料号或备件描述")} value={q}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing)e.preventDefault()}} onChange={e=>{setQ(e.target.value);setPage(0)}}/>
           {!disabled&&<><button type="button" className="secondary" onClick={()=>setEdit('')}>{systemText("新增物料")}</button><button type="button" className="secondary" onClick={()=>setImport(true)}>{systemText("批量导入")}</button></>}</div>
         {visible.length>0?<div className="table-scroll"><table><thead><tr><th>{systemText("物料号")}</th><th>{systemText("备件描述")}</th><th>{systemText("分类")}</th><th>{systemText("稳态更换率")}</th><th>{systemText("两项目标")}<br/>{systemText("更换率 / 销量")}</th><th/></tr></thead>

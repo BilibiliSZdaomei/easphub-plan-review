@@ -1,4 +1,4 @@
-import {getLanguage, systemText, systemMessage} from './i18n'
+import {getLanguage, systemText, systemMessage, tr} from './i18n'
 
 const receiptText:Record<string,string>={
   '计划量不能使用百分比，请改为数量格式并核对数值':'Enter a quantity instead of a percentage. Check the number after changing the cell format.',
@@ -46,10 +46,10 @@ export function planMessage(message: string): string {
 }
 
 const enumColumns = new Set(['status','decision','delay_replenishment','is_key_model','override','quantity_status','maintenance','small','adjusted_decision'])
-const sizeFlags = new Set(['高单价大体积','高单价','大体积','大金额','高金额','高价值','大金额、大体积','高单价、大体积'])
+const sizeFlags = new Set(['高单价大体积','高单价','大体积','大金额','中金额','高金额','高价值','大金额、大体积','高单价、大体积'])
 export function tableDisplay(key:string, value:unknown):string {
   const text = String(value ?? '')
-  if (key==='size') return sizeFlags.has(text) ? systemText(text) : text
+  if (key==='size') return sizeFlags.has(text) ? systemText(text) : text.split('、').map(t=>sizeFlags.has(t) ? systemText(t) : t).join(tr('、',', '))
   if (key==='attention' || key==='advice' || key==='adjusted_decision' || key==='turnover_warning') return planMessage(text)
   return enumColumns.has(key) ? systemText(text) : text
 }

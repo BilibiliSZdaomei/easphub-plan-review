@@ -29,7 +29,10 @@ async def guards(request, call_next):
     if length:
         if not length.isdigit():
             return JSONResponse({"detail": "请求长度无效"}, 400)
-        if int(length) > (33 if request.url.path.endswith("/imports") else 21) * 1024 * 1024:
+        limit = 33 if request.url.path.endswith("/imports") else 21
+        if request.url.path.endswith(("/dms/preview", "/dms/publish")):
+            limit = 65
+        if int(length) > limit * 1024 * 1024:
             return JSONResponse({"detail": "请求超过文件大小限制"}, 413)
     token = REQUEST_ID.set(rid)
     try:

@@ -161,7 +161,7 @@ def move_entry(db, user, version_id, data, source, target, action):
     label = entry.label
     revision_key = "undo_revision" if source is PlanUndo else "redo_revision"
     review_detail = {}
-    if label == "复审决定":
+    if label in ("复审决定", "取消复审"):
         from .ledger_query import status_groups
 
         review_detail = {"actor_name": user.name, "line_statuses": status_groups(version.items, affected)}

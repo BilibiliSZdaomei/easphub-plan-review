@@ -1,0 +1,5 @@
+.dms-reference p { color: var(--ea-muted); margin: 0 0 10px; line-height: 1.65; }
+.drawer .dms-reference dl { display: block; margin: 0 0 12px; }
+.drawer .dms-reference dl > div { display: grid; grid-template-columns: 110px minmax(0,1fr); gap: 8px; padding: 5px 0; border-top: 1px solid var(--ea-line); }
+.drawer .dms-reference dt { color: var(--ea-secondary); }
+.drawer .dms-reference dd { margin: 0; overflow-wrap: anywhere; }

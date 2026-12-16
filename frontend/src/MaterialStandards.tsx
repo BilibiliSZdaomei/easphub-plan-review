@@ -21,7 +21,7 @@ export default function MaterialStandards({rules,warehouses,coverage,create,resu
   const active=new Map(rules.filter(r=>r.active&&r.state==='PUBLISHED').map(r=>[r.id,r]))
   const drafts=rules.filter(r=>r.state==='DRAFT'&&r.scope==='WAREHOUSE'&&r.can_edit_scope&&supportsMaterials(r))
   return <section className="panel material-standards">
-    <div className="panel-heading"><h2>{tr('按仓库维护','By warehouse')}</h2>
+    <div className="panel-heading"><h2>{tr('仓库审核参数','Warehouse parameters')}</h2>
       <span>{tr('草稿试算并发布后生效，已有计划沿用原版。','Run a trial and publish the draft to apply changes. Existing plans keep their version.')}</span>
     </div>
     {!warehouses.length?<p className="rule-intro">{tr('尚未分配仓库','No warehouse assigned yet')}</p>:
@@ -36,7 +36,7 @@ export default function MaterialStandards({rules,warehouses,coverage,create,resu
             {source&&supportsMaterials(source)?<>
               <span>{materialCount(source)}</span>
               <button type="button" className="secondary compact" onClick={()=>create(source,w)}>
-                {localDrafts.length?tr('另建草稿','New draft'):tr('维护物料','Manage materials')}
+                {localDrafts.length?tr('另建草稿','New draft'):tr('维护参数','Edit parameters')}
               </button>
             </>:<span className="material-unavailable">{tr('需先配置 V3 或 V4 标准','Set up a V3 or V4 standard first')}</span>}
           </div>

@@ -19,6 +19,7 @@ STATUS = {
 ACTIONS = {
     "放行备料": "Released for ordering",
     "保存行复审": "Row review",
+    "取消复审": "Reopen for review",
     "领取复审": "Claim",
     "转交复审": "Handoff",
     "撤销明细操作": "Undo",

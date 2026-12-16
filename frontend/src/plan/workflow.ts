@@ -13,6 +13,7 @@ export type PlanDialog =
   | 'add'
   | 'import'
   | 'review'
+  | 'resetReview'
   | 'reason'
   | 'delete'
   | 'copy'

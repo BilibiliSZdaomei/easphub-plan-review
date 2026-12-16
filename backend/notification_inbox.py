@@ -70,7 +70,7 @@ def inbox_rows(db, user, warehouse="", kind=""):
     if has_role(user, "REVIEWER"):
         review = and_(
             live,
-            Note.kind.in_(("SUBMITTED", "TRANSFERRED")),
+            Note.kind.in_(("SUBMITTED", "TRANSFERRED", "REMINDER")),
             Batch.owner != user.id,
             Batch.state.in_(plan_access.ACTIVE_REVIEW_STATES),
         )

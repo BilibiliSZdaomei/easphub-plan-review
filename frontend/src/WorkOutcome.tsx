@@ -1,10 +1,11 @@
 import {useState} from 'react'
 import {ChevronLeft, ChevronRight, Search} from 'lucide-react'
 import {fmt} from './api'
-import {getLanguage,tr} from './i18n'
+import {tr} from './i18n'
 import {label,type CountMap,type FirstRoundCounts,type FirstRoundReport} from './workRecordFields'
 
-export const ratio=(n:number,d:number)=>d?new Intl.NumberFormat(getLanguage(),{style:'percent',maximumFractionDigits:1}).format(n/d):'—'
+import { ratio } from './releaseRate'
+export { ratio }
 
 type Slice={name:string;value:number;ink:string}
 

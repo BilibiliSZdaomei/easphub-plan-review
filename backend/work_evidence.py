@@ -9,12 +9,12 @@ from sqlalchemy import select
 
 from . import releases
 from .db import MaterialEvent, Version
+from .first_release import submission_outcome
 from .governance import effective_input
 from .part_volumes import material_key, volumes_as_of
 from .transport import transport_quantities
 from .table_query import with_material_matches
 from .work_rounds import (
-    FINISHED,
     OPEN,
     Round,
     RoundSource,
@@ -132,15 +132,9 @@ def collect_round(context: RoundSource, volumes, previous_codes, historical_note
         )
         if submitted and not out.efficiency:
             line.first_submission = (material_key(line.code) or item_id) not in previous_codes
-            status = releases.status(row)
-            if released and status in releases.APPROVED:
-                line.submission_outcome = status
-            elif version.state in FINISHED and not (version.state == "APPROVED" and not released):
-                line.submission_outcome = "NOT_RELEASED"
-            elif version.state in OPEN and header.batch_state != "VOID":
-                line.submission_outcome = "AWAITING"
-            else:
-                line.submission_outcome = "UNKNOWN"
+            line.submission_outcome = submission_outcome(
+                version.state, header.batch_state, released, releases.status(row)
+            )
         lines[item_id] = line
     include_reviews = out.s.role != "planner"
     operations = review_operations(events) if include_reviews or out.efficiency else ()

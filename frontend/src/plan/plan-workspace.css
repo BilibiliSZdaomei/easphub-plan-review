@@ -114,12 +114,6 @@
 }
 .flyout-view .column-picker :is(button,.header-defaults) { grid-column:1/-1; }
 .flyout-view .column-picker label { white-space:normal; overflow-wrap:anywhere; font-size:12px; }
-.flyout-progress { width:390px; padding:12px; }
-.flyout-progress :is(.review-counts,p,.review-consequences) { margin:6px 8px; font-size:13px; line-height:1.65; }
-.flyout-progress .review-counts { display:grid; grid-template-columns:1fr 1fr; gap:4px 10px; font-variant-numeric:tabular-nums; }
-.flyout-progress p,.flyout-progress ul { color:var(--ea-secondary); overflow-wrap:anywhere; }
-.flyout-progress h4 { padding-top:10px; border-top:1px solid var(--ea-line); margin:12px 0 4px; font-size:13px; }
-.flyout-progress ul { margin:4px 0; padding-inline-start:17px; }
 .flyout-filters { width:388px; font-variant-numeric:tabular-nums; }
 .filter-matrix { --count:59px; --matrix:minmax(0,1fr) repeat(3,var(--count)); }
 .filter-matrix[data-review=false] { --matrix:minmax(0,1fr) var(--count); }

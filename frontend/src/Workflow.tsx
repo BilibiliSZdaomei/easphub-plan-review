@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react'
+import { ChevronDown, ListFilter } from 'lucide-react'
 import { api, labels } from './api'
 import { systemText, tr } from './i18n'
+import { ToolMenu } from './plan/ToolMenu'
 import './quantity-impact.css'
 
 export function PurposePicker({
+  toolbar = false,
   selected,
   disabled,
   change,
 }: {
+  toolbar?: boolean
   selected: string
   disabled: boolean
   change: (filter: string) => void
@@ -21,32 +25,58 @@ export function PurposePicker({
     BELOW: tr('缺量', 'Shortfall'),
   }
   const parts = selected.startsWith('any:') ? selected.split('/')[0].slice(4).split(',') : []
+  const title = tr('组合待审条件', 'Combine pending filters')
+  const description = parts.map((k) => choices[k]).join(' / ')
+  const picker = (
+    <div className="qa-picker">
+      <span>{tr('符合任一条件，按原顺序', 'Match any, in input order')}</span>
+      {Object.entries(choices).map(([key, name]) => (
+        <button
+          key={key}
+          className="secondary"
+          disabled={disabled}
+          aria-pressed={parts.includes(key)}
+          onClick={() => {
+            const a = parts.includes(key) ? parts.filter((k) => k !== key) : [...parts, key]
+            change(a.length ? 'any:' + a.join(',') + '/pending' : 'all')
+          }}
+        >
+          {name}
+        </button>
+      ))}
+      <button className="text-button" disabled={disabled} onClick={() => change('all')}>
+        {tr('清空', 'Clear')}
+      </button>
+    </div>
+  )
+  if (toolbar) {
+    return (
+      <ToolMenu
+        kind="filters"
+        label={title}
+        description={description || undefined}
+        active={parts.length > 0}
+        disabled={disabled}
+        trigger={
+          <>
+            <ListFilter size={15} />
+            <span>{title}</span>
+            {parts.length > 0 && <b>{parts.length}</b>}
+            <ChevronDown size={14} />
+          </>
+        }
+      >
+        {() => picker}
+      </ToolMenu>
+    )
+  }
   return (
     <details className="qa-purpose">
       <summary>
-        {tr('组合待审条件', 'Combine pending filters')}
-        {parts.length ? ' · ' + parts.map((k) => choices[k]).join(' / ') : ''}
+        {title}
+        {description && ' · ' + description}
       </summary>
-      <div className="qa-picker">
-        <span>{tr('符合任一条件，按原顺序', 'Match any, in input order')}</span>
-        {Object.entries(choices).map(([key, name]) => (
-          <button
-            key={key}
-            className="secondary"
-            disabled={disabled}
-            aria-pressed={parts.includes(key)}
-            onClick={() => {
-              const a = parts.includes(key) ? parts.filter((k) => k !== key) : [...parts, key]
-              change(a.length ? 'any:' + a.join(',') + '/pending' : 'all')
-            }}
-          >
-            {name}
-          </button>
-        ))}
-        <button className="text-button" disabled={disabled} onClick={() => change('all')}>
-          {tr('清空', 'Clear')}
-        </button>
-      </div>
+      {picker}
     </details>
   )
 }

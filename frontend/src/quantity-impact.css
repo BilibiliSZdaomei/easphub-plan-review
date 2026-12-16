@@ -24,8 +24,6 @@
 .qa-purpose summary,.qa-work summary{cursor:pointer;width:fit-content;max-width:100%;font-size:13px;font-weight:550;color:var(--ea-primary,#3369cd)}
 .qa-purpose summary:focus-visible,.qa-work summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .plan-table-panel .qa-purpose{padding:6px 18px 0}
-.qa-consequences{margin:0 0 5px}
-.qa-consequences ul{padding:8px 14px 8px 30px;margin:6px 0;border-inline-start:2px solid var(--ea-primary,#3369cd)}
 .qa-work{font-size:13px;display:grid;gap:8px;margin:14px 0;min-width:0}
 .qa-work details,.qa-work .work-table-scroll{min-width:0;max-width:100%;overflow:auto}
 .qa-work .work-drill{white-space:normal;overflow-wrap:anywhere;text-align:left}

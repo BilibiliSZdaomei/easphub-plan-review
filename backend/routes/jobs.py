@@ -261,6 +261,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
         reviewing = has_role(user, "REVIEWER") and ver.state in ("SUBMITTED", "IN_REVIEW")
         field = data.get("sort_key", "")
         direction = data.get("sort_direction", "asc")
+        rule = db.get(Rule, ver.rule_id)
         rows = query_items(
             ver.items,
             data.get("q", "") if filtered else "",
@@ -270,6 +271,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
             direction,
             reviewing=reviewing,
             version_state=ver.state,
+            package=rule.package,
         )
         warehouse = db.get(Warehouse, batch.warehouse)
         market = market_key(warehouse.market)
@@ -280,7 +282,6 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
             order = "复审优先顺序" if reviewing else "计划原顺序"
         market_tag = market + "_" if market in MARKET_NAMES else ""
         snap = db.get(Snapshot, ver.snapshot_id) if ver.snapshot_id else None
-        rule = db.get(Rule, ver.rule_id)
         job = Job(
             id=uid(),
             kind="export",

@@ -1,6 +1,7 @@
 """Version table reads, on-demand rows, material details, filters and selection."""
 
 import json
+from collections import Counter
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
@@ -26,6 +27,7 @@ from ..exceptions import demand
 from ..governance import apply_governance
 from ..http_compression import PlanReadRoute
 from ..jobs import FILES
+from ..material_tags import TAG_ORDER
 from ..plan_table import TABLE_WINDOW, table_page
 from ..plans import access as plan_access
 from ..plans.counts import version_counts
@@ -265,9 +267,15 @@ def plan_column_options(
     _, version = plan_access.read_projection(db, user, version_id, rows=True)
     # Choices contain only JSON primitives. Avoid recursively re-encoding every
     # field of up to 10,000 entries before writing the response.
-    return JSONResponse(
-        {"options": column_choices(version.items, column, q, filter, column_filters, version.state)}
-    )
+    tags = Counter() if column == "material_name" else None
+    package = db.get(Rule, version.rule_id).package if tags is not None or "material_name" in column_filters else None
+    result = {"options": column_choices(
+        version.items, column, q, filter, column_filters, version.state, package=package, tag_counts=tags
+    )}
+    if tags is not None:
+        order = dict.fromkeys([*TAG_ORDER, *sorted(t for t in tags if t), ""])
+        result["tag_options"] = [{"value": t, "count": tags[t]} for t in order if t in tags]
+    return JSONResponse(result)
 
 
 @router.get("/versions/{version_id}/material-basis")
@@ -335,6 +343,7 @@ def select_rows(
                     sort_direction,
                     reviewing=has_role(user, "REVIEWER") and ver.state in ("SUBMITTED", "IN_REVIEW"),
                     version_state=ver.state,
+                    package=db.get(Rule, ver.rule_id).package if "material_name" in column_filters else None,
                     snapshot=read_snapshot(db, ver),
                 )
             ]

@@ -12,7 +12,7 @@ from .http_runtime import install_http, mount_ui
 from .jobs import start_workers
 from .mail_delivery import router as mail_router
 from .plan_table import TABLE_WINDOW as TABLE_WINDOW
-from .routes import accounts, batches, fulfillment, health, history, jobs, notifications, review, session, table
+from .routes import accounts, batches, dms, fulfillment, health, history, jobs, notifications, review, session, table
 from .settings import API_PREFIX, BASE_PATH, DEMO, DEPLOY_ENV
 
 
@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="计划审核",
-        version="2.7.3",
+        version="2.8.0",
         lifespan=lifespan,
         docs_url=BASE_PATH + "/api/docs" if DEPLOY_ENV == "local" else None,
         openapi_url=BASE_PATH + "/api/openapi.json",
@@ -49,6 +49,7 @@ def create_app() -> FastAPI:
     for router in (
         session.router,
         batches.router,
+        dms.router,
         history.router,
         table.router,
         fulfillment.router,

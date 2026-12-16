@@ -273,6 +273,9 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
     for key,title in outcome_columns:
         width=26 if key=='plan_outcome' or key.startswith('historical_') else 20
         display_columns.append(Column(len(display_columns)+1,key,title,style_source.header_style,(),width,False))
+    # Keep all imported cells and versioned formulas at their original positions.
+    display_columns.append(Column(len(display_columns)+1, 'material_tags', '特殊物料标签',
+                                  style_source.header_style, (), 36, False))
     outcomes={key for key,_ in outcome_columns}
     styles = []
     for j,col in enumerate(display_columns,1):
@@ -286,6 +289,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         cell._style=row_style(main,col.header_style)
         if key == 'adjusted_plan':
             cell.comment = Comment('调整后的海运数量。计划员重新导入时，选择“采用全部调整量”或逐行勾选后，才会更新正式海运计划。\nRevised sea quantity. Choose the revisions to apply when reimporting the plan.', '计划审核')
+        elif key == 'material_tags':
+            cell.comment = Comment('本版物料名称下的特殊标签，多个标签用顿号分隔。可用文本筛选中的“包含”查找单个标签。空白表示无标签。','计划审核')
         elif notes.get(key): cell.comment=Comment(notes[key],'计划审核')
         if col.width is not None or col.hidden:
             dim=main.column_dimensions[get_column_letter(j)]
@@ -386,6 +391,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 main_cache[cell.coordinate]=ws_cache[audit.coordinate]
             elif key=='advice' and audit is None:
                 link(cell,ws[f'{columns["quantity_status"]}{index}'],main_cache,ws_cache.get(f'{columns["quantity_status"]}{index}'))
+            elif key == 'material_tags':
+                literal(cell, audit.value)
             elif key in outcomes:
                 # Frozen version dispositions must not change when someone edits a requested quantity in Excel.
                 literal(cell,audit.value,key!='plan_outcome')

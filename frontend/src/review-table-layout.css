@@ -24,39 +24,23 @@
 }
 .plan-table-panel .layout-table :is(td,th) { padding-inline: 9px; }
 .plan-table-panel .layout-table th { padding-right: 11px; }
-/* Keep the selection gutter and material identifiers on an opaque layer while scrolling. */
+/* Keep pinned columns on an opaque layer while scrolling. */
 .plan-table-panel .plan-scroll { isolation:isolate; padding-inline:0; background:var(--ea-base); }
 .plan-query-strip { position:relative; z-index:1; flex:none; height:0; pointer-events:none; }
 .plan-query-strip .brand-wait-track { position:absolute; inset:0 0 auto; width:100%; height:2px; }
 .plan-read-error { display:flex; align-items:center; gap:12px; padding:6px 14px; color:var(--ea-danger); }
-.plan-table-panel .layout-table :is(td,th).check-cell { position:sticky; left:0; }
-.plan-table-panel .layout-table tbody :is(.check-cell,.material-col,.material-code-col) {
-  z-index:2; background:var(--row-bg,var(--ea-base)); background-clip:border-box;
+/* The same column descriptor drives sticky offsets in headers and virtualized rows. */
+.plan-table-panel .layout-table thead th:not([data-frozen]) { left:auto; z-index:3; }
+.plan-table-panel .layout-table tbody td:is(.material-code-col,.material-col,.check-cell):not([data-frozen]) {
+  position:static; left:auto; z-index:auto;
 }
-.plan-table-panel .layout-table thead :is(.check-cell,.material-col,.material-code-col) {
-  background:var(--ea-base); background-clip:border-box;
+.plan-table-panel .layout-table tr > :is(td,th)[data-frozen] {
+  position:sticky; left:0; z-index:2; background-clip:border-box;
 }
-/* Cover the fractional-pixel seam between pinned tracks at non-integer zoom. */
-.plan-table-panel .layout-table[data-pin-code="true"] .check-cell {
-  box-shadow:1px 0 0 var(--row-bg,var(--ea-base));
-}
-.plan-table-panel .layout-table :is(td,th).material-code-col {
-  left: var(--check-width);
-}
-.plan-table-panel .layout-table :is(td,th).material-col {
-  left: calc(var(--check-width) + var(--width-material_code));
-  position: sticky;
-}
-.plan-table-panel .layout-table thead :is(.check-cell,.material-code-col,.material-col) { z-index: 4; }
-.plan-table-panel .layout-table[data-pin-name="false"] th.material-col,
-.plan-table-panel .layout-table[data-pin-code="false"] th.material-code-col { left:auto; z-index: 3; }
-.plan-table-panel .layout-table[data-pin-name="false"] td.material-col,
-.plan-table-panel .layout-table[data-pin-code="false"] td.material-code-col { position: static; }
-.plan-table-panel .layout-table[data-pin-name="true"] .material-col::before,
-.plan-table-panel .layout-table[data-pin-name="false"][data-pin-code="true"] .material-code-col::before,
-.plan-table-panel .layout-table[data-pin-code="false"] .check-cell::before {
-  content:""; position:absolute; inset-block:0; inset-inline-end:0; width:1px;
-  background:var(--ea-border); pointer-events:none;
+.plan-table-panel .layout-table thead th[data-frozen] { z-index:5; }
+.plan-table-panel .layout-table :is(th,td)[data-frozen="edge"]::before {
+  content:""; position:absolute; inset:0 0 0 auto; width:1px;
+  background:var(--ea-border-strong); pointer-events:none;
 }
 .plan-table-panel .layout-table thead th {
   --heading-height:var(--review-header-height,48px);
@@ -210,11 +194,11 @@
 .column-picker .header-defaults { margin-block-end:6px; }
 .plan-table-panel .layout-table td.numeric-col { padding-inline:5px; }
 .layout-table .review-number { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.layout-table[data-review-actions="true"][data-pin-actions="true"] .review-actions {
+.plan-table-panel .layout-table[data-pin-actions="true"] .review-actions {
   position:sticky; right:0; z-index:2;
   box-shadow:inset 1px 0 var(--ea-line), -4px 0 6px -6px var(--ea-muted);
 }
-.layout-table[data-review-actions="true"][data-pin-actions="true"] th.review-actions {
+.plan-table-panel .layout-table[data-pin-actions="true"] thead th.review-actions {
   z-index:4; background:var(--ea-base);
 }
 .layout-table tbody tr { --row-rest:var(--ea-base); --row-bg:var(--row-rest); }

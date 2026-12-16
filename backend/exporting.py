@@ -9,6 +9,7 @@ from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook.properties import CalcProperties
 from .rules import number, default_package, corrected_v3, is_v3_1130, FLAG_LABELS, PARAM_LABELS, MODEL_V2, MODEL_V3, REASON_LABELS
+from .material_tags import CLASS_GROUPS, material_tags
 from .table_query import decision_label
 from .governance import effective_input
 from .v4 import minimum_stock
@@ -52,7 +53,6 @@ V2_COLUMNS = [
     ('delay_replenishment', '建议延迟补货'), ('advice', '审批建议'), ('source_note', '备注'),
 ]
 
-CLASS_GROUPS = (('small','小件'),('no_stock','不备货'),('manual','用品精品'),('maintenance','保养件'),('dangerous','危包'))
 
 
 def write_v3_rule_inputs(params, calc, package):
@@ -224,6 +224,7 @@ def export_workbook(payload, files=None, *, append_activity=None):
         columns.append(('open_order_net_qty','未清（在途+在订-缺货）'))
     if current_v4:
         columns += [('local_abc','本地ABC'),('large_value_flag','高单价大体积识别')]
+    columns = [*columns, ('material_tags','特殊物料标签')]
     column_letters = {key:get_column_letter(index) for index,(key,_) in enumerate(columns,1)}
     ws.append([label for _,label in columns]);params.append(['参数','值','字段'])
     param_refs={}
@@ -245,6 +246,7 @@ def export_workbook(payload, files=None, *, append_activity=None):
             'original_status':r['quantity_status'],'original_data':r['data_status'],'original_lower':r['lower'],'original_upper':r['upper'],'original_future':r['future_qty'],
             'submission_reason':o.get('reason'),'submission_user':o.get('user_name'),'submission_at':o.get('at'),'final_exception':d.get('reason') if d.get('forced') else None,
             'pipeline_days':None,'future_days':None,'is_key_model':'是' if i.get('is_key_model') is True else '否' if i.get('is_key_model') is False else None}
+        values['material_tags'] = '、'.join(material_tags(row, package, source=i)) or None
         values['plan_outcome'] = basis['label']
         for transport in ('sea','air'):
             qty=n(i.get(transport+'_plan_qty'))
@@ -446,6 +448,7 @@ def export_workbook(payload, files=None, *, append_activity=None):
         for col in range(1,sheet.max_column+1):sheet.column_dimensions[get_column_letter(col)].width=20
     for col in ('B','O','P','S','AS','AV'):ws.column_dimensions[col].width=34
     if v2: ws.column_dimensions['BD'].width = 46
+    ws.column_dimensions[column_letters['material_tags']].width = 36
     ws.column_dimensions['AH'].width=34;ws.column_dimensions['AI'].width=34
     meta.column_dimensions['A'].width=25;meta.column_dimensions['B'].width=105;params.column_dimensions['A'].width=30
     from .export_layout import add_business_sheet

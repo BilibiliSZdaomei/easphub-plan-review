@@ -36,25 +36,6 @@ function readWidths(storageKey:string):Widths|null {
     return Object.fromEntries(Object.entries(value).filter((pair):pair is [string,number]=>Number.isFinite(pair[1])))
   } catch {return null}
 }
-function updatePinning(table:HTMLTableElement, check:number, code:number, name:number, resizedKey?:string) {
-  const scroll=table.parentElement
-  if(!scroll || table.dataset.resizing)return
-  const available=scroll.clientWidth
-  const pinnedFlag=resizedKey==='material_code'?'pinCode':resizedKey==='material_name'?'pinName':null
-  const anchor=pinnedFlag && table.dataset[pinnedFlag]==='true' ? table.tHead?.querySelector<HTMLElement>(`th[data-col="${resizedKey}"]`) : null
-  const edge=anchor?.getBoundingClientRect().right
-  // A growing frozen column may need to unpin. Keep its divider in view.
-  // Re-pin a previously scrolling column only once it reaches its home position.
-  const canPin=(flag:'pinCode'|'pinName')=>scroll.scrollLeft<=0 || table.dataset[flag]!=='false'
-  table.dataset.pinCode = String(check+code <= available*0.55 && canPin('pinCode'))
-  table.dataset.pinName = String(table.dataset.pinCode==='true' && check+code+name <= available*0.55 && canPin('pinName'))
-  table.dataset.pinActions = String(available >= 760)
-  if(anchor && edge!==undefined && pinnedFlag && table.dataset[pinnedFlag]==='false'){
-    const bounds=anchor.getBoundingClientRect()
-    scroll.scrollLeft+=(bounds.right-edge)/(bounds.width/anchor.offsetWidth || 1)
-  }
-}
-
 export function useReviewWidths(owner:string, preset:string, view:string, columns:Column[], check:number, actions:number, editable:boolean) {
   const prefix='plan-review-widths-v1:'+owner+':'
   const storageKey='plan-review-widths-v2:'+owner+':'+preset
@@ -99,8 +80,9 @@ export function useReviewWidths(owner:string, preset:string, view:string, column
   const widths:Widths = Object.fromEntries(columns.map(c=>[c.key,widthFor(c,saved,editable)]))
   const [available,setAvailable]=useState(0)
   let total = check + actions + Object.values(widths).reduce((a,b)=>a+b,0)
-  // Distribute unused desktop space across unsized columns, keeping pinned offsets in pixels.
-  if(preset==='quick' && available>total){
+  // Showing a hidden column switches a compact sheet to a custom view. Keep the
+  // action rail narrow in both views, and preserve every manually sized track.
+  if((preset==='quick'||preset==='custom') && available>total){
     const flexible=Object.keys(widths).filter(key=>!(key in saved))
     const base=flexible.reduce((sum,key)=>sum+widths[key],0)
     const extra=available-total
@@ -110,21 +92,15 @@ export function useReviewWidths(owner:string, preset:string, view:string, column
       total+=add
     }
   }
-  const pinCode = widths.material_code || 0, pinName = widths.material_name || 0
   useLayoutEffect(()=>{
-    const table=tableRef.current, parent=table?.parentElement
-    if(!table || !parent) return
-    const sync=()=>{
-      setAvailable(parent.clientWidth)
-      updatePinning(table,check,pinCode,pinName)
-    }
+    const parent=tableRef.current?.parentElement
+    if(!parent) return
+    const sync=()=>setAvailable(parent.clientWidth)
     sync()
     const observer=new ResizeObserver(sync)
     observer.observe(parent)
-    const onScroll=()=>{if(parent.scrollLeft===0)sync()}
-    parent.addEventListener('scroll',onScroll,{passive:true})
-    return ()=>{observer.disconnect();parent.removeEventListener('scroll',onScroll)}
-  },[check,pinCode,pinName])
+    return ()=>observer.disconnect()
+  },[])
   const style = {width:total,'--check-width':check+'px','--review-header-height':height+'px', ...Object.fromEntries(
     Object.entries(widths).map(([key,value])=>['--width-'+key,value+'px'])
   )} as CSSProperties
@@ -143,7 +119,6 @@ export function useReviewWidths(owner:string, preset:string, view:string, column
     const next={...saved,[key]:width}
     if(width===widthFor(column,{},editable)) delete next[key]
     preview(key,width)
-    if(tableRef.current)updatePinning(tableRef.current,check,key==='material_code'?width:pinCode,key==='material_name'?width:pinName,key)
     save(next)
   }
   function previewHeight(value:number){tableRef.current?.style.setProperty('--review-header-height',value+'px')}
@@ -155,7 +130,7 @@ export function useReviewWidths(owner:string, preset:string, view:string, column
     save({})
     saveHeight(defaultHeight)
   }
-  return {tableRef,style,widths,preview,resize,height,previewHeight,saveHeight,resetDimensions,reset:()=>save({}),customized:Object.keys(saved).length>0}
+  return {tableRef,style,widths,available,preview,resize,height,previewHeight,saveHeight,resetDimensions,reset:()=>save({}),customized:Object.keys(saved).length>0}
 }
 
 type ResizeProps = {column:Column; width:number; editable:boolean; preview:(key:string,width:number)=>void; resize:(key:string,width:number)=>void}

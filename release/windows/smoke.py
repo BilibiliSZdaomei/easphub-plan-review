@@ -153,7 +153,7 @@ def smoke(archive, workdir):
                 fetch('api/v1/sessions/current',headers={'X-CSRF-Token':session['csrf']},method='DELETE')
                 with sqlite3.connect((data/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
                     assert db.execute('SELECT count(*) FROM users').fetchone()[0] == 1
-                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0024',)
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0025',)
                     assert db.execute('SELECT count(*) FROM workflow_mail').fetchone() == (0,)
                     assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v4_revision') FROM rules WHERE active=1").fetchall() == [('V4', '2026-12-12')]
             finally:
@@ -189,7 +189,7 @@ def smoke(archive, workdir):
     assert account_rows(data) == account_rows(recovered)
     print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
-                      'template_and_assets':'plan,v2,v3-1130,v4-1211,standard,en','schema':'0024','fresh_rule':'V4-1212',
+                      'template_and_assets':'plan,v2,v3-1130,v4-1211,standard,en','schema':'0025','fresh_rule':'V4-1212',
                       'admin_usage': True,'smtp_status': True,'account_restore':'two imports matched original',
                       'port':port,'size':archive.stat().st_size,
                       'sha256':sha256(archive.read_bytes()).hexdigest()}))

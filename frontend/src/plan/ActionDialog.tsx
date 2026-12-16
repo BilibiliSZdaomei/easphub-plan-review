@@ -71,6 +71,10 @@ export default function ActionDialog({
   const names: Record<string, string> = {
     return: splitCount ? tr('放行并退回', 'Release and return') : systemText('退回计划'),
     review: tr(`复审所选 ${count} 行`, `Review ${count} selected rows`),
+    resetReview: tr(
+      `将 ${reviewMeta.reviewed} 行恢复为待审？`,
+      reviewMeta.reviewed === 1 ? 'Reopen this row for review?' : `Reopen ${reviewMeta.reviewed} rows for review?`,
+    ),
     reason: systemText('批量填写说明'),
     delete: systemText('移除所选计划行'),
     void: systemText('作废计划'),
@@ -146,6 +150,39 @@ export default function ActionDialog({
               }
             }}
           >
+            {kind === 'resetReview' && (
+              <>
+                <div className="qa-impact">
+                  <p>
+                    {reviewMeta.codes.join(tr('、', ', '))}
+                    {reviewMeta.reviewed > reviewMeta.codes.length && tr(' 等', ' …')}
+                  </p>
+                  <strong>
+                    {tr('批准', 'Approved')} {reviewMeta.approved}
+                    {' · '}
+                    {tr('例外批准', 'Exception approved')} {reviewMeta.exception}
+                    {' · '}
+                    {tr('不批准', 'Rejected')} {reviewMeta.rejected + reviewMeta.returned}
+                  </strong>
+                  {reviewMeta.pending > 0 && (
+                    <p>
+                      {tr(
+                        `另有 ${reviewMeta.pending} 行已是待审，保持不变。`,
+                        reviewMeta.pending === 1
+                          ? 'One pending row will stay unchanged.'
+                          : `${reviewMeta.pending} pending rows will stay unchanged.`,
+                      )}
+                    </p>
+                  )}
+                </div>
+                <p>
+                  {tr(
+                    '原决定和备注保留在操作记录中。可用「撤销」恢复。',
+                    'Previous decisions and notes remain in the activity log. Undo restores them.',
+                  )}
+                </p>
+              </>
+            )}
             {kind === 'return' && (
               <p>
                 {splitCount
@@ -223,7 +260,9 @@ export default function ActionDialog({
                 <ReviewPendingLabel busy={busy} waiting={systemText('正在处理…')}>
                   {kind === 'return' && splitCount
                     ? tr('确认放行并退回', 'Confirm release and return')
-                    : systemText('确认')}
+                    : kind === 'resetReview'
+                      ? tr('恢复为待审', 'Mark as pending')
+                      : systemText('确认')}
                 </ReviewPendingLabel>
               </button>
             </div>

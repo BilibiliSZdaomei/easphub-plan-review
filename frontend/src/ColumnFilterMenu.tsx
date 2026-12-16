@@ -1,13 +1,15 @@
 import {getLanguage, systemText, tr} from './i18n'
 import {api} from './api'
 import {tableDisplay} from './planMessages'
-import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
+import {type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {X} from 'lucide-react'
+import {MaterialTagFilter, tagLabel, type TagOption} from './plan/MaterialTagFilter'
 import './column-filter.css'
 
 type Column = {key:string; label:string; type:string}
 type Props = {
+  columnStyle?:ReactNode
   column:Column; anchor:HTMLButtonElement; optionsPath:string; filters:Record<string,any>; revision:number; rule:Record<string,any>
   sortDirection?:string; onClose:()=>void; onApply:(rule:Record<string,unknown>|null)=>void; onSort:(dir:'asc'|'desc'|null)=>void
 }
@@ -16,6 +18,11 @@ const textOps = [['contains','包含'],['not_contains','不包含'],['eq','等�
 const blankOps = [['only','为空'],['exclude','不为空']]
 
 export function describeFilter(key:string,rule:Record<string,any>):string{
+  if(key==='material_name' && rule.tags?.length){
+    const {tags,tag_match,...name} = rule
+    const labels = tags.map(tagLabel).join(tag_match==='all'?tr(' 且 ',' and '):tr(' 或 ',' or '))
+    return Object.keys(name).length ? labels+' · '+describeFilter(key,name) : labels
+  }
   if(rule.conditions)return rule.conditions.map((part:Record<string,any>)=>describeFilter(key,part)).join(rule.join==='or'?tr(' 或 ',' or '):tr(' 且 ',' and '))
   if(rule.values){
     if(!rule.values.length)return tr('未选值','No values')
@@ -44,8 +51,12 @@ function ConditionFields({condition,update,numeric,unit}:{condition:Condition;up
       value={term} maxLength={200} onChange={e=>update({term:e.target.value,lang:getLanguage()})}/>}
   </div>
 }
-export default function ColumnFilterMenu({column, anchor, optionsPath, filters, revision, rule, sortDirection, onClose, onApply,onSort}:Props){
+export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPath, filters, revision, rule, sortDirection, onClose, onApply,onSort}:Props){
   const menu = useRef<HTMLFormElement>(null)
+  const isName = column.key === 'material_name'
+  const [tagOptions,setTagOptions] = useState<TagOption[]>([])
+  const [tags,setTags] = useState<string[]>(rule.tags ?? [])
+  const [matchAll,setMatchAll] = useState(rule.tag_match === 'all')
   const isNumeric = column.type === 'number'
   const isEnum = column.type === 'enum'
   const percent = column.key === 'replacement_rate'
@@ -73,7 +84,7 @@ export default function ColumnFilterMenu({column, anchor, optionsPath, filters, 
     const controller=new AbortController()
     setLoading(true);setLoadError('');setOptions([])
     api(optionsPath,filters,'POST',undefined,controller.signal).then(result=>{
-      if(!controller.signal.aborted){setOptions(result.options);setLoading(false)}
+      if(!controller.signal.aborted){setOptions(result.options);setTagOptions(result.tag_options ?? []);setLoading(false)}
     }).catch(err=>{if(!controller.signal.aborted){setLoadError(err.message);setLoading(false)}})
     return ()=>controller.abort()
   },[optionsPath,filters,revision,retry])
@@ -99,9 +110,6 @@ export default function ColumnFilterMenu({column, anchor, optionsPath, filters, 
     const table=anchor.closest('table')
     if(!el||!grid||!table)return
     const cell=anchor.closest('th')
-    const name=table.querySelector<HTMLElement>('th.material-col')
-    const code=table.querySelector<HTMLElement>('th.material-code-col')
-    const check=table.querySelector<HTMLElement>('th.check-cell')
     const actions=table.querySelector<HTMLElement>('th.review-actions')
     const position=()=>{
       const rect=anchor.getBoundingClientRect()
@@ -110,8 +118,8 @@ export default function ColumnFilterMenu({column, anchor, optionsPath, filters, 
       const height=document.documentElement.clientHeight
       // A header under a frozen column is no longer a visible anchor. Closing
       // here must not focus it again, or the grid will jump back horizontally.
-      const frozen=table.dataset.pinName==='true'?name:table.dataset.pinCode==='true'?code:check
-      const pinned=(cell===name&&table.dataset.pinName==='true')||(cell===code&&table.dataset.pinCode==='true')
+      const frozen=table.querySelector<HTMLElement>('th[data-frozen="edge"]')
+      const pinned=cell?.hasAttribute('data-frozen')
       const leftEdge=pinned?bounds.left:frozen?.getBoundingClientRect().right??bounds.left
       const rightEdge=table.dataset.pinActions==='true'?actions?.getBoundingClientRect().left??bounds.right:bounds.right
       if(!rect.width||rect.right<=leftEdge||rect.left>=rightEdge||
@@ -168,22 +176,26 @@ export default function ColumnFilterMenu({column, anchor, optionsPath, filters, 
       }
       next=rules.length===2?{join,conditions:rules}:rules[0]||null
     }
+    if(isName && tags.length)next={...next,tags,...(matchAll?{tag_match:'all'}:{})}
     anchor.focus({preventScroll:true})
     onApply(next)
   }
   const unit=percent?(getLanguage()==='en'?' (%)':'（%）'):''
-  return createPortal(<form className="column-filter-menu" ref={menu} role="dialog" aria-label={systemText("筛选 ")+systemText(column.label)}
+  return createPortal(<form className="column-filter-menu" data-material-name={isName || undefined} ref={menu} role="dialog" aria-label={systemText("筛选 ")+systemText(column.label)}
     onSubmit={e=>{e.preventDefault();apply()}} onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.stopPropagation();close()}}}>
     <div className="column-filter-heading"><strong>{systemText(column.label)}</strong><button type="button" className="icon-button" aria-label={systemText("关闭筛选")} onClick={close}><X size={15}/></button></div>
+    {columnStyle}
     <div className="filter-sort">{(['asc','desc'] as const).map(dir=><button type="button" key={dir} aria-pressed={sortDirection===dir} onClick={()=>{anchor.focus({preventScroll:true});onSort(dir)}}>{dir==='asc'?'↑ ':'↓ '}{systemText(dir==='asc'?'升序':'降序')}</button>)}
       {sortDirection&&<button type="button" onClick={()=>{anchor.focus({preventScroll:true});onSort(null)}}>{tr('清除排序','Clear sort')}</button>}
     </div>
+    {isName && <MaterialTagFilter loading={loading} failed={Boolean(loadError)} options={tagOptions} tags={tags} matchAll={matchAll}
+      onChange={(next,all)=>{setTags(next);setMatchAll(all)}} />}
     {!isEnum&&<div className="filter-modes" role="group" aria-label={tr('筛选方式','Filter mode')}>
-      <button type="button" aria-pressed={mode==='values'} onClick={()=>setMode('values')}>{tr('按值','By value')}</button>
+      <button type="button" aria-pressed={mode==='values'} onClick={()=>setMode('values')}>{isName?tr('按名称','By name'):tr('按值','By value')}</button>
       <button type="button" aria-pressed={mode==='condition'} onClick={()=>setMode('condition')}>{isNumeric?tr('数字条件','Number filters'):tr('文本条件','Text filters')}</button>
     </div>}
     {mode==='values' ? <>
-      <input aria-label={systemText("查找筛选选项")} placeholder={systemText("查找选项")} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100)}}/>
+      <input aria-label={systemText("查找筛选选项")} placeholder={isName?tr("查找物料名称","Search material names"):systemText("查找选项")} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100)}}/>
       <label className="filter-check select-values"><input type="checkbox" disabled={!found.length} checked={allFound}
         ref={el=>{if(el)el.indeterminate=!allFound&&found.some(opt=>checked.has(opt.value))}}
         onChange={e=>{if(!needle&&e.target.checked)setChoice(null);else toggle(found.map(opt=>opt.value),e.target.checked)}}/>{needle?systemText("选择搜索结果"):systemText("全选")}</label>

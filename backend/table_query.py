@@ -5,7 +5,8 @@ import re
 from collections import Counter
 from fastapi import HTTPException
 from .adapters import MAX_ROWS
-from .rules import number, FLAG_LABELS, submission_issues, match_material_type
+from .rules import number, FLAG_LABELS, submission_issues
+from .material_tags import material_tags, with_material_matches
 from .exceptions import approval_status, business_warnings
 from .governance import effective_input
 
@@ -111,21 +112,13 @@ def display_row(row, version_state=None):
         values['on_hand_months']=values['future_days']='无销量'
     return values
 
-def with_material_matches(row, package):
-    if row['result'].get('basis_pending') and package is not None:
-        # A quantity-only plan has no inventory calculation, but its frozen
-        # standard can still identify material types from a code or name.
-        hits, override = match_material_type(effective_input(row), package)
-        return {**row, 'result':{**row['result'], 'matched_keywords':hits, 'override':override}}
-    return row
-
-
 def table_item(row, version_state, compact=False, package=None):
     row = with_material_matches(row, package)
     source = effective_input(row)
     values = display_row(row, version_state)
+    tags = material_tags(row, source=source)
     if not compact:
-        return {**row, 'input':source, 'table_values':values, 'approval_status':approval_status(row['result'])}
+        return {**row, 'material_tags':tags, 'input':source, 'table_values':values, 'approval_status':approval_status(row['result'])}
     # The drawer loads its own full item. Omit history, snapshots and repeated
     # calculation inputs from the paged table response, especially for 全部.
     input_keys = ('material_code','material_name','material_abc','large_value_flag','quantity_step','sea_plan_qty','air_plan_qty')
@@ -133,7 +126,7 @@ def table_item(row, version_state, compact=False, package=None):
     item = {key:row[key] for key in ('id','decision','return_requested','return_reason','return_response') if key in row}
     if row.get('submission_override'):
         item['submission_override'] = {'mode':row['submission_override'].get('mode')}
-    return {**item, 'input':{k:source[k] for k in input_keys if k in source},
+    return {**item, 'material_tags':tags, 'input':{k:source[k] for k in input_keys if k in source},
             'result':{k:row['result'][k] for k in result_keys if k in row['result']},
             'table_values':{k:values[k] for k in TYPES if k in values}}
 
@@ -142,6 +135,14 @@ def parse_filters(filters):
     except (ValueError,TypeError):raise HTTPException(422,'表头筛选格式无效')
     if not isinstance(filters,dict) or set(filters)-set(TYPES):raise HTTPException(422,'筛选字段无效')
     for key,rule in filters.items():
+        if key == 'material_name' and isinstance(rule, dict) and ('tags' in rule or 'tag_match' in rule):
+            tags = rule.get('tags')
+            if (not isinstance(tags, list) or not 1 <= len(tags) <= MAX_ROWS
+                    or any(not isinstance(t, str) or len(t) > 32767 for t in tags)
+                    or rule.get('tag_match', 'any') not in ('any', 'all')
+                    or (rule.get('tag_match') == 'all' and '' in tags)):
+                raise HTTPException(422, '特殊物料标签筛选无效')
+            rule = {k:v for k,v in rule.items() if k not in ('tags', 'tag_match')}
         if isinstance(rule,dict) and 'conditions' in rule:
             terms=rule['conditions']
             if (set(rule)!={'conditions','join'} or TYPES[key]=='enum' or rule['join'] not in ('and','or')
@@ -299,9 +300,12 @@ def _search_terms(items):
             for i in map(effective_input, items)]
 
 
-def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None,*,snapshot=None):
+def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None,*,snapshot=None,package=None):
     filters={key:({**rule,'values':{option_key(v,TYPES[key]) for v in rule['values']}} if 'values' in rule else rule)
              for key,rule in parse_filters(column_filters).items()}
+    name_filter = filters.get('material_name', {})
+    selected_tags = set(name_filter.get('tags', ()))
+    require_all = name_filter.get('tag_match') == 'all'
     if sort_key and sort_key not in TYPES:raise HTTPException(422,'排序字段无效')
     if sort_direction not in ('asc','desc'):raise HTTPException(422,'排序方向无效')
     group,_,review_filter=filter.partition('/')
@@ -347,6 +351,11 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
         # Selecting several displayed labels is a union, as for other checklists.
         status_labels=tuple(dict.fromkeys(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v)) if 'status' in fields else ()
         failed=[key for key,rule in filters.items() if not matches_rule(status_labels if key=='status' else values.get(key), TYPES[key], rule)]
+        if selected_tags and 'material_name' not in failed and (not failed or facets):
+            tags = material_tags(row, package, source=i) or ('',)
+            matched = selected_tags.issubset(tags) if require_all else not selected_tags.isdisjoint(tags)
+            if not matched:
+                failed.append('material_name')
         if facets is not None and len(failed) <= 1:
             # Each dropdown reflects the other active conditions while allowing its own selection to be changed.
             for key in failed or facets:
@@ -374,17 +383,24 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
     return rows
 
 
-def column_choices(items, key, search, tab, rules, version_state):
+def column_choices(items, key, search, tab, rules, version_state, *, package=None, tag_counts=None):
     if key not in TYPES:
         raise HTTPException(422,'筛选字段无效')
     counts = Counter()
     other_rules = {k:v for k,v in rules.items() if k!=key}
-    if not other_rules and not search and tab == 'all' and key in _SOURCE_COLUMNS:
+    if key == 'material_name' and tag_counts is not None:
+        # Name choices and tag counts both exclude this column's own filter.
+        candidates = query_items(items, search, tab, other_rules, version_state=version_state, package=package)
+        for row in candidates:
+            source = effective_input(row)
+            counts[str(source.get(key) or '')] += 1
+            tag_counts.update(material_tags(row, package, source=source) or ('',))
+    elif not other_rules and not search and tab == 'all' and key in _SOURCE_COLUMNS:
         for item in items:
             value = item['result'].get(key, effective_input(item).get(key))
             counts['' if value is None else str(value)] += 1
     else:
-        query_items(items,search,tab,other_rules,version_state=version_state,facets={key:counts})
+        query_items(items,search,tab,other_rules,version_state=version_state,facets={key:counts},package=package)
     kind = TYPES[key]
     choices = {}
     for raw, count in counts.items():

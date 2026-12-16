@@ -93,7 +93,7 @@ def _returned_preview(rows):
 
 
 def enqueue(db,event,kind,batch,version,actor,*,reviewed_version=None,approved_count=0,rejected_count=0,
-            flagged_count=0,reason='',attention_count=None):
+            flagged_count=0,reason='',attention_count=None,reminder_revision=None):
     audience = event.payload['audience']
     if not audience:
         return
@@ -114,6 +114,8 @@ def enqueue(db,event,kind,batch,version,actor,*,reviewed_version=None,approved_c
                 'row_count':counts['total'],'reviewed_count':counts['reviewed'],'pending_count':counts['pending'],
                 'approved_count':approved_count,'rejected_count':rejected_count,'flagged_count':flagged_count,
                 'released_total':int(previously_released) + approved_count}
+    if reminder_revision is not None:
+        snapshot['reminder_revision'] = reminder_revision
     if attention_count is not None:
         snapshot['attention_count'] = attention_count
     submitter_details = {'reason': reason}

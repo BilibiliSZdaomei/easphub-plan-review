@@ -5,7 +5,9 @@ import {
   History,
   ChevronDown,
   Copy,
+  FileClock,
   FileSpreadsheet,
+  RotateCcw,
   Save,
   SlidersHorizontal,
   Upload,
@@ -18,6 +20,7 @@ import { api, completedStates, date, planStateLabel, waitJob } from './api'
 import BasisDialog from './BasisDialog'
 import ConfirmationDialog from './ConfirmationDialog'
 import CopyPlan from './CopyPlan'
+import { ReviewNudge } from './plan/ReviewNudge'
 import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
 import { getLanguage, systemMessage, systemText, tr } from './i18n'
@@ -38,12 +41,14 @@ import { usePlanProjection } from './plan/usePlanProjection'
 import { useQuickReview } from './plan/useQuickReview'
 import { useReviewSync } from './plan/useReviewSync'
 import { followsWorkflow, reviewAccess, reviewOutcome, type PlanDestination, type PlanDialog } from './plan/workflow'
-import { ReviewConsequences, WorkflowActions } from './plan/WorkflowActions'
+import { WorkflowActions } from './plan/WorkflowActions'
 import { FocusControls, usePlanFocus } from './PlanFocus'
 import { planMessage } from './planMessages'
 import { PlanOverviewSummary } from './PlanOverview'
 import { PlanHistoryControls, useQuantityDraft, type HistoryDirection } from './PlanUndo'
 import { saved as readPreference, remember } from './preferences'
+import { appearanceKey, readAppearance, type Appearance } from './plan/columnAppearance'
+import { ColumnSettings } from './plan/ColumnSettings'
 import ReleasedLines from './ReleasedLines'
 import ReviewLedger from './ReviewLedger'
 import ReviewPendingLabel from './ReviewPendingLabel'
@@ -64,7 +69,7 @@ import VersionHistory from './VersionHistory'
 import WarehouseLabel from './WarehouseLabel'
 import { PurposePicker, ReturnChanges } from './Workflow'
 import { PlanCommands } from './plan/PlanCommands'
-import { readView, viewColumns, viewPreferenceKey } from './plan/tableViews'
+import { readView, sameColumns, viewColumns, viewPreferenceKey } from './plan/tableViews'
 import { PlanFilters } from './plan/PlanFilters'
 import './plan/plan-workspace.css'
 import './plan/review-workspace.css'
@@ -129,9 +134,9 @@ export default function PlanView({
     },
     [],
   )
-  const [workingOn, setWorkingOn] = useState<'claim' | 'selection' | 'allRows' | 'save' | 'detail' | null>(
-    null,
-  )
+  const [workingOn, setWorkingOn] = useState<
+    'claim' | 'selection' | 'resetReview' | 'allRows' | 'save' | 'detail' | null
+  >(null)
   const draft = useQuantityDraft()
   const edits = draft.edits
   // A local redo stays anchored to the saved state from which the quantities were edited.
@@ -141,6 +146,12 @@ export default function PlanView({
     setSavedStepsToDraft(0)
   }
   const [view, setView] = useState(() => readView(user.id))
+  const [columnSettings, setColumnSettings] = useState(false)
+  const [appearance, setAppearance] = useState(() => readAppearance(readPreference(appearanceKey(user.id))))
+  function saveAppearance(next: Appearance) {
+    setAppearance(next)
+    remember(appearanceKey(user.id), JSON.stringify(next))
+  }
   const resetDimensionsRef = useRef<(() => void) | null>(null)
   function customColumns(columns: string[]) {
     setView({ preset: 'custom', columns })
@@ -602,7 +613,7 @@ export default function PlanView({
     setSelected(new Set())
     setBulkMode(false)
   }
-  async function readSelection(kind: 'allRows' | 'selection') {
+  async function readSelection(kind: 'allRows' | 'selection' | 'resetReview') {
     if (busy || selectionRequest.current || staleRows) return
     const request = new AbortController()
     selectionRequest.current = request
@@ -617,12 +628,11 @@ export default function PlanView({
         if (!signal.aborted && seq === requestSeq.current) setSelected(new Set(result.ids))
         return
       }
+      const ids = [...selected]
+      const resetting = kind === 'resetReview'
       const meta = await api(
         '/versions/' + ver.id + '/review-summary',
-        {
-          ids: [...selected],
-          only_pending: true,
-        },
+        resetting ? { ids, decision: 'RESET' } : { ids, only_pending: true },
         'POST',
         undefined,
         signal,
@@ -630,12 +640,18 @@ export default function PlanView({
       if (signal.aborted || seq !== requestSeq.current) return
       if (meta.revision !== ver.revision)
         throw new Error(tr('版本已更新，请刷新后再选', 'Refresh this version and reselect the lines.'))
-      if (!meta.count) {
-        notify(systemText('所选物料已全部复审'))
+      if (resetting && !meta.reviewed) {
+        notify(tr('所选行均为待审，无需取消复审', 'All selected rows are already pending.'))
         return
       }
-      setReviewMeta(meta)
-      setDialog('review')
+      if (!resetting && !meta.count) {
+        notify(
+          tr('所选行已审。如需重审，请点「取消复审」。', 'Already reviewed. Choose “Reopen for review” to start over.'),
+        )
+        return
+      }
+      setReviewMeta({ ...meta, ids })
+      setDialog(resetting ? 'resetReview' : 'review')
     } catch (e: any) {
       if (!signal.aborted && seq === requestSeq.current) setError(e.message)
     } finally {
@@ -770,8 +786,11 @@ export default function PlanView({
       body.ids = [...selected]
       method = 'DELETE'
     } else if (dialog === 'void') path = `/batches/${batch.id}/void`
-    else if (dialog === 'review') {
-      body.ids = [...selected]
+    else if (dialog === 'resetReview') {
+      body = { ids: reviewMeta.ids, revision: reviewMeta.revision, decision: 'RESET' }
+    } else if (dialog === 'review') {
+      body.ids = reviewMeta.ids
+      body.revision = reviewMeta.revision
       body.only_pending = true
       body.interaction = { mode: 'bulk' }
     } else if (dialog === 'return' && splitReady) {
@@ -780,7 +799,7 @@ export default function PlanView({
     } else if (dialog === 'rejectPlan') path = `/versions/${ver.id}/finalize`
     else path = `/versions/${ver.id}/${dialog}`
     const r = await execute(() =>
-      dialog === 'review'
+      dialog === 'review' || dialog === 'resetReview'
         ? saveReviews(body)
         : dialog === 'reason'
           ? saveItems(body.changes)
@@ -791,7 +810,10 @@ export default function PlanView({
     setDialog('')
     setSelected(new Set())
     if (['submit', 'finalize', 'rejectPlan', 'return'].includes(dialog)) signalWorkflowCompletion(user.id)
-    if (dialog === 'review') {
+    if (dialog === 'resetReview') {
+      setBulkMode(false)
+      notify(tr(`已将 ${r.count} 行恢复为待审`, `Reopened ${r.count} ${r.count === 1 ? 'row' : 'rows'} for review`))
+    } else if (dialog === 'review') {
       setBulkMode(false)
       const result = [tr(`已保存 ${r.count} 行复审决定`, `Saved decisions for ${r.count} rows`)]
       if (r.exception_count)
@@ -1014,14 +1036,7 @@ export default function PlanView({
       onDensityChange={setDensity}
       disabled={busy}
     >
-      <ColumnPicker
-        onResetDimensions={() => resetDimensionsRef.current?.()}
-        disabled={busy}
-        columns={scopedColumns}
-        visible={viewKeys}
-        onChange={customColumns}
-        onReset={() => setView({ preset: 'quick', columns: [] })}
-      />
+      <ColumnPicker disabled={busy} onOpen={() => setColumnSettings(true)} />
     </TableViewControls>
   )
   const tableTools = (
@@ -1042,7 +1057,7 @@ export default function PlanView({
     <div className="selection-bar" inert={staleRows}>
       <strong>
         {selected.size
-          ? tr(`已选 ${selected.size} 行`, `${selected.size} rows selected`)
+          ? tr(`已选 ${selected.size} 行`, `${selected.size} selected`)
           : systemText('勾选要复审的物料')}
       </strong>
       <button
@@ -1068,6 +1083,19 @@ export default function PlanView({
       )}
       {reviewing && (
         <button
+          className="reset-review"
+          disabled={busy || !selected.size}
+          aria-busy={workingOn === 'resetReview' || undefined}
+          onClick={() => readSelection('resetReview')}
+        >
+          <ReviewPendingLabel busy={workingOn === 'resetReview'} waiting={systemText('正在读取…')}>
+            <RotateCcw size={14} aria-hidden="true" />
+            {systemText('取消复审')}
+          </ReviewPendingLabel>
+        </button>
+      )}
+      {reviewing && (
+        <button
           disabled={busy || !selected.size}
           aria-busy={workingOn === 'selection' || undefined}
           onClick={() => readSelection('selection')}
@@ -1087,6 +1115,25 @@ export default function PlanView({
     <div
       className={'plan-view' + (reviewStage ? ' review-workspace' : '') + (focus.active ? ' is-focused' : '')}
     >
+      {columnSettings && (
+        <ColumnSettings
+          columns={scopedColumns}
+          visible={viewKeys}
+          essentials={viewColumns({ preset: 'quick', columns: [] }, scopedColumns, '', stage)}
+          selectable={editable || reviewing}
+          actionRail={reviewing && !!quickActions}
+          appearance={appearance}
+          busy={busy}
+          onClose={() => setColumnSettings(false)}
+          onApply={({ next, keys, resetView, dimensions }) => {
+            if (dimensions) resetDimensionsRef.current?.()
+            if (resetView) setView({ preset: 'quick', columns: [] })
+            else if (!sameColumns(keys, viewKeys)) customColumns(keys)
+            saveAppearance(next)
+            setColumnSettings(false)
+          }}
+        />
+      )}
       {!focus.active &&
         (reviewStage ? (
           <>
@@ -1274,8 +1321,11 @@ export default function PlanView({
       )}
       {reviewStage && (
         <ReviewStatus focused={focus.active} selecting={selecting}>
-          <HandoffProgress data={ver.handoff} progress={progress} />
-          {reviewing && <ReviewConsequences outcome={outcome} />}
+          <HandoffProgress data={batch.owner === user.id ? undefined : ver.handoff} progress={progress} showLast={false} />
+          {batch.owner === user.id && batch.review_nudge && canPlan(user.roles) && (
+            <ReviewNudge key={ver.id} version={ver.id} revision={ver.revision} title={batch.title} reviewer={ver.reviewer_name}
+              status={batch.review_nudge} disabled={staleRows || busy} notify={notify} />
+          )}
         </ReviewStatus>
       )}
       {ver.seq > 1 && (
@@ -1464,14 +1514,13 @@ export default function PlanView({
                     title={systemText('版本记录')}
                     aria-label={systemText('版本记录')}
                   >
-                    <History size={16} />
+                    <FileClock size={16} />
                   </button>
                 )}
                 {tableTools}
               </div>
             </div>
             {!focus.active && summary}
-            <PurposePicker selected={filter} disabled={busy} change={chooseFilter} />
             <ReviewTabs
               groups={ver.review_groups}
               selected={filter}
@@ -1495,18 +1544,21 @@ export default function PlanView({
                 <option value="abc:B">{systemText('物料分类 B')}</option>
                 <option value="abc:C">{systemText('物料分类 C')}</option>
               </select>
-              {viewControls}
+              <PurposePicker toolbar selected={filter} disabled={busy} change={chooseFilter} />
               <span className="spacer" />
+              {viewControls}
               <button
                 className="text-button"
                 disabled={busy || !!exporting}
                 aria-busy={exporting === 'filtered' || undefined}
                 data-usage-target="export"
+                aria-label={exporting === 'filtered' ? tr('正在导出…', 'Exporting…') : systemText('导出筛选')}
                 onClick={() => proceed(() => doExport('filtered'))}
               >
                 <ReviewPendingLabel busy={exporting === 'filtered'} waiting={tr('正在导出…', 'Exporting…')}>
                   <Download size={14} />
-                  {systemText('导出筛选')}
+                  <span className="export-scope">{systemText('导出筛选')}</span>
+                  <span className="export-short">{systemText('导出')}</span>
                 </ReviewPendingLabel>
               </button>
             </div>
@@ -1541,6 +1593,9 @@ export default function PlanView({
           filterContext={filterContext}
           onReorder={customColumns}
           layoutOwner={user.id}
+          appearance={appearance}
+          onAppearance={saveAppearance}
+          onColumnSettings={() => setColumnSettings(true)}
           layoutPreset={view.preset}
           ver={{ ...ver, columns: scopedColumns }}
           visible={viewKeys}
@@ -1704,7 +1759,7 @@ export default function PlanView({
           onReview={(v, next) => finishItem(v, next, true)}
         />
       )}
-      {['return', 'review', 'reason', 'delete', 'void'].includes(dialog) && (
+      {['return', 'review', 'resetReview', 'reason', 'delete', 'void'].includes(dialog) && (
         <ActionDialog
           ver={ver}
           splitCount={splitReady ? approvedCount : 0}
@@ -1779,6 +1834,7 @@ export default function PlanView({
       )}
       {dialog === 'copy' && (
         <CopyPlan
+          plannerName={user.name}
           batch={batch}
           version={ver}
           onClose={() => setDialog('')}

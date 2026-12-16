@@ -4,8 +4,9 @@ from sqlalchemy import and_, func, or_, select
 from .db import Audit, Batch, Version
 from .roles import has_role
 
+TRASHED = 'TRASHED'
 REVIEWED_STATES = ('IN_REVIEW', 'RETURNED', 'APPROVED', 'PARTIALLY_APPROVED', 'RELEASED_WITH_RETURNS', 'REJECTED')
-REVIEW_ACTIONS = ('领取复审', '转交复审', '保存行复审', '退回修改', '完成终审')
+REVIEW_ACTIONS = ('领取复审', '转交复审', '保存行复审', '取消复审', '退回修改', '完成终审')
 
 
 def recorded_decision(db, reviewer_id):
@@ -36,12 +37,12 @@ def review_involvement(db, reviewer_id=None):
 
 
 def visible_batch_filter(db, user):
-    warehouses = Batch.warehouse.in_(user.warehouses)
+    in_scope = and_(Batch.warehouse.in_(user.warehouses), Batch.state != TRASHED)
     own = Batch.owner == user.id
     if not has_role(user, 'REVIEWER'):
-        return and_(warehouses, own)
+        return and_(in_scope, own)
 
     admin = has_role(user, 'ADMIN')
     shared = Batch.state != 'VOID' if admin else Batch.state.in_(('SUBMITTED', *REVIEWED_STATES))
     void_history = and_(Batch.state == 'VOID', review_involvement(db, None if admin else user.id))
-    return and_(warehouses, or_(own, shared, void_history))
+    return and_(in_scope, or_(own, shared, void_history))

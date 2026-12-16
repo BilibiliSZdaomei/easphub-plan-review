@@ -50,6 +50,7 @@ output/
 !backend/templates/plan-review-v3.xlsx
 !backend/templates/plan-review-v3-1130.xlsx
 !backend/templates/plan-review-v4-1211.xlsx
+!tests/fixtures/dms-synthetic.xls
 
 # Deployment account packages are transferred privately.
 *.easphub
