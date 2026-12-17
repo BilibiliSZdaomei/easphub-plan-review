@@ -1,15 +1,17 @@
-# 公司服务器部署 · 2.9.4 · UI 116 · 数据库 0027
+# 公司服务器部署 · 2.9.5 · UI 117 · 数据库 0027
 
 适用 Linux x86-64 和 Bash。构建机需能获取锁定的基础镜像与依赖。服务器需已有 Docker Engine、支持 `up --wait` 的 Docker Compose v2 和 flock。已拿到本版离线包的同事可直接从第二步开始。
 
+通过原有 HTTPS 入口登录，在「导入计划」中下载完整计划模板。浏览器会显示下载进度。首次加速下载后，同页可复用相同的价格和体积数据。
+
 ## 1. 选择安装包
 
-**公司现有服务器**　已导入过 1217 价格和体积的服务器，请使用内部提供的 `EASPhub-Plan-Review-v2.9.4-company-linux-amd64.tar.gz`。此包只在公司内部交付。直接进入第 2 步，使用原 STATE_DIR。安装会先检查原库和补充资料，然后冷备、升级、补齐八表模板和现行分类清单。无需准备 1130 或 1217 原文件，无需另外执行导入命令。
+**公司现有服务器**　已导入过 1217 价格和体积的服务器，请使用内部提供的 `EASPhub-Plan-Review-v2.9.5-company-linux-amd64.tar.gz`。此包只在公司内部交付。直接进入第 2 步，使用原 STATE_DIR。安装会先检查原库和补充资料，然后冷备、升级、补齐八表模板和现行分类清单。无需准备 1130 或 1217 原文件，无需另外执行导入命令。
 
-**公开包**　适用于原库中已经装有 1217 八表模板的实例。全新安装或数据库缺少价格和体积时，可在安装前把未经修改的《计划审核逻辑V4-1217.xlsx》放在解压后的 server.sh 旁或原 STATE_DIR 中。程序只接受已核验的原文件。公开包不含公司清单，缺少资料时不会生成残缺的 V4-1217 模板。
+**公开包**　适用于原库中已经装有 1217 八表模板的实例。已配置完整 v2.9.4 的服务器沿用原 STATE_DIR 正常升级即可，无需再导入模板。全新安装或数据库缺少价格和体积时，可在安装前把未经修改的《计划审核逻辑V4-1217.xlsx》放在解压后的 server.sh 旁或原 STATE_DIR 中。程序只接受已核验的原文件。公开包不含公司清单，缺少资料时不会生成残缺的 V4-1217 模板。
 
 
-下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.4/EASPhub-Plan-Review-v2.9.4-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.4/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
+下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.5/EASPhub-Plan-Review-v2.9.5-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.5/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
 
 ### 可选 · 从正式版源码构建
 
@@ -17,8 +19,8 @@
 
 ```bash
 set -euo pipefail
-git fetch origin tag v2.9.4
-git switch --detach v2.9.4
+git fetch origin tag v2.9.5
+git switch --detach v2.9.5
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/plan-review-build.XXXXXXXX")
 sh deploy/offline/build-server-release.sh "$out"
@@ -42,9 +44,9 @@ sha256sum -c SHA256SUMS.txt
 set -euo pipefail
 umask 077
 sha256sum --check --ignore-missing SHA256SUMS.txt
-archive=EASPhub-Plan-Review-v2.9.4-linux-amd64.tar.gz
-if [ -f EASPhub-Plan-Review-v2.9.4-company-linux-amd64.tar.gz ]; then
-    archive=EASPhub-Plan-Review-v2.9.4-company-linux-amd64.tar.gz
+archive=EASPhub-Plan-Review-v2.9.5-linux-amd64.tar.gz
+if [ -f EASPhub-Plan-Review-v2.9.5-company-linux-amd64.tar.gz ]; then
+    archive=EASPhub-Plan-Review-v2.9.5-company-linux-amd64.tar.gz
 fi
 grep -F "  $archive" SHA256SUMS.txt | sha256sum --check
 release=$(mktemp -d "$HOME/plan-review-test.XXXXXXXX")
@@ -93,7 +95,7 @@ sudo sh server.sh status
 
 ## 5. 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.4`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 116。如调整过端口，请使用原实例的端口。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.5`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 117。如调整过端口，请使用原实例的端口。
 2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-17 修订的 V4。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 
@@ -117,7 +119,7 @@ GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务
   sudo docker exec WEB_NAME cat /app/frontend/dist/app-build.json
   ```
 
-- 本次源码版本为 2.9.4，界面编号为 116。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
+- 本次源码版本为 2.9.5，界面编号为 117。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
 - 工作台只显示原版，首份计划默认展开。铃铛可再次点击收起，刷新完成保留箭头。用计划员的测试草稿检查常驻筛选的收起和恢复。
 - 在测试草稿中修改海运或空运数量，保存前刷新，检查恢复提示、恢复后的数值及保存结果。复审页刷新后仍应停在原计划。
 - 选配满足率联查时，按同目录《PLAN_FULFILLMENT.md》核对两个服务、网络和只读密钥。请计划员和复审员分别在物料号、名称上悬停，将近 30 天和 90 天数据与物料详情逐项比对。未启用联查也能独立审核。

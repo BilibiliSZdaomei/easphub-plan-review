@@ -175,6 +175,7 @@ def import_errors(job_id: str, ctx=Depends(context, scope="function")):
 
 @router.get("/template")
 def template(
+    request: Request,
     kind: str = "plan",
     version_id: str = "",
     period: str = "",
@@ -183,6 +184,8 @@ def template(
     warehouse: str = "",
     rows: int | None = None,
 ):
+    from time import perf_counter
+    started = perf_counter()
     if rows is not None:
         demand(kind in ("v3", "v4", "plan") and rows in TEMPLATE_ROWS, "模板行数仅支持 100、500、1000 或 2000")
     if kind in ("v3", "v4"):
@@ -237,12 +240,23 @@ def template(
         filename = quote(
             f"Plan-review-{label}{size}-{period}.xlsx" if lang == "en" else f"计划审核{label}模板{size}_{period}.xlsx"
         )
+        rendered = perf_counter()
+        media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        if current and layout and request.headers.get("X-Plan-Template") == "1":
+            from ..template_transfer import MEDIA, transfer
+            packed = transfer(content, source, ref, request.headers.get("X-Plan-Catalog"))
+            if packed is not None:
+                content, media = packed, MEDIA
+        elapsed = (rendered - started) * 1000
+        encoding = (perf_counter() - rendered) * 1000
         return Response(
             content,
-            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            media_type=media,
             headers={
                 "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
                 "Cache-Control": "private, no-store",
+                "Vary": "X-Plan-Template, X-Plan-Catalog",
+                "Server-Timing": f"render;dur={elapsed:.1f}, pack;dur={encoding:.1f}",
             },
         )
     if kind in WORKBOOK_TEMPLATES:

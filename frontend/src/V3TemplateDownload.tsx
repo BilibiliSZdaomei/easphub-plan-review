@@ -26,7 +26,7 @@ export default function V3TemplateDownload({versionId,warehouse,chooseMonth=fals
         {rowOptions.map(n=><option value={n} key={n}>{n}</option>)}
       </select>
     </label>
-    <FileDownloadLink className={versionId?'text-button':'secondary'} filename={`Plan-review-${rows}rows.xlsx`} iconSize={versionId?14:15} href={valid?BASE+'/template?'+params:undefined}>
+    <FileDownloadLink template className={versionId?'text-button':'secondary'} filename={`Plan-review-${rows}rows.xlsx`} iconSize={versionId?14:15} href={valid?BASE+'/template?'+params:undefined}>
       {versionId?tr('完整计划模板','Full plan template'):tr('下载审核模板','Download review template')}
     </FileDownloadLink>
     {versionId&&<FileDownloadLink className="text-button" filename={`Plan-quantity-update-${rows}rows.xlsx`} href={BASE+'/template?'+quantity}>

@@ -176,34 +176,51 @@ def _string_link(name, data):
     return data
 
 
+def _copy_deflated(archive, member, target, name):
+    """Reuse the compressed bytes produced by extract(). No XML expansion or second deflate.
+
+    Only archives built with our fixed, non-ZIP64 layout take this path. Build a
+    fresh local header for the new sheet name and let ZipFile emit the directory.
+    """
+    import struct
+    from zipfile import ZipInfo
+
+    if member.compress_type != ZIP_DEFLATED or member.flag_bits & ~0x800 or member.extra:
+        return False
+    offset = member.header_offset
+    if archive[offset:offset+4] != b"PK\x03\x04":
+        return False
+    namesize, extrasize = struct.unpack_from("<HH", archive, offset + 26)
+    start = offset + 30 + namesize + extrasize
+    end = start + member.compress_size
+    if end > len(archive) or archive[offset+30:offset+30+namesize] != member.filename.encode("utf-8"):
+        return False
+    info = ZipInfo(name, member.date_time)
+    info.compress_type = member.compress_type
+    info.file_size, info.compress_size, info.CRC = member.file_size, member.compress_size, member.CRC
+    info.external_attr = member.external_attr
+    # The target already has ordinary entries. It is always a seekable BytesIO.
+    info.header_offset = target.start_dir
+    target.fp.seek(info.header_offset)
+    target.fp.write(info.FileHeader())
+    target.fp.write(memoryview(archive)[start:end])
+    target.start_dir = target.fp.tell()
+    target.filelist.append(info)
+    target.NameToInfo[name] = info
+    return True
+
+
 def embed(content, archive, overrides=None):
     output = BytesIO()
     with ZipFile(BytesIO(archive)) as ref, ZipFile(BytesIO(content)) as book, ZipFile(output, "w", ZIP_DEFLATED) as target:
-        names = {path: title for title, path in sheet_paths(book).items()}
-        if len(names) != 2 or STRINGS in book.namelist():
+        paths = sheet_paths(book)
+        if len(paths) != 2 or STRINGS in book.namelist():
             raise ValueError("请检查平台模板中的价格、体积工作表")
         styles, mapping = merge_styles(book.read(STYLES), ref.read(STYLES))
         shared = STRINGS in ref.namelist()
-        texts = []
-        if shared:
-            raw = ref.read(STRINGS)
-            target.writestr(STRINGS, raw)
-            if overrides:
-                from openpyxl.reader.strings import read_string_table
-                texts = read_string_table(BytesIO(raw))
         for entry in book.infolist():
             name = entry.filename
-            if name in names:
-                if overrides:
-                    from .reference_patch import apply
-                    raw = ref.read(names[name] + ".xml")
-                    target.writestr(name, apply(raw, texts, NAMES.index(names[name]), overrides))
-                    del raw
-                    continue
-                # Stream the largest parts rather than materialising an openpyxl cell tree.
-                from shutil import copyfileobj
-                with ref.open(names[name] + ".xml") as src, target.open(name, "w") as dst:
-                    copyfileobj(src, dst, 1024 * 1024)
+            if name in paths.values():
                 continue
             data = book.read(entry)
             if name == STYLES:
@@ -213,6 +230,25 @@ def embed(content, archive, overrides=None):
             elif shared:
                 data = _string_link(name, data)
             target.writestr(entry, data)
+
+        # The physical ZIP order does not affect the visible workbook tab order.
+        # Keep the three reusable entries contiguous at the end for template downloads.
+        texts = []
+        if shared:
+            if not _copy_deflated(archive, ref.getinfo(STRINGS), target, STRINGS):
+                target.writestr(STRINGS, ref.read(STRINGS))
+            if overrides:
+                from openpyxl.reader.strings import read_string_table
+                texts = read_string_table(BytesIO(ref.read(STRINGS)))
+        for index, title in enumerate(NAMES):
+            source, name = title + ".xml", paths[title]
+            if overrides and any(("M", "AM")[index] in fields for fields in overrides.values()):
+                from .reference_patch import apply
+                target.writestr(name, apply(ref.read(source), texts, index, overrides))
+            elif not _copy_deflated(archive, ref.getinfo(source), target, name):
+                from shutil import copyfileobj
+                with ref.open(source) as src, target.open(name, "w") as dst:
+                    copyfileobj(src, dst, 1024 * 1024)
     return output.getvalue()
 
 
