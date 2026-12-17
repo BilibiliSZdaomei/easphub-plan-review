@@ -6,6 +6,9 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from backend.db import transaction
 from backend import template_1217
+from backend.catalog_setup import LIMIT, restore_catalogs, verify_layout
+from backend.models import V4Source
+from backend.reference_archive import archive_id
 from backend.v4_sources import BASELINE_SOURCE, SOURCE_1217, pack, read_reference, store, unpack
 
 
@@ -28,14 +31,13 @@ def install_workbook(db, workbook):
         store(db, (template_1217.LAYOUT_ID, layout, 0))
     store(db, parsed, diagnostics)
     install(db, parsed, workbook)
+    if parsed[0] == SOURCE_1217:
+        restore_catalogs(db)
     return parsed, diagnostics
 
 
 def install_desktop_reference(db, root):
     """The internal desktop checkout already has this file. Public packages do not."""
-    from backend.models import V4Source
-    from backend.reference_archive import archive_id
-
     source = root / '计划审核逻辑V4-1217.xlsx'
     if not source.is_file():
         return
@@ -53,13 +55,57 @@ def install_desktop_reference(db, root):
         install_workbook(db, blob)
 
 
+def install_supplement(db, blob, *, check=False):
+    """Reuse the local, complete 1217 tables. Validate before taking an existing instance offline."""
+    from io import BytesIO
+    from zipfile import ZipFile
+    from zlib import decompress
+
+    verify_layout(blob)
+    index = db.get(V4Source, SOURCE_1217)
+    tables = db.get(V4Source, archive_id(SOURCE_1217))
+    if not index or not tables or not index.material_count or tables.material_count != index.material_count:
+        raise ValueError("原实例缺少完整的 1217 价格和体积，请核对原数据目录。")
+    if sha256(decompress(index.payload)).hexdigest() != SOURCE_1217:
+        raise ValueError("原实例的 1217 价格和体积索引校验失败。")
+    with ZipFile(BytesIO(tables.payload)) as archive:
+        if not {"价格.xml", "体积.xml"} <= set(archive.namelist()) or archive.testzip() is not None:
+            raise ValueError("原实例的价格和体积工作表不完整。")
+    installed = db.get(V4Source, template_1217.LAYOUT_ID)
+    if installed:
+        verify_layout(installed.payload)
+    if check:
+        print("已核验内部补充资料和原实例的价格、体积。")
+        return
+    if not installed:
+        store(db, (template_1217.LAYOUT_ID, blob, 0))
+    changes = restore_catalogs(db)
+    print(f"八表模板已就绪，补齐 {len(changes)} 个标准的分类清单。")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workbook', type=Path)
+    parser.add_argument('--supplement', action='store_true', help='仅补齐已核验的原版工作表')
+    parser.add_argument('--check', action='store_true', help='仅核验补充包和已有价格体积')
     args = parser.parse_args()
     try:
         with transaction() as db:
-            parsed, diagnostics = install_workbook(db, args.workbook.read_bytes())
+            if args.supplement:
+                with args.workbook.open("rb") as file:
+                    install_supplement(db, file.read(LIMIT + 1), check=args.check)
+                return
+            if args.check:
+                parser.error("--check 仅用于核验补充包")
+            blob = args.workbook.read_bytes()
+            if sha256(blob).hexdigest() == template_1217.ORIGINAL_SHA256:
+                # The automatic installation path may be repeated with a retained original.
+                if all(db.get(V4Source, key) is not None for key in
+                       (SOURCE_1217, archive_id(SOURCE_1217), template_1217.LAYOUT_ID)):
+                    restore_catalogs(db)
+                    print("已沿用原有 V4-1217 八表模板并检查分类清单。")
+                    return
+            parsed, diagnostics = install_workbook(db, blob)
     except ValueError as exc:
         parser.error(str(exc))
     print(f'重复值冲突或无效数据涉及 {len(diagnostics)} 个物料，详见行详情。')

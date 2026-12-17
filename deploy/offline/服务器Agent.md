@@ -1,10 +1,15 @@
-# 公司服务器部署 · 2.9.3 · UI 116 · 数据库 0027
+# 公司服务器部署 · 2.9.4 · UI 116 · 数据库 0027
 
 适用 Linux x86-64 和 Bash。构建机需能获取锁定的基础镜像与依赖。服务器需已有 Docker Engine、支持 `up --wait` 的 Docker Compose v2 和 flock。已拿到本版离线包的同事可直接从第二步开始。
 
-## 1. 获取正式版离线包
+## 1. 选择安装包
 
-下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.3/EASPhub-Plan-Review-v2.9.3-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.3/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
+**公司现有服务器**　已导入过 1217 价格和体积的服务器，请使用内部提供的 `EASPhub-Plan-Review-v2.9.4-company-linux-amd64.tar.gz`。此包只在公司内部交付。直接进入第 2 步，使用原 STATE_DIR。安装会先检查原库和补充资料，然后冷备、升级、补齐八表模板和现行分类清单。无需准备 1130 或 1217 原文件，无需另外执行导入命令。
+
+**公开包**　适用于原库中已经装有 1217 八表模板的实例。全新安装或数据库缺少价格和体积时，可在安装前把未经修改的《计划审核逻辑V4-1217.xlsx》放在解压后的 server.sh 旁或原 STATE_DIR 中。程序只接受已核验的原文件。公开包不含公司清单，缺少资料时不会生成残缺的 V4-1217 模板。
+
+
+下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.4/EASPhub-Plan-Review-v2.9.4-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.4/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
 
 ### 可选 · 从正式版源码构建
 
@@ -12,8 +17,8 @@
 
 ```bash
 set -euo pipefail
-git fetch origin tag v2.9.3
-git switch --detach v2.9.3
+git fetch origin tag v2.9.4
+git switch --detach v2.9.4
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/plan-review-build.XXXXXXXX")
 sh deploy/offline/build-server-release.sh "$out"
@@ -37,8 +42,13 @@ sha256sum -c SHA256SUMS.txt
 set -euo pipefail
 umask 077
 sha256sum --check --ignore-missing SHA256SUMS.txt
+archive=EASPhub-Plan-Review-v2.9.4-linux-amd64.tar.gz
+if [ -f EASPhub-Plan-Review-v2.9.4-company-linux-amd64.tar.gz ]; then
+    archive=EASPhub-Plan-Review-v2.9.4-company-linux-amd64.tar.gz
+fi
+grep -F "  $archive" SHA256SUMS.txt | sha256sum --check
 release=$(mktemp -d "$HOME/plan-review-test.XXXXXXXX")
-tar -xzf EASPhub-Plan-Review-v2.9.3-linux-amd64.tar.gz -C "$release"
+tar -xzf "$archive" -C "$release"
 cd "$release/EASPhub-Plan-Review-Server"
 ```
 
@@ -72,14 +82,8 @@ sudo sh server.sh status
 
 ## 4. 本次升级后的业务配置
 
-- **分类清单**　在“管理 → 分类清单”选择现行欧洲标准。若三张清单待初始化，向业务侧取得原始 1130 工作簿，在服务器内部执行下面的命令。命令一次导入保养件、油液和用品精品清单。已有清单会跳过。今后的修订由复审员在页面维护、预览并发布。
+- **分类清单**　在「管理 → 分类清单」选择当前使用的欧洲通用 V4-1217 标准。原始清单为保养件 20 行、油液 17 行、用品精品 1,098 行。升级只补缺失的表，优先保留原标准传下来的人工修订。刻意清空的已发布表、维护草稿和旧标准保持原样。清单恢复不触发重新计算。
 - **邮件收件人**　在原状态目录的 `app.env` 中设置 `PLAN_REVIEW_SUPERVISOR_ACCOUNT` 和 `PLAN_REVIEW_SECOND_REVIEWER_ACCOUNT`，值分别填写本系统主管和第二复审员的登录账号。也可沿用数据目录中已有的 `workflow-recipients.json`。沿用公司的 SMTP 设置。修改环境配置后运行 `server.sh start`，让 Web 服务读入新值。
-
-```bash
-sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-catalogs /实际内部路径/计划审核逻辑V3-1130.xlsx
-```
-
-**安装或升级至 v2.9.3 时，请用未经修改的内部原版工作簿执行一次下方命令。** 旧版即使已安装价格和体积，也需要补齐说明、Review Logic 和三张物料清单。重复执行不会改写原有审核决定。请勿把公司数据加入公开代码或发布包。
 
 在「数据中心」下载 100 行的 V4-1217 完整模板，核对工作表顺序为审核表、说明、Review Logic、保养件清单、油液清单、用品精品清单、价格、体积。仅审核表按选定行数生成。若提示模板资料不完整，请核对原文件及当前实例的 STATE_DIR。
 
@@ -87,13 +91,9 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-catalogs /实�
 
 系统默认按计划工作簿 M、N 列分别计算美元与欧元货值，按 AM 列计算方量。原包装台账仍保留，只有显式设置 Web 与 Worker 环境变量 `PLAN_REVIEW_VOLUME_SOURCE=legacy` 才会切回旧方量口径。
 
-```bash
-sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-v4 /内部路径/计划审核逻辑V4-1217.xlsx
-```
-
 ## 5. 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.3`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 116。如调整过端口，请使用原实例的端口。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.4`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 116。如调整过端口，请使用原实例的端口。
 2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-17 修订的 V4。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 
@@ -117,7 +117,18 @@ GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务
   sudo docker exec WEB_NAME cat /app/frontend/dist/app-build.json
   ```
 
-- 本次源码版本为 2.9.3，界面编号为 116。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
+- 本次源码版本为 2.9.4，界面编号为 116。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
 - 工作台只显示原版，首份计划默认展开。铃铛可再次点击收起，刷新完成保留箭头。用计划员的测试草稿检查常驻筛选的收起和恢复。
 - 在测试草稿中修改海运或空运数量，保存前刷新，检查恢复提示、恢复后的数值及保存结果。复审页刷新后仍应停在原计划。
 - 选配满足率联查时，按同目录《PLAN_FULFILLMENT.md》核对两个服务、网络和只读密钥。请计划员和复审员分别在物料号、名称上悬停，将近 30 天和 90 天数据与物料详情逐项比对。未启用联查也能独立审核。
+
+
+## 内部打包人员
+
+已拿到公司升级包的同事不需要执行本节。只在有权限的构建机使用原始工作簿和已校验的正式 Linux 包。将产物放在代码库及同步目录以外的独立受限目录中。
+
+```bash
+python release/company_upgrade.py --linux "$linux_archive" --workbook "$internal_workbook" --out "$empty_private_directory"
+```
+
+公司包只增加说明、Review Logic、三张物料清单和相关样式。价格和体积取自原库。不得将公司包、补充资料或原始工作簿上传到公开仓库或公开发行页。
