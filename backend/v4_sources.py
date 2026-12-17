@@ -57,9 +57,13 @@ def read_columns(book, wanted=None, diagnostics=None, *, provided=None, euros=No
         euro_col = (header.index("FOB欧元价格") + 1
                     if field == 0 and euros is not None and "FOB欧元价格" in header else 0)
         seen = set()
-        for row in ws.iter_rows(
-            min_row=2, max_row=min(ws.max_row or 80000, 80000), max_col=max(col, air_col, euro_col), values_only=True
-        ):
+        if provided is not None:
+            from .import_excel import catalog_rows
+            rows = catalog_rows(ws, col, air_col, euro_col)
+        else:
+            rows = ws.iter_rows(min_row=2, max_row=min(ws.max_row or 80000, 80000),
+                                max_col=max(col, air_col, euro_col), values_only=True)
+        for row in rows:
             key = sku(row[0])
             if not key or (wanted is not None and key not in wanted):
                 continue
