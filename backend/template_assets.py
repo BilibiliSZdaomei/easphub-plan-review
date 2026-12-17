@@ -2,6 +2,7 @@ from pathlib import Path
 from functools import lru_cache
 from io import BytesIO
 import json
+import re
 from xml.dom import minidom
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
@@ -21,7 +22,41 @@ WORKBOOK_TEMPLATES = {
 }
 
 
-def dated_v3_template(period, lang="zh", package=None, source=None):
+TEMPLATE_ROWS = (100, 500, 1000, 2000)
+
+
+@lru_cache(maxsize=6)
+def sized_template(content, rows, *, quantity_only=False):
+    """Resize the bundled input grid and its companion formulas before adding master data."""
+    if rows not in TEMPLATE_ROWS:
+        raise ValueError("模板行数仅支持 100、500、1000 或 2000")
+    original = 10000 if quantity_only else 2000
+    if rows == original:
+        return content
+
+    last = str(rows + 1).encode()
+    # The bundled sheets list each row in order. Keep the header and the first
+    # N data rows byte-for-byte, including styles, notes and bilingual formulas.
+    first_omitted = f'<row r="{rows + 2}"'.encode()
+    grid_range = re.compile(rb'((?:sqref|ref)="[A-Z]+\d+:[A-Z]+)' + str(original + 1).encode() + rb'(?=")')
+    output = BytesIO()
+    with ZipFile(BytesIO(content)) as source, ZipFile(output, "w") as target:
+        for entry in source.infolist():
+            data = source.read(entry)
+            if entry.filename in ("xl/worksheets/sheet1.xml", "xl/worksheets/sheet4.xml"):
+                cut = data.index(first_omitted)
+                end = data.index(b"</sheetData>", cut)
+                data = grid_range.sub(lambda m: m[1] + last, data[:cut] + data[end:])
+            elif entry.filename == "xl/workbook.xml" and not quantity_only:
+                # The hidden filter definition must end on the same row as the grid.
+                data = data.replace(b"$2001</definedName>", b"$" + last + b"</definedName>")
+            elif entry.filename == "xl/worksheets/sheet2.xml" and not quantity_only:
+                data = data.replace(b"2,000", f"{rows:,}".encode())
+            target.writestr(entry, data)
+    return output.getvalue()
+
+
+def dated_v3_template(period, lang="zh", package=None, source=None, *, rows=2000):
     from .v4 import is_v4, minimum_stock, has_indicators
     current_v4 = is_v4(package or {})
     new_layout = package is not None and package.get('v3_revision') == '2026-11-30'
@@ -36,6 +71,7 @@ def dated_v3_template(period, lang="zh", package=None, source=None):
         if current_v4:
             config['minimum_stock'] = minimum_stock(package)
         content = _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
+        content = sized_template(content, rows)
         if not current_v4 or source is None:
             return content
         if getattr(source, "archive", None):
@@ -45,7 +81,7 @@ def dated_v3_template(period, lang="zh", package=None, source=None):
             return template_with_sheets(content, source.archive)
         return populate_reference(content, source.payload, (5, 6))
     render = english_workbook if lang == "en" else _month_headers
-    return render(asset,asset.stat().st_mtime_ns,months)
+    return sized_template(render(asset,asset.stat().st_mtime_ns,months), rows)
 
 
 _PARAMETER_ROWS = (
@@ -77,7 +113,6 @@ def _configured_1130(asset, revision, months, lang, config_json):
                         data = data.replace(old.encode(), label.encode())
                 elif config.get('minimum_stock') == 0:
                     # Only change AH in the generated copy. Do not edit the 1211 original.
-                    import re
                     data = re.sub(rb'(<c r="AH[0-9]+"[^>]*><f[^>]*>[^<]*?)MAX\(1,ROUND\(',
                                   rb'\g<1>MAX(0,ROUND(',data)
                 # The bundled template reserves 100 entries. Size its formula ranges to the

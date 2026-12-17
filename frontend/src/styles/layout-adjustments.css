@@ -131,15 +131,26 @@
   gap: 16px;
   margin: 10px 0;
 }
-.template-month {
+.page-heading .actions:has(> .template-rows) {
+  flex-wrap: wrap;
+}
+.template-month,
+.template-rows,
+.plan-templates label {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   margin: 0;
   white-space: nowrap;
 }
-.template-month input {
+.template-month input,
+.template-rows select {
   width: auto;
+}
+.template-rows select {
+  min-width: 5.5rem;
+  font-variant-numeric: tabular-nums;
 }
 .plan-reference fieldset {
   border: 0;

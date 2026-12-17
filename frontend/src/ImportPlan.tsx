@@ -1,6 +1,6 @@
 import {useState,useEffect} from 'react'
 import {FileSpreadsheet,ArrowRight} from 'lucide-react'
-import {tr, systemText,getLanguage} from './i18n'
+import {tr, systemText} from './i18n'
 import {planMessage} from './planMessages'
 import {Modal,Notice,useFormExit} from './ui'
 import {api,waitJob,BASE,fmt} from './api'
@@ -68,7 +68,7 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
   {returning && !job && <p>{tr('用最新退回稿填写调整后数量，或只上传物料号和要改的调整列。','Edit the latest returned workbook or upload just material numbers and revised quantities.')}</p>}
   <div className="upload-area"><FileSpreadsheet size={27}/><label><strong>{file?.name||tr('选择审核原表或计划文件','Choose a review workbook or plan file')}</strong><span>{systemText(".xlsx 或 UTF-8 .csv · 最多 10,000 行")}</span><input disabled={busy} type="file" accept=".xlsx,.csv" onChange={e=>{if(job)setBefore(identities);setFile(e.target.files?.[0]||null);setJob(null);setSelected(null);setAirSelected(null);setError('')}}/></label></div>
   {ver.rule?.model==='V4'&&!job&&<small>{tr('单件价格填在「价格」表 M 列，单件体积填在「体积」表 AM 列。仅更新数量时沿用原值。','Edit unit prices in 价格 column M and volumes in 体积 column AM. Quantity-only updates keep the saved values.')}</small>}
-  <div className="plan-templates"><V3TemplateDownload versionId={ver.id} chooseMonth={legacyPeriod}/><FileDownloadLink className="text-button" filename="Plan-quantity-update.xlsx" href={BASE+'/template?kind=plan'+(getLanguage()==='en'?'&lang=en':'')}>{systemText("仅更新数量模板")}</FileDownloadLink></div>
+  <div className="plan-templates"><V3TemplateDownload versionId={ver.id} chooseMonth={legacyPeriod}/></div>
   {job&&<div className="preview-box"><h3>{full?systemText("完整计划 · 含基础数据"):systemText("计划数量")} · {job.rows} {systemText("行")}</h3>
    {firstIssue?<Notice message={tr(`第 ${firstIssue.row} 行 ${firstIssue.material_code||''} · ${firstIssue.message}${issues>1?`（共 ${issues} 项）`:''}`,`Row ${firstIssue.row} ${firstIssue.material_code||""} · ${planMessage(firstIssue.message)}${issues>1?" ("+issues+" issues)":""}`)} tone="error"/>:<Notice message={full?systemText("按此表替换当前草稿的全部明细和基础数据。"):systemText("已有物料留空保留原量，填 0 清零。新增物料留空按 0。")} tone="info"/>}
    {(issues>0||validation>0)&&<p>{validation>0&&<span>{systemText("字段问题")} {validation} {systemText("项")} </span>}<FileDownloadLink href={BASE+'/imports/'+job.id+'/errors'} filename="import-errors.csv">{systemText("下载错误明细")}</FileDownloadLink></p>}

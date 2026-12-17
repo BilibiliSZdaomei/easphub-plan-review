@@ -37,7 +37,7 @@ from ..plans import access as plan_access
 from ..plans import calculation as plan_calculation
 from ..roles import has_role
 from ..rules import default_package, upgrade_to_v3_1130
-from ..template_assets import WORKBOOK_TEMPLATES, dated_v3_template
+from ..template_assets import TEMPLATE_ROWS, WORKBOOK_TEMPLATES, dated_v3_template, sized_template
 from ..workbook_language import english_workbook
 
 router = APIRouter()
@@ -181,7 +181,10 @@ def template(
     ctx=Depends(context, scope="function"),
     lang: str = "zh",
     warehouse: str = "",
+    rows: int | None = None,
 ):
+    if rows is not None:
+        demand(kind in ("v3", "v4", "plan") and rows in TEMPLATE_ROWS, "模板行数仅支持 100、500、1000 或 2000")
     if kind in ("v3", "v4"):
         db, user = ctx
         package = None
@@ -211,16 +214,18 @@ def template(
         source = None
         if current:
             from ..plan_reference_excel import catalog_reference, catalog_source
-            rows = version.items if version_id else []
+            plan_items = version.items if version_id else []
             try:
-                ref = catalog_reference(db, rows, batch.warehouse if version_id else warehouse, package)
-                source = catalog_source(db, ref, FILES, rows)
+                ref = catalog_reference(db, plan_items, batch.warehouse if version_id else warehouse, package)
+                source = catalog_source(db, ref, FILES, plan_items)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
-        content = dated_v3_template(period, lang, package, source)
+        # Existing direct download links keep their original workbook size and name.
+        content = dated_v3_template(period, lang, package, source, rows=rows or 2000)
         label = "V4-" + package["v4_revision"][5:].replace("-", "") if current else "V3"
+        size = (f"-{rows}rows" if lang == "en" else f"_{rows}行") if rows else ""
         filename = quote(
-            f"Plan-review-{label}-{period}.xlsx" if lang == "en" else f"计划审核{label}模板_{period}.xlsx"
+            f"Plan-review-{label}{size}-{period}.xlsx" if lang == "en" else f"计划审核{label}模板{size}_{period}.xlsx"
         )
         return Response(
             content,
@@ -232,11 +237,18 @@ def template(
         )
     if kind in WORKBOOK_TEMPLATES:
         asset, filename = WORKBOOK_TEMPLATES[kind]
-        if kind == "plan" and lang == "en":
+        if kind == "plan" and (rows is not None or lang == "en"):
+            content = english_workbook(asset, asset.stat().st_mtime_ns) if lang == "en" else asset.read_bytes()
+            if rows is None:
+                disposition = 'attachment; filename="Plan-quantity-update.xlsx"'
+            else:
+                content = sized_template(content, rows, quantity_only=True)
+                name = f"Plan-quantity-update-{rows}rows.xlsx" if lang == "en" else f"补货计划模板_{rows}行.xlsx"
+                disposition = f"attachment; filename*=UTF-8''{quote(name)}"
             return Response(
-                english_workbook(asset, asset.stat().st_mtime_ns),
+                content,
                 media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                headers={"Content-Disposition": 'attachment; filename="Plan-quantity-update.xlsx"'},
+                headers={"Content-Disposition": disposition},
             )
         return FileResponse(
             asset,

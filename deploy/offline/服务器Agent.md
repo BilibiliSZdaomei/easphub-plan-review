@@ -1,4 +1,4 @@
-# 公司服务器部署 · 2.9.2 · UI 112 · 数据库 0027
+# 公司服务器部署 · 2.9.2 · UI 113 · 数据库 0027
 
 适用 Linux x86-64 和 Bash。构建机需能获取锁定的基础镜像与依赖。服务器需已有 Docker Engine、支持 `up --wait` 的 Docker Compose v2 和 flock。已拿到本版离线包的同事可直接从第二步开始。
 
@@ -91,7 +91,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-v4 /内部路�
 
 ## 5. 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.2`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 112。如调整过端口，请使用原实例的端口。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.2`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 113。如调整过端口，请使用原实例的端口。
 2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-17 修订的 V4。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 
@@ -115,7 +115,7 @@ GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务
   sudo docker exec WEB_NAME cat /app/frontend/dist/app-build.json
   ```
 
-- 本次源码版本为 2.9.2，界面编号为 112。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
+- 本次源码版本为 2.9.2，界面编号为 113。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
 - 工作台只显示原版，首份计划默认展开。铃铛可再次点击收起，刷新完成保留箭头。用计划员的测试草稿检查常驻筛选的收起和恢复。
 - 在测试草稿中修改海运或空运数量，保存前刷新，检查恢复提示、恢复后的数值及保存结果。复审页刷新后仍应停在原计划。
 - 选配满足率联查时，按同目录《PLAN_FULFILLMENT.md》核对两个服务、网络和只读密钥。使用测试物料核对 30 天和 90 天数据。未启用联查也能独立审核。
