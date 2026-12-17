@@ -148,6 +148,13 @@ def test_eligibility_filter_export_and_reimport(clients):
     cached = load_workbook(BytesIO(content), data_only=True)
     assert cached.active['N2'].value == '增加50%以上'
     assert cached.active['AD2'].value == '否'
+    # The uploaded file has no styles. Both derived values and formulas retain the template palette.
+    for key in 'K L M N AD AE AF AG AH AI AJ AK AL AM AN AO AS'.split():
+        assert cached.active[key+'1'].fill.fgColor.value == 'FF245D89', key
+        for index in (2, 6):
+            assert cached.active[key+str(index)].fill.fgColor.value == 'FFE2F1FF', key
+    for key in ('AB','AC','AQ','AR'):
+        assert cached.active[key+'2'].fill.fgColor.value != 'FFE2F1FF'
     cached.close()
     edit = load_workbook(BytesIO(content))
     sheet = edit.active

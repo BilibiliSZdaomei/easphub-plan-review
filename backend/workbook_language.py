@@ -123,18 +123,21 @@ def english_workbook(asset, revision, months=()):
                         'Blank keeps the current air quantity. Zero cancels air.',
                         'Calculated advice for the revised quantities. The review decision is recorded separately.', 'Optional planner notes.']
         guide = {**guide, 'A1':'V4-1211 plan review guide', 'A17':'Adjusted advice',
-                 'B6':'K is reference data. AN to AR are optional when importing a plan.',
+                 'B5':'Leave K:M, AC:AM and AQ untouched. AQ shows advice for the revised quantities. The system recalculates the plan on import.',
+                 'B6':'AN records the decision. AO and AP are for revisions after return. AR is for notes. These fields can be blank on first import.',
                  'B15':'AN records the decision. After return, keep AA and AB unchanged and edit AO and AP.',
                  'B17':'AO revises sea, AP revises air. Blank keeps the last amount. Zero cancels that mode. AQ shows advice and AR is for notes.'}
     if indicators:
-        notes.insert(13, 'Compares the 3-month average with the 6-month average. See Review Logic H27.')
-        notes.insert(29, 'Based on the excluded transport modes in the volume sheet. Check missing data before using air.')
+        notes[11] = notes[11].replace('Q:S', 'R:T')
+        notes[12] = notes[12].replace('N:S', 'O:T')
+        notes.insert(13, 'Calculated. Compares the 3-month and 6-month averages. See Review Logic H27.')
+        notes.insert(29, 'Calculated from the excluded transport modes in the volume sheet. Check missing data before using air.')
         notes[27:29] = ['Original sea quantity. Use AQ after return.', 'Original air quantity. Use AR after return.']
         notes[30] = 'On-hand plus net outstanding and the declared sea and air quantities.'
         guide = {**guide, 'A1':'V4-1217 plan review guide',
                  'B4':'O to T are the six prior months. Enter current sales in U and shortage in V, including zero.',
-                 'B5':'N compares the 3-month and 6-month averages. AD checks the volume sheet for air restrictions.',
-                 'B6':'K is reference data. AP to AT are optional on initial import.',
+                 'B5':'Leave K:N, AD:AO and AS untouched. N shows the sales trend, AD checks air restrictions and AS shows revised advice. Verify missing air data.',
+                 'B6':'AP records the decision. AQ and AR are for revisions after return. AT is for notes. These fields can be blank on first import.',
                  'B7':'Enter sea in AB and air in AC. Net outstanding in X excludes on-hand stock.',
                  'A9':'Y · Replacement rate','A10':'Z / AA · Stock targets',
                  'B15':'After return, export the latest draft. Keep AB and AC unchanged and edit AQ and AR.',

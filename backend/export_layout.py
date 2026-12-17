@@ -92,6 +92,7 @@ class Column:
     row_style: tuple
     width: float | None
     hidden: bool
+    formula: bool = False
 
 
 @dataclass
@@ -182,7 +183,8 @@ def read_layout(path, kind, sheet_name=None, mapping=None):
                 if not key: continue
                 if c.data_type == 'f': raise ValueError('表头含公式')
                 width,hidden = widths.get(i,(None,False))
-                columns.append(Column(i,key,c.value,cell_style(c),cell_style(sample[i-1]),width,hidden))
+                columns.append(Column(i,key,c.value,cell_style(c),cell_style(sample[i-1]),width,hidden,
+                                      sample[i-1].data_type == 'f'))
             colors=tuple(book._colors) if all(re.fullmatch(r'[0-9A-Fa-f]{8}',c) for c in book._colors) else ()
             return Layout(columns,freeze,heights.get(1),heights.get(2),gridlines,title,default_width,default_height,
                           workbook_theme(book.loaded_theme), colors)
@@ -228,11 +230,44 @@ def select_layout(payload, files, v3, v2, november_30=False):
     return standard_layout(kind),kind,fallback,False
 
 
-def row_style(sheet, style):
+def row_style(sheet, style, palette=()):
+    if palette:
+        # Preserve the source's number format, alignment and borders, even on a reordered sheet.
+        style = style or palette
+        font = copy(style[0])
+        font.color = palette[0].color
+        style = (font, palette[1], *style[2:])
     if not style: return None
     sample = Cell(sheet)
     sample.font, sample.fill, sample.border, sample.alignment, sample.number_format = style
     return sample._style
+
+
+def style_target_columns(sheet, columns, template, row_count):
+    """Rates and targets can be keyed in for one material and calculated for another."""
+    palette = template['future_qty']
+    for j, col in enumerate(columns, 1):
+        if col.field not in ('replacement_rate', 'replacement_target', 'sales_target'):
+            continue
+        blue = row_style(sheet, col.row_style, palette.row_style)
+        # Reimport takes its source style from the first row. Do not copy a
+        # previous export's formula fill to rows that now require source data.
+        inherited = col.row_style and col.row_style[1].fgColor == palette.row_style[1].fgColor
+        if inherited:
+            plain = row_style(sheet, (col.row_style[0], PatternFill(), *col.row_style[2:]))
+        all_formulas = True
+        for index in range(2, row_count + 2):
+            cell = sheet.cell(index, j)
+            if cell.data_type == 'f':
+                cell._style = blue
+            else:
+                all_formulas = False
+                if inherited:
+                    cell._style = plain
+        if all_formulas:
+            sheet.cell(1, j)._style = row_style(sheet, col.header_style, palette.header_style)
+        elif col.header_style and col.header_style[1].fgColor == palette.header_style[1].fgColor:
+            sheet.cell(1, j)._style = row_style(sheet, col.header_style, template[col.field].header_style)
 
 
 INDICATORS = {'sales_trend': 'avg_sales_6m', 'air_allowed': 'air_plan_qty'}
@@ -316,6 +351,10 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
     display_columns.append(Column(len(display_columns)+1, 'material_tags', '特殊物料标签',
                                   style_source.header_style, (), 36, False))
     outcomes={key for key,_ in outcome_columns}
+    # Take the calculated fields and their colors from the official workbook.
+    # An upload can be unstyled or have formulas in a manual input column.
+    standard = {c.field: c for c in standard_layout('v4', indicators).columns} if kind == 'v4' else {}
+    calculated = {key: c for key, c in standard.items() if c.formula}
     styles = []
     for j,col in enumerate(display_columns,1):
         key=col.field
@@ -325,7 +364,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         cell = main.cell(1,j)
         if isinstance(title,(date,datetime)): cell.value=title
         else: literal(cell,title)
-        cell._style=row_style(main,col.header_style)
+        auto = calculated.get(key)
+        cell._style=row_style(main,col.header_style,auto.header_style if auto else ())
         if (returned or kind == 'v4') and key in ('adjusted_plan','adjusted_air'):
             cell.comment = Comment('退回后填写该运输方式的新数量。留空保留上次有效量，填 0 取消，填原计划量恢复。\nAfter return: enter a replacement, 0 to cancel or the original to reset. Blank keeps the last saved amount.', '计划审核')
         elif kind != 'v4' and key == 'adjusted_plan':
@@ -337,7 +377,9 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             dim=main.column_dimensions[get_column_letter(j)]
             if col.width is not None: dim.width=col.width
             dim.hidden=col.hidden
-        styles.append(row_style(main,col.row_style))
+        if auto:
+            main.column_dimensions[get_column_letter(j)].fill = auto.row_style[1]
+        styles.append(row_style(main,col.row_style,auto.row_style if auto else ()))
     main_cache={}
     ws_cache=caches['xl/worksheets/sheet1.xml']
     calc_cache=caches['xl/worksheets/sheet4.xml']
@@ -491,6 +533,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 if audit is not None and key not in ('decision','reason','air_reason','reason_code'):
                     zero=zero_blank or key in ('sea_plan_qty','air_plan_qty')
                     link(audit,cell,ws_cache,0 if zero and cell.value is None else cell.value,zero)
+    if standard and payload['items']:
+        style_target_columns(main, display_columns, standard, len(payload['items']))
     if 'quantity_status' in positions and payload['items']:
         col=positions['quantity_status']
         for label,fg,bg in [('是','006100','C6EFCE'),('否','9C0006','FFC7CE')]:

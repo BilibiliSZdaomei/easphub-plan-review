@@ -22,7 +22,25 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
     rule.package['v4_revision']=revision
     row['result']=calculate(row['input'],rule.package)
     assert row['result']['lower']==str(floor)
-    with ZipFile(BytesIO(dated_v3_template('2026-12', lang, rule.package))) as archive:
+    content = dated_v3_template('2026-12', lang, rule.package)
+    book = load_workbook(BytesIO(content), read_only=True)
+    try:
+        labels, first = book['审核表'].iter_rows(max_row=2)
+        automated = {title.column_letter for title, cell in zip(labels, first) if cell.data_type == 'f'}
+        assert len(automated) == (17 if revision == v4.REVISION else 15)
+        for title, cell in zip(labels, first):
+            assert (title.fill.fgColor.value == 'FF245D89') == (cell.data_type == 'f'), title.coordinate
+            if cell.data_type == 'f':
+                assert cell.fill.patternType == 'solid' and cell.fill.fgColor.value == 'FFE2F1FF'
+        guide_text = book['填写说明']['B5'].value
+        if revision == v4.REVISION:
+            assert all(key in automated for key in ('K', 'N', 'AD', 'AS'))
+            assert all(key in guide_text for key in ('AD', 'AO', 'AS'))
+        else:
+            assert 'AQ' in automated and 'AQ' in guide_text
+    finally:
+        book.close()
+    with ZipFile(BytesIO(content)) as archive:
         xml=archive.read('xl/worksheets/sheet1.xml').decode()
         guide=archive.read('xl/worksheets/sheet2.xml').decode()
         assert ('V4-' + revision[5:].replace('-', '')) in guide and 'V4-1130' not in guide
@@ -55,6 +73,47 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
             assert lower==floor
         else:
             assert 'G2' in lower and f'MAX({floor},' in formula
+
+
+def test_only_automatic_rates_and_targets_are_blue_in_a_mixed_export(tmp_path):
+    import hashlib
+    first, rule = case(replacement_rate=0.01)
+    second, _ = case(material_code='other', replacement_rate=0.01)
+    sales = {'rounding':'nearest', 'months':4, 'window':'3m'}
+    first['result']['master_basis'] = {
+        'master_fields':['replacement_rate'],
+        'targets':{'sales_target':sales, 'replacement_target':{'rounding':'nearest', 'months':2}},
+    }
+    second['result']['master_basis'] = {'master_fields':[], 'targets':{'sales_target':sales}}
+    data = export_workbook({'items':[first, second], 'metadata':{'版本状态':'DRAFT'}, 'rule_package':rule.package})
+    book = load_workbook(BytesIO(data))
+    try:
+        sheet = book.active
+        for key in ('Y','Z'):
+            assert sheet[key+'1'].fill.fgColor != sheet['N1'].fill.fgColor
+            assert sheet[key+'2'].data_type == 'f' and sheet[key+'2'].fill.fgColor == sheet['N2'].fill.fgColor
+            assert sheet[key+'3'].data_type == 'n' and sheet[key+'3'].fill.fgColor != sheet['N3'].fill.fgColor
+        assert sheet['AA1'].fill.fgColor == sheet['N1'].fill.fgColor
+        assert sheet['AA3'].data_type == 'f' and sheet['AA3'].fill.fgColor == sheet['N3'].fill.fgColor
+    finally:
+        book.close()
+
+    # With a previous export as the layout, a blue first row must not make all subsequent inputs blue.
+    source = tmp_path / ('b'*32 + '.xlsx')
+    source.write_bytes(data)
+    layout = {'file_id':source.name, 'sha256':hashlib.sha256(data).hexdigest(), 'sheet':'审核表', 'format':'v4'}
+    second['result'].pop('master_basis')
+    again = export_workbook({'items':[first, second], 'metadata':{'版本状态':'DRAFT'},
+                             'rule_package':rule.package, 'layout':layout}, files=tmp_path)
+    book = load_workbook(BytesIO(again))
+    try:
+        sheet = book.active
+        for key in ('Y','Z','AA'):
+            assert sheet[key+'1'].fill.fgColor != sheet['N1'].fill.fgColor
+            assert sheet[key+'2'].fill.fgColor == sheet['N2'].fill.fgColor
+            assert sheet[key+'3'].fill.fgColor != sheet['N3'].fill.fgColor
+    finally:
+        book.close()
 
 
 def fifty(pkg):
