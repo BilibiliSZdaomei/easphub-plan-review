@@ -29,6 +29,11 @@ async def lifespan(app: FastAPI):
 
         with transaction() as db:
             restore_catalogs(db)
+        if DEPLOY_ENV in ("company", "home"):
+            from threading import Thread
+            from .template_transfer import warm_catalog
+
+            Thread(target=warm_catalog, daemon=True, name="template-catalog").start()
     workers = start_workers() if os.environ.get("PLAN_REVIEW_WORKER", "1") == "1" else None
     try:
         yield
@@ -43,7 +48,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="计划审核",
-        version="2.9.4",
+        version="2.9.5",
         lifespan=lifespan,
         docs_url=BASE_PATH + "/api/docs" if DEPLOY_ENV == "local" else None,
         openapi_url=BASE_PATH + "/api/openapi.json",

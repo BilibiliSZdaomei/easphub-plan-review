@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { version as appVersion } from '../package.json'
 import ActionFeedback, { type FeedbackMessage, type Notify } from './ActionFeedback'
 import { api, setCsrf } from './api'
+import { clearTemplateCache } from './templateDownload'
 import { loadPage } from './workspace/loadPage'
 import BrandLoading, { useDelayedLoading } from './BrandLoading'
 import { systemText, tr, useLanguage } from './i18n'
@@ -169,6 +170,11 @@ export default function App() {
 
   useEffect(() => {
     setToast(null)
+    window.addEventListener('pagehide', clearTemplateCache)
+    return () => {
+      clearTemplateCache()
+      window.removeEventListener('pagehide', clearTemplateCache)
+    }
   }, [user?.id])
   const fail = useCallback((e: any, showError: (message: string) => void = setError) => {
     showError(e.message || String(e))
