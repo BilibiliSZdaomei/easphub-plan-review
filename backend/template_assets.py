@@ -11,6 +11,7 @@ from .workbook_language import english_workbook
 
 
 _DIRECTORY = Path(__file__).parent / "templates"
+V4_1217_ASSET = _DIRECTORY / "plan-review-v4-1217.xlsx"
 WORKBOOK_TEMPLATES = {
     "v4": (_DIRECTORY / "plan-review-v4-1211.xlsx", "计划审核V4-1211模板.xlsx"),
     "v3": (_DIRECTORY / "plan-review-v3.xlsx", "计划审核V3模板.xlsx"),
@@ -21,10 +22,13 @@ WORKBOOK_TEMPLATES = {
 
 
 def dated_v3_template(period, lang="zh", package=None, source=None):
-    from .v4 import is_v4, minimum_stock
+    from .v4 import is_v4, minimum_stock, has_indicators
     current_v4 = is_v4(package or {})
     new_layout = package is not None and package.get('v3_revision') == '2026-11-30'
     asset,_=WORKBOOK_TEMPLATES["v4" if current_v4 else "v3_1130" if new_layout else "v3"]
+    indicators = has_indicators(package or {})
+    if indicators:
+        asset = V4_1217_ASSET
     months = previous_sales_months(period)
     if new_layout:
         # Only the categories, thresholds and approved type exceptions used by Excel leave the server.
@@ -32,7 +36,7 @@ def dated_v3_template(period, lang="zh", package=None, source=None):
         if current_v4:
             config['minimum_stock'] = minimum_stock(package)
         content = _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
-        return _with_reference(content, source.payload) if current_v4 and source is not None else content
+        return _with_reference(content, source.payload, indicators) if current_v4 and source is not None else content
     render = english_workbook if lang == "en" else _month_headers
     return render(asset,asset.stat().st_mtime_ns,months)
 
@@ -55,12 +59,16 @@ def _configured_1130(asset, revision, months, lang, config_json):
         for entry in source.infolist():
             data = source.read(entry)
             if entry.filename == 'xl/worksheets/sheet2.xml' and 'minimum_stock' in config:
-                title = b'V4-1212' if config['minimum_stock']==0 else b'V4-1211'
+                title = b'V4-1217' if asset == V4_1217_ASSET else (b'V4-1212' if config['minimum_stock']==0 else b'V4-1211')
                 data = data.replace(b'V4-1130',title).replace(b'V4-1211',title)
             elif entry.filename == 'xl/worksheets/sheet3.xml' and 'keywords' in config:
                 data = _configured_rules(data, config)
             elif entry.filename == 'xl/worksheets/sheet1.xml' and 'keywords' in config:
-                if config.get('minimum_stock') == 0:
+                if asset == V4_1217_ASSET:
+                    from .v4 import trend_labels
+                    for old, label in zip(trend_labels(0.5), trend_labels(config['params']['sales_trend_ratio'])):
+                        data = data.replace(old.encode(), label.encode())
+                elif config.get('minimum_stock') == 0:
                     # Only change AH in the generated copy. Do not edit the 1211 original.
                     import re
                     data = re.sub(rb'(<c r="AH[0-9]+"[^>]*><f[^>]*>[^<]*?)MAX\(1,ROUND\(',
@@ -93,6 +101,8 @@ def _configured_rules(data, config):
             changes.setdefault(idx, {})[column] = word
     for idx, key in enumerate((*_PARAMETER_ROWS,*(k for k in ('large_volume_cm3','high_price_usd','medium_price_usd') if k in config['params'])), 3):
         changes.setdefault(idx, {})['H'] = config['params'][key]
+    if "sales_trend_ratio" in config["params"] and grid.find(f"{ns}row[@r='27']/{ns}c[@r='G27']") is not None:
+        changes.setdefault(27, {})["H"] = config["params"]["sales_trend_ratio"]
     for idx, (code, group) in enumerate(config.get('overrides', {}).items(), 3):
         changes.setdefault(idx, {}).update(L=code,M=group)
     for idx, values in sorted(changes.items()):
@@ -118,29 +128,37 @@ def _configured_rules(data, config):
 
 
 @lru_cache(maxsize=2)
-def _lookup_xml(payload):
+def _lookup_xml(payload, indicators=False):
     from .v4_sources import unpack
     from xml.sax.saxutils import escape
     columns=[[],[]]
     for code,pair in unpack(payload).items():
-        for idx,value in enumerate(pair):
-            if value is None:
+        for idx,value in enumerate(pair[:2]):
+            air = pair[2] if indicators and idx == 1 and len(pair) > 2 else None
+            if value is None and air is None:
                 continue
             row=len(columns[idx])+2
-            columns[idx].append(f'<row r="{row}"><c r="A{row}" t="inlineStr"><is><t>{escape(code)}</t></is></c><c r="B{row}" t="n"><v>{value}</v></c></row>')
+            cells = f'<c r="A{row}" t="inlineStr"><is><t>{escape(code)}</t></is></c>'
+            if value is not None:
+                cells += f'<c r="B{row}" t="n"><v>{value}</v></c>'
+            if indicators and idx == 1:
+                excluded = {"是": "", "否": "AIR"}.get(air, "#无")
+                cells += f'<c r="C{row}" t="inlineStr"><is><t>{excluded}</t></is></c>'
+            columns[idx].append(f'<row r="{row}">{cells}</row>')
     return [(len(c)+1,''.join(c).encode()) for c in columns]
 
 
 @lru_cache(maxsize=2)
-def _with_reference(content,payload):
+def _with_reference(content,payload,indicators=False):
     output=BytesIO()
-    replacements=dict(zip(('xl/worksheets/sheet5.xml','xl/worksheets/sheet6.xml'),_lookup_xml(payload)))
+    replacements=dict(zip(('xl/worksheets/sheet5.xml','xl/worksheets/sheet6.xml'),_lookup_xml(payload, indicators)))
     with ZipFile(BytesIO(content)) as source, ZipFile(output,'w') as target:
         for entry in source.infolist():
             data=source.read(entry)
             if entry.filename in replacements:
                 size,rows=replacements[entry.filename]
-                data=data.replace(b'ref="A1:B1"',f'ref="A1:B{size}"'.encode(),1).replace(b'</sheetData>',rows+b'</sheetData>',1)
+                col = 'C' if indicators and entry.filename.endswith('sheet6.xml') else 'B'
+                data=data.replace(f'ref="A1:{col}1"'.encode(),f'ref="A1:{col}{size}"'.encode(),1).replace(b'</sheetData>',rows+b'</sheetData>',1)
             target.writestr(entry,data)
     return output.getvalue()
 
@@ -163,7 +181,8 @@ def _month_headers(asset, asset_revision, months):
                     ns=document.documentElement.namespaceURI
                     header=document.getElementsByTagNameNS(ns,"row")[0]
                     cells={c.getAttribute("r"):c for c in header.getElementsByTagNameNS(ns,"c")}
-                    for column,month in zip("NOPQRS",months):
+                    month_cols = "OPQRST" if asset == V4_1217_ASSET else "NOPQRS"
+                    for column,month in zip(month_cols,months):
                         cell=cells[column+"1"]
                         cell.setAttribute("t","inlineStr")
                         for child in list(cell.childNodes):

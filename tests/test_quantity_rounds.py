@@ -50,8 +50,8 @@ def test_two_split_releases_two_reimports_and_order_registration(clients):
     cells = sheet_rows(ws)
     assert len(cells) == 5
     for row in cells.values():
-        assert row[26].value == 10 and row[40].value is None
-        row[40].value, row[41].value, row[42].value = 6, 2, 999
+        assert row[27].value == 10 and row[42].value is None
+        row[42].value, row[43].value, row[44].value = 6, 2, 999
     job = bound(p, info, workbook_bytes(edit), 'changes.xlsx')
     body = dict(version_id=draft, revision=info['revision'], mode='replace')
     preview = ok(post(p, job + '/impact', body))
@@ -81,17 +81,17 @@ def test_two_split_releases_two_reimports_and_order_registration(clients):
     old = export_bytes(p, next_draft['id'])
     book = load_workbook(BytesIO(old), data_only=True)
     line = sheet_rows(book.active)[code]
-    assert [line[i].value for i in (26,27,28,40,41,42)] == [10,0,8,6,2,8]
+    assert [line[i].value for i in (27,28,30,42,43,44)] == [10,0,8,6,2,8]
     book.close()
     book = load_workbook(BytesIO(old))
     values = sheet_rows(book.active)
     line = values[code]
-    assert line[42].data_type == 'f'
+    assert line[44].data_type == 'f'
     row_num = line[0].row
-    assert 'AO'+str(row_num) in book['计划审核结果'][f'C{row_num}'].value
-    line[40].value, line[41].value = 4, 0
-    values['000047'][40].value = values['000047'][41].value = None
-    values['000048'][40].value = 10
+    assert 'AQ'+str(row_num) in book['计划审核结果'][f'C{row_num}'].value
+    line[42].value, line[43].value = 4, 0
+    values['000047'][42].value = values['000047'][43].value = None
+    values['000048'][42].value = 10
     job = bound(p, next_draft, workbook_bytes(book), 'third.xlsx')
     body = dict(version_id=next_draft['id'], revision=next_draft['revision'])
     data = ok(post(p, job + '/impact', body))
@@ -107,7 +107,7 @@ def test_two_split_releases_two_reimports_and_order_registration(clients):
     assert last[code]['table_values']['future_qty'] == '4'
     exported = load_workbook(BytesIO(export_bytes(r, next_draft["id"])), data_only=True)
     cancelled = sheet_rows(exported.active)[code]
-    assert [cancelled[i].value for i in (26,27,40,41,42)] == [10,0,4,0,4]
+    assert [cancelled[i].value for i in (27,28,42,43,44)] == [10,0,4,0,4]
     exported.close()
     assert amounts(table(r, path)[code]) == ['10','0','6','2','8']
     approved = review(r, third, [x['id'] for x in last.values()], 'APPROVED')
@@ -213,12 +213,9 @@ def test_return_with_v4_trend_column_and_legacy_revision(clients):
     doc = load_workbook(BytesIO(export_bytes(p, vid)))
     ws = doc.active
     # V4-1217 places sea/air in AB/AC and the original single revision column in AQ.
-    ws.delete_cols(42, 2)
-    ws['AO1'] = '调整后计划'
-    ws.insert_cols(14)
-    ws['N1'] = '销量趋势'
-    ws.insert_cols(30)
-    ws['AD1'] = '是否可以空运'
+    ws.delete_cols(44, 2)
+    ws['AQ1'] = '调整后计划'
+    assert ws['N1'].value == '销量趋势' and ws['AD1'].value == '是否可以空运'
     assert [ws[k].value for k in ('AB1','AC1','AQ1')] == ['海运计划','空运计划','调整后计划']
     row = sheet_rows(ws)['000045'][0].row
     ws[f'N{row}'] = '上升'

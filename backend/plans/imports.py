@@ -4,7 +4,7 @@ from copy import deepcopy
 
 from fastapi import HTTPException
 
-from .. import releases
+from .. import releases, v4, v4_sources
 from ..adapters import PLAN_QUANTITIES
 from ..db import (
     Rule,
@@ -31,7 +31,7 @@ def prepare_plan_import(db, batch, ver, j, result, data):
     sources = None if full else plan_calculation.plan_sources(db, ver)
     rows = []
     rule = db.get(Rule, ver.rule_id)
-    if full and result["items"] and result["items"][0].get("source_schema") == "V4-1211":
+    if full and result["items"] and result["items"][0].get("source_schema") in v4.WORKBOOK_SCHEMAS:
         demand(rule.package.get("model") == "V4", "这是 V4 模板，请先在草稿中更换计算依据为 V4。")
     if full and result["items"] and result["items"][0].get("source_schema") == "V3-1130":
         demand(is_v3_1130(rule.package), "这是 1130 模板。请先在草稿中更换计算依据为 1130，再导入。")
@@ -67,6 +67,7 @@ def prepare_plan_import(db, batch, ver, j, result, data):
     by_code = {k.casefold(): r for k, r in previous.items()}
     codes = {plan["material_code"].casefold() for plan in pending_input}
     demand(len(codes) == len(pending_input), "物料号重复，请合并同一物料后再上传")
+    v4_sources.prepare_air(rule, pending_input)
     for plan in pending_input:
         old = by_code.get(plan["material_code"].casefold(), {})
         if not old.get("quantity_revision"):
@@ -78,7 +79,7 @@ def prepare_plan_import(db, batch, ver, j, result, data):
             plan_calculation.require_current_sales(inp, rule.package, plan["source"]["row"])
             for key in ("reason_code", "reason", "air_reason"):
                 if key in old.get("input", {}) and not (
-                    key == "reason" and plan.get("source_schema") == "V4-1211" and plan.get("reason")
+                    key == "reason" and plan.get("source_schema") in v4.WORKBOOK_SCHEMAS and plan.get("reason")
                 ):
                     inp[key] = old["input"][key]
         else:
@@ -122,7 +123,19 @@ def prepare_plan_import(db, batch, ver, j, result, data):
         if imported_formulas:
             inp["plan_source_formulas"] = imported_formulas
         if old:
-            inp["material_code"] = old["input"]["material_code"]
+            prior = old["input"]
+            inp["material_code"] = prior["material_code"]
+            # Review exports omit the private lookup sheets. Keep the same SKU's
+            # evidence on round trips, never trust an edited air eligibility cell.
+            if v4.has_indicators(rule.package) and prior.get("v4_lookup"):
+                previous_basis = prior["v4_lookup"]
+                if "v4_lookup" not in inp:
+                    inp["v4_lookup"] = list(previous_basis)
+                    for key in ("lookup_state", "lookup_checks"):
+                        if key in prior:
+                            inp[key] = deepcopy(prior[key])
+                elif len(previous_basis) > 2 and previous_basis[2] and len(inp["v4_lookup"]) == 2:
+                    inp["v4_lookup"] = [*inp["v4_lookup"], previous_basis[2]]
         if old.get("quantity_revision"):
             apply_reimport(inp, old, plan, result.get("field_positions", {}))
         row = {

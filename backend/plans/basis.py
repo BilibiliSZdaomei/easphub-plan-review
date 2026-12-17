@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from .. import plan_undo, snapshot_scope
+from .. import plan_undo, snapshot_scope, v4_sources
 from ..db import (
     Rule,
     Snapshot,
@@ -31,6 +31,7 @@ def basis_candidate(db, user, version_id, data, lock=False):
     demand(rule.id in (ver.rule_id, allowed_rule.id), "该规则没有绑定当前仓库")
     if snapshot_id is None or snapshot_id == ver.snapshot_id:
         demand(snapshot is not None or ver.snapshot_id is None, "请选择本仓快照")
+        v4_sources.prepare_air(rule, (row["input"] for row in ver.items))
         rows = deepcopy(ver.items)
         for row in rows:
             result = plan_result(row["input"], rule, ver.snapshot_id)
@@ -42,6 +43,7 @@ def basis_candidate(db, user, version_id, data, lock=False):
         return batch, ver, rule, snapshot, rows
     demand(snapshot_scope.applicable(db, snapshot, batch.warehouse), "请选择本仓快照")
     sources = {i["material_code"]: i for i in snapshot.items}
+    v4_sources.prepare_air(rule, (sources.get(row["input"]["material_code"], {}) for row in ver.items))
     rows = deepcopy(ver.items)
     for row in rows:
         old = row["input"]

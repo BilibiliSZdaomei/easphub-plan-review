@@ -258,6 +258,9 @@
   min-width:0; width:100%; max-width:none; min-height:28px; height:28px; padding:0 1px;
   text-align:center; background:transparent; border:0; border-radius:0; appearance:textfield;
 }
+.review-trend { display:inline-flex; align-items:center; gap:3px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.review-indicators { display:flex; flex-wrap:wrap; gap:6px 20px; font-size:13px; margin-block:12px; }
+.review-indicators strong { margin-inline-start:4px; }
 .layout-table .quantity-input::-webkit-inner-spin-button,
 .layout-table .quantity-input::-webkit-outer-spin-button { appearance:none; margin:0; }
 @media (pointer:coarse) {

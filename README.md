@@ -1,6 +1,6 @@
 # EASPhub 计划审核
 
-[下载正式版 v2.9.1](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.1) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
+[下载正式版 v2.9.2](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.2) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
 
@@ -12,12 +12,13 @@
 
 ## 核对运行版本
 
-v2.9.1 正式版使用 **UI 107、数据库 0026**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+v2.9.2 正式版使用 **UI 108、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
 
-## v2.9.1 · UI 107
+## v2.9.2 · UI 108
 
+- V4-1217 新增可筛选的「销量趋势」与「是否可以空运」。保留海运调整后数量、空运调整后数量和下单总数量。升级至 0027 后，旧计划按原标准回看。公司环境可用内部 1217 原表执行 `init-v4` 补充运输限制，详见[服务器部署指引](deploy/offline/服务器Agent.md)。
 - 退回稿保留首次申报量和历次提交记录。复审建议由计划员确认，Excel 回传、审核、放行和下单统一使用本版生效数量。
-**下单管理**　工作台可按放行版本导出未下单余量、批量登记实际海空运数量和撤销误登记。历史放行默认待核对。平台不向 ERP 发单。详见[放行后先下单，再修改退回行](操作手册.md#放行后先下单再修改退回行)。此版本使用数据库 0026，需同步更新应用和数据库。
+**下单管理**　工作台可按放行版本导出未下单余量、批量登记实际海空运数量和撤销误登记。历史放行默认待核对。平台不向 ERP 发单。详见[放行后先下单，再修改退回行](操作手册.md#放行后先下单再修改退回行)。此版本使用数据库 0027，需同步更新应用和数据库。
 
 - 放行并退回后，计划员能同时查看累计放行、待修改和待下单行数。导出待下单清单只列剩余量，下载不登记下单。历史放行先按 ERP 核对。
 - V4 明细分列显示海运调整后数量、空运调整后数量和下单总数量。邮件提醒、重复通知处理和投递状态已更新。
@@ -41,7 +42,7 @@ v2.9.1 正式版使用 **UI 107、数据库 0026**。当前源码构建的界面
 
 普通模式和专注模式都恢复了展开的复审工具栏。勾选物料后，「批量复审」、分类卡片和搜索框仍可用。也可从蓝色选择栏点「复审所选」。[查看操作示例](操作手册.md#复审)
 
-从 v2.7.x 升级时，数据库由 0024 经 0025 迁到 0026，保留已有计划。启用邮件时请提前核对收件人，已超时的在审计划也可能触发提醒。Linux 离线安装会停服冷备。请先让复审员保存决定、核对已审行数并暂停操作，升级后刷新页面，再核对计划版本和已审行数。
+从 v2.7.x 升级时，数据库由 0024 经 0025、0026 迁到 0027，保留已有计划。启用邮件时请提前核对收件人，已超时的在审计划也可能触发提醒。Linux 离线安装会停服冷备。请先让复审员保存决定、核对已审行数并暂停操作，升级后刷新页面，再核对计划版本和已审行数。
 
 ### v2.7 系列功能
 
@@ -59,11 +60,11 @@ v2.9.1 正式版使用 **UI 107、数据库 0026**。当前源码构建的界面
 
 服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和五份空白 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
 
-下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.1/EASPhub-Plan-Review-v2.9.1-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.1/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
+下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/EASPhub-Plan-Review-v2.9.2-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.9.1-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.9.2-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh install
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
@@ -78,13 +79,13 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 
 ## Windows 工作电脑
 
-下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.1/PlanReview-v2.9.1-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.1`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
+下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/PlanReview-v2.9.2-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.2`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
 
 Windows 便携版同一 Windows 用户的数据目录为 `%LOCALAPPDATA%\EASPhubPlanReview\workspace`。更新时先关闭旧版，再启动新版；建议先备份该工作区。要处理公司服务器上的同一份计划，请使用公司的 HTTPS 入口。
 
 ## 模板与日常流程
 
-- **完整计划模板（V4-1211 或历史 V3）**从所选计划下载，销量列跟随计划月份；海运和空运至少填一项。确认完整导入会替换草稿明细。系统按计划绑定的标准重算。
+- **完整计划模板（V4-1217 或计划绑定的历史版本）**从所选计划下载，销量列跟随计划月份；海运和空运至少填一项。确认完整导入会替换草稿明细。系统按计划绑定的标准重算。
 - **仅更新数量模板**按物料号合并。已有行只更新明确填写的一侧，填 0 才清零。模板七个表头都有批注。
 - **V2 原表模板**用于兼容旧来源。五份模板都随程序提供。仓库公共快照可选，由复审员或管理员在「数据中心」维护。
 

@@ -7,6 +7,16 @@ const full = { preset: 'all', columns: [] }
 const custom = { preset: 'custom', columns: ['vehicle_model', 'material_name', 'on_hand_qty'] }
 const storage = (values) => ({ getItem: (key) => JSON.stringify(values[key]) ?? null })
 
+test('1217 keeps both indicators and three separate quantity columns together on a return', () => {
+  const keys = ['sales_trend', 'sea_plan_qty', 'air_plan_qty', 'air_allowed',
+    'adjusted_plan', 'adjusted_air', 'order_total']
+  const catalog = keys.map((key) => ({ key, sheet: true }))
+  for (const role of ['review', 'plan']) {
+    assert.deepEqual(viewColumns(quick, catalog, '', role, true), ['material_code', 'material_name', ...keys])
+  }
+  assert.deepEqual(viewColumns(custom, catalog, '', 'plan', true), ['material_code', 'material_name'])
+})
+
 test('an old full-sheet layout starts in essentials once and remembers an explicit change by account', () => {
   for (const preset of ['all', 'sheet']) {
     const legacy = { 'plan-columns-v3-a': { preset, columns: [] } }

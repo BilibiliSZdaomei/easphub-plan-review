@@ -202,7 +202,7 @@ def template(
             rule = plan_calculation.active_rule(db, code, required=False) if code else None
             package = rule.package if rule else upgrade_to_v3_1130(default_package("V3"))
         period = period or date.today().isoformat()[:7]
-        from ..db import V4Source
+        from ..v4_sources import source_record
 
         current = package.get("model") == "V4"
         if kind == "v4" and not current:
@@ -212,7 +212,7 @@ def template(
             current = True
             source = None
         else:
-            source = db.get(V4Source, package["v4_source"]) if current else None
+            source = source_record(db, package["v4_source"]) if current else None
         content = dated_v3_template(period, lang, package, source)
         label = "V4-" + package["v4_revision"][5:].replace("-", "") if current else "V3"
         filename = quote(

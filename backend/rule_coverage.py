@@ -22,6 +22,8 @@ def signature(result):
             "upper",
             "manual_flags",
             "large_value_flag",
+            "sales_trend",
+            "air_allowed",
             "audit_abc",
             "override",
             "advice",
@@ -65,6 +67,8 @@ def coverage(db, user, rule, package=None):
         if not snap or not snap.items:
             continue
         row.update(state="tested", rows=len(snap.items), date=snap.as_of, changed=0, direction=0)
+        for candidate in (baseline, rule):
+            v4_sources.prepare_air(candidate, snap.items)
         for item in snap.items:
             before = plan_result(item, baseline, snap.id) if baseline else {}
             lookup = v4_sources.basis(item, rule) if compatible else None

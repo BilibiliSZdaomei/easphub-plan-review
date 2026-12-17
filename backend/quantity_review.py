@@ -120,12 +120,13 @@ def line_context(db,version,row,rule):
     code = item['material_code']
     day = valuation_date(version)
     volume = volumes_as_of(db, [code], day).get(material_key(code))
-    source = rule.package.get('v4_source')
-    from .v4_sources import reference,sku,source_checks
-    table = reference(db, source) if source else {}
+    from .v4_sources import reference, resolved_digest, sku, source_checks
+    requested = rule.package.get('v4_source')
+    table = reference(db, requested)
+    source = resolved_digest(db, requested)
     frozen=row['result'].get('v4_basis') or {}
     pair=[frozen.get('fob_usd'),frozen.get('unit_cm3')]
-    if table and sku(code) in table and pair==table[sku(code)]:
+    if table and sku(code) in table and pair==table[sku(code)][:2]:
         state='matched'
         checks=source_checks(db,source)
         flags=checks.get(sku(code),[]) if checks is not None else None

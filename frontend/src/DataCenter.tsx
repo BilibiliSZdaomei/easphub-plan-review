@@ -40,7 +40,7 @@ function DataImport({europe,warehouses,initialWarehouse,snapshots,user,onClose,o
  const partial=['inventory','transit','onorder','targets'].includes(kind)
  const selectedBase=snapshots.find(s=>s.id===base)
  const effectiveMode=partial&&kind!=='targets'?'COMPONENTS':kind==='targets'?(selectedBase?.net_mode||mode):original?'NET_PROVIDED':mode
- const openSource=job?.net_mode==='OPEN_PROVIDED'||job?.preview?.some((row:any)=>['V3-1130','V4-1211'].includes(row.source_schema))
+ const openSource=job?.net_mode==='OPEN_PROVIDED'||job?.preview?.some((row:any)=>['V3-1130','V4-1211','V4-1217'].includes(row.source_schema))
  const suggestedBasis=openSource?systemText(openBasis):kind==='targets'&&selectedBase?.basis?selectedBase.basis:systemText(effectiveMode==='COMPONENTS'?componentsBasis:providedBasis)
  const basis=basisEdit??suggestedBasis
  const issuesTotal=job?.issues_total??job?.issues?.length??0

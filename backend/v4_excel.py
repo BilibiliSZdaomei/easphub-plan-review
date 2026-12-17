@@ -1,5 +1,13 @@
 """Excel formulas shared by the dated template and business-sheet export."""
 
+def trend_formula(short, base, ratio):
+    from .v4 import trend_labels
+    up, down = trend_labels(ratio)
+    a, b = f'N({short})', f'N({base})'
+    return (f'=IF(AND({a}=0,{b}=0),"无销量",IF(OR({b}=0,{a}>={b}*(1+{ratio})),"{up}",'
+            f'IF({a}>{b},"增加",IF({a}<={b}*(1-{ratio}),"{down}",IF({a}<{b},"减少","持平")))))')
+
+
 def order_formula(c):
     sea, air = c['sea_plan_qty'], c['air_plan_qty']
     sea_adj, air_adj = c['adjusted_plan'], c['adjusted_air']

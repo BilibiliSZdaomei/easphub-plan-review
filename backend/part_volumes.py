@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import and_, func, select
 
-from .db import PartVolume
+from .models import PartVolume
 from .numbers import serial
 
 

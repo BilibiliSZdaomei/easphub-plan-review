@@ -1,4 +1,4 @@
-"""Compact, immutable FOB USD / cm³ lookups for a published V4 standard."""
+"""Frozen V4 lookups. Old sources contain two fields, 1217 adds air eligibility."""
 
 import json
 import zlib
@@ -15,6 +15,8 @@ from .numbers import serial
 
 # Digest of the two effective lookup columns of the original 1211 workbook.
 BASELINE_SOURCE = "2273b792792c23340211bb2756aa020d60c566644365930a36dc80b687f4365c"
+SOURCE_1217 = "15b0323f75f53c570922c4411ee51d4d432af833d67697a060f9c231921933b1"
+RESTRICTIONS = "不可运输方式"
 PRICE_SHEET, VOLUME_SHEET = "价格", "体积"
 LIMIT_BYTES = 32 * 1024 * 1024
 
@@ -40,9 +42,10 @@ def read_columns(book, wanted=None, diagnostics=None):
             raise ValueError(f"{sheet}表缺少{title}列")
         if not header or header[0] not in ("物料编码", "物料号", "Material number"):
             raise ValueError(f"{sheet}表缺少物料编码")
+        air_col = header.index(RESTRICTIONS) + 1 if field == 1 and RESTRICTIONS in header else 0
         seen = set()
         for row in ws.iter_rows(
-            min_row=2, max_row=min(ws.max_row or 80000, 80000), max_col=col, values_only=True
+            min_row=2, max_row=min(ws.max_row or 80000, 80000), max_col=max(col, air_col), values_only=True
         ):
             key = sku(row[0])
             if not key or (wanted is not None and key not in wanted):
@@ -57,8 +60,34 @@ def read_columns(book, wanted=None, diagnostics=None):
                     diagnostics.setdefault(key, set()).add(("price_conflict", "volume_conflict")[field])
             if field == 0 or key not in seen:
                 pair[field] = normalized
+                if air_col:
+                    raw = row[air_col - 1]
+                    pair.append(None if raw == "#无" else v4.air_allowed(raw))
             seen.add(key)
+    if air_col:
+        for pair in lookup.values():
+            if len(pair) == 2:
+                pair.append(None)
     return lookup
+
+
+def workbook_air(book, wanted):
+    """Read only the first matching volume row, never trust the AD display cache."""
+    if VOLUME_SHEET not in book.sheetnames or not wanted:
+        return {}
+    ws = book[VOLUME_SHEET]
+    headers = next(ws.values, ())
+    if RESTRICTIONS not in headers or headers[0] not in ("物料编码", "物料号", "Material number"):
+        return {}
+    limit = headers.index(RESTRICTIONS) + 1
+    found = {}
+    for row in ws.iter_rows(min_row=2, max_row=min(ws.max_row or 80000, 80000), max_col=limit, values_only=True):
+        key = sku(row[0])
+        if key in wanted and key not in found:
+            found[key] = None if row[-1] == "#无" else v4.air_allowed(row[-1])
+            if len(found) == len(wanted):
+                break
+    return found
 
 
 def pack(lookup):
@@ -97,25 +126,90 @@ def unpack(blob):
 
 
 def reference(db, digest):
-    from .models import V4Source
-
     if not digest or db is None:
         return {}
     sources = db.info.setdefault("v4_sources", {})
     if digest not in sources:
-        record = db.get(V4Source, digest)
+        record = source_record(db, digest)
         sources[digest] = unpack(record.payload) if record else {}
+        db.info.setdefault("v4_source_ids", {})[digest] = record.id if record else None
     return sources[digest]
 
 
+def resolved_digest(db, digest):
+    """Report the actual source when a 1217 site still uses the old price table."""
+    reference(db, digest)
+    return db.info.get("v4_source_ids", {}).get(digest)
+
+
+def source_record(db, digest):
+    from .models import V4Source
+    record = db.get(V4Source, digest)
+    if record is None and digest == SOURCE_1217:
+        # An existing installation can keep its 1211 prices and volumes.
+        record = db.get(V4Source, BASELINE_SOURCE)
+    return record
+
+
+def local_basis(item):
+    raw = item.get("v4_lookup") or [None, None]
+    result = {"fob_usd": raw[0], "unit_cm3": raw[1]}
+    if len(raw) > 2 and raw[2] is not None:
+        result.update(air_allowed=raw[2], air_source="workbook")
+    return result
+
+
+def prepare_air(rule, items):
+    """Load DMS restrictions in batches. No lookups during review of a signed result."""
+    if not rule or not v4.has_indicators(rule.package):
+        return
+    db = object_session(rule)
+    if db is None:
+        return
+    from sqlalchemy import select
+    from .dms_source import unpack as variants
+    from .models import DmsItem
+
+    table = reference(db, rule.package["v4_source"])
+    cache = db.info.setdefault("dms_air", {})
+    wanted = set()
+    for item in items:
+        key = sku(item.get("material_code"))
+        known = table.get(key, ())
+        local = item.get("v4_lookup") or ()
+        if (key and key not in cache and not (len(known) > 2 and known[2])
+                and not (len(local) > 2 and local[2])):
+            wanted.add(key)
+    keys = list(wanted)
+    for pos in range(0, len(keys), 500):
+        stmt = select(DmsItem.material_key, DmsItem.payload).where(
+            DmsItem.material_key.in_(keys[pos:pos+500]), DmsItem.until.is_(None))
+        for code, blob in db.execute(stmt):
+            # One SKU can occur in multiple sales organisations.
+            modes = [row[RESTRICTIONS] for row in variants(blob) if RESTRICTIONS in row]
+            if modes:
+                cache[code] = v4.air_allowed(",".join(modes))
+
+
 def basis(item, rule):
-    lookup = reference(object_session(rule), rule.package.get("v4_source"))
-    raw = (
-        lookup.get(sku(item.get("material_code")), [None, None])
-        if lookup
-        else item.get("v4_lookup", [None, None])
-    )
-    return {"fob_usd": raw[0], "unit_cm3": raw[1]}
+    db = object_session(rule)
+    lookup = reference(db, rule.package.get("v4_source"))
+    key = sku(item.get("material_code"))
+    result = local_basis(item)
+    if lookup:
+        raw = lookup.get(key, (None, None))
+        result.update(fob_usd=raw[0], unit_cm3=raw[1])
+        if len(raw) > 2 and raw[2]:
+            result.update(air_allowed=raw[2], air_source="standard")
+    if v4.has_indicators(rule.package):
+        if not result.get("air_allowed") and db is not None:
+            air = db.info.get("dms_air", {}).get(key)
+            if air:
+                result.update(air_allowed=air, air_source="dms")
+    else:
+        result.pop("air_allowed", None)
+        result.pop("air_source", None)
+    return result
 
 
 def source_checks(db, digest):
@@ -155,5 +249,8 @@ def store(db, parsed, diagnostics=None):
                     detail={key: sorted(values) for key, values in diagnostics.items()},
                 )
             )
-    db.info.get("v4_sources", {}).pop(digest, None)
+    cache = db.info.get("v4_sources", {})
+    cache.pop(digest, None)
+    if digest == BASELINE_SOURCE:
+        cache.pop(SOURCE_1217, None)
     return digest

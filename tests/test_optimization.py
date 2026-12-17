@@ -15,7 +15,7 @@ from test_v4_1211 import case, create_v4_draft
 
 
 @pytest.mark.parametrize('lang', ['zh','en'])
-@pytest.mark.parametrize('revision,floor', [(v4.FIRST_REVISION,1), (v4.REVISION,0)])
+@pytest.mark.parametrize('revision,floor', [(v4.FIRST_REVISION,1), (v4.ZERO_REVISION,0), (v4.REVISION,0)])
 def test_threshold_template_and_frozen_export(lang, revision, floor):
     row, rule = case(replacement_target=0,sales_target=0,sea_plan_qty=0)
     rule.package['v4_revision']=revision
@@ -24,17 +24,18 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
     with ZipFile(BytesIO(dated_v3_template('2026-12', lang, rule.package))) as archive:
         xml=archive.read('xl/worksheets/sheet1.xml').decode()
         guide=archive.read('xl/worksheets/sheet2.xml').decode()
-        assert ('V4-1211' if floor else 'V4-1212') in guide and 'V4-1130' not in guide
+        assert ('V4-' + revision[5:].replace('-', '')) in guide and 'V4-1130' not in guide
         assert xml.count(f'MAX({floor},ROUND(')>=2000
         assert all(title in xml for title in ('海运调整后数量', '空运调整后数量', '下单总数量'))
         if lang == 'en':
             assert all(title in xml for title in ('Revised sea quantity', 'Revised air quantity', 'Total order quantity'))
-        assert '$AO2001' in xml and '$AP2001' in xml and '$AQ2001' in xml
+        group = ('AQ','AR','AS') if revision == v4.REVISION else ('AO','AP','AQ')
+        assert all(f'${col}2001' in xml for col in group)
         assert f'MAX({1-floor},ROUND(' not in xml
     data=export_workbook({'items':[row],'metadata':{'版本状态':'DRAFT'},'rule_package':rule.package,'lang':lang})
     for cached in (False, True):
         book=load_workbook(BytesIO(data),read_only=True,data_only=cached)
-        lower=book.active['AH2'].value
+        lower=book.active['AJ2' if revision == v4.REVISION else 'AH2'].value
         formula=book['计划审核结果']['G2'].value
         book.close()
         if cached:

@@ -1,15 +1,53 @@
-"""V4-1211 rules shared by plan calculation, the review drawer and Excel exports."""
+"""V4 rules shared by plan calculation, the review drawer and Excel exports."""
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 MODEL = 'V4'
+WORKBOOK_SCHEMAS = ('V4-1211', 'V4-1217')
+OPEN_SCHEMAS = ('V3-1130', *WORKBOOK_SCHEMAS)
 FIRST_REVISION = '2026-12-11'
-REVISION = '2026-12-12'
+ZERO_REVISION = '2026-12-12'
+REVISION = '2026-12-17'
+TREND_RATIO = 'sales_trend_ratio'
+TREND_DEFAULT = 0.5
 THRESHOLDS = {'large_volume_cm3':250000, 'high_price_usd':200, 'medium_price_usd':100}
 V4_NO_STOCK = ('侧围总成','大梁式车架')
 
 
 def is_v4(package):
-    return package.get('model') == MODEL and package.get('v4_revision') in (FIRST_REVISION, REVISION)
+    return package.get('model') == MODEL and package.get('v4_revision') in (FIRST_REVISION, ZERO_REVISION, REVISION)
+
+
+def has_indicators(package):
+    return package.get('model') == MODEL and package.get('v4_revision') == REVISION
+
+
+def trend_labels(ratio):
+    pct = format((Decimal(str(ratio)) * 100).normalize(), 'f') + '%以上'
+    return '增加' + pct, '减少' + pct
+
+
+def sales_trend(three, six, ratio=TREND_DEFAULT):
+    """Match N(L)/N(M) in the 1217 sheet, including inclusive breakpoints."""
+    short, base = amount(three) or Decimal(0), amount(six) or Decimal(0)
+    if not short and not base:
+        return '无销量'
+    limit = Decimal(str(ratio))
+    # The inclusive threshold uses Excel's 15 significant digits. For example,
+    # 0.666666666666667 * 1.5 compares equal to 1.
+    upper = Decimal(format(base * (1 + limit), '.15g'))
+    lower = Decimal(format(base * (1 - limit), '.15g'))
+    if not base or short >= upper:
+        return trend_labels(limit)[0]
+    if short > base:
+        return '增加'
+    if short <= lower:
+        return trend_labels(limit)[1]
+    return '减少' if short < base else '持平'
+
+
+def air_allowed(restrictions):
+    """A missing volume match is unknown. A matched blank excludes no modes."""
+    return '否' if 'air' in str(restrictions or '').casefold() else '是'
 
 
 def minimum_stock(package):

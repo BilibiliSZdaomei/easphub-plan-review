@@ -334,6 +334,23 @@ function displayValue(row: any, col: Column, draftTotal?: number | null) {
     d = row.decision
   if (col.key === 'adjusted_decision' && v && draftTotal !== undefined && draftTotal !== Number(row.table_values.order_total))
     return <span className="muted">{tr('保存后重算', 'Recalculates on save')}</span>
+  if (col.key === 'sales_trend') {
+    const up = v?.startsWith('增加')
+    const down = v?.startsWith('减少')
+    const label = tableDisplay(col.key, v)
+    return <span className={up || down ? 'review-trend' : 'muted'}
+      title={label + ' · ' + tr('近三个月月均销量与近半年月均销量对比', '3-month vs 6-month average sales')}>
+      {up ? <ArrowUp size={13} aria-hidden /> : down ? <ArrowDown size={13} aria-hidden /> : null}
+      {label || '—'}
+    </span>
+  }
+  if (col.key === 'air_allowed') {
+    const label = tableDisplay(col.key, v)
+    const restricted = v === '否'
+    const hint = restricted ? tr('不可运输方式包含 AIR，请核对空运计划', 'AIR is excluded. Check the air quantity.')
+      : v === '无数据' ? tr('缺少运输限制数据，请核实', 'Transport restrictions unavailable. Please verify.') : label
+    return <span className={restricted ? 'text-coral' : v === '是' ? '' : 'muted'} title={hint}>{label || '—'}</span>
+  }
   if (col.key === 'material_code')
     return (
       <span className="material-code-value" title={i.material_code}>

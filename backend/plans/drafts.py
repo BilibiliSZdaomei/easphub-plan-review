@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy.orm import defer
 
-from .. import plan_undo, releases, snapshot_scope
+from .. import plan_undo, releases, snapshot_scope, v4_sources
 from ..auth import role, scope
 from ..db import (
     Batch,
@@ -91,12 +91,14 @@ def new_batch(db, user, data, *, copied_from=None, source_rows=None):
     db.flush()
     items = []
     if source_rows is not None:
+        v4_sources.prepare_air(rule, (row["input"] for row in source_rows))
         for source in source_rows:
             inp = deepcopy(source["input"])
             items.append(
                 {"id": uid(), "input": inp, "result": plan_result(inp, rule, snapshot_id), "decision": None}
             )
     elif snapshot is not None and data.get("use_snapshot_plan", False):
+        v4_sources.prepare_air(rule, snapshot.items)
         items = [
             {"id": uid(), "input": deepcopy(i), "result": plan_result(i, rule, snapshot_id), "decision": None}
             for i in snapshot.items
@@ -134,6 +136,8 @@ def patch_items(db, user, version_id, data, *, access=None):
     snapshot = db.get(Snapshot, ver.snapshot_id, options=[defer(Snapshot.items)]) if ver.snapshot_id else None
     from .quantities import edited_values
 
+    changed_ids = {c['id'] for c in changes if isinstance(c, dict) and isinstance(c.get('id'), str)}
+    v4_sources.prepare_air(rule, (rows[positions[k]]['input'] for k in changed_ids if k in positions))
     applied = []
     for change in changes:
         demand(isinstance(change, dict), "计划行修改格式无效")
@@ -245,6 +249,7 @@ def add_items(db, user, version_id, data):
     releases.ensure_new_materials(db, batch, (i.get("material_code", "") for i in plans))
     rule = db.get(Rule, ver.rule_id)
     snapshot = db.get(Snapshot, ver.snapshot_id) if ver.snapshot_id else None
+    v4_sources.prepare_air(rule, plans)
     for plan in plans:
         inp = plan_input(plan, sources)
         code = inp["material_code"]

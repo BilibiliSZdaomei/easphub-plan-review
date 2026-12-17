@@ -16,7 +16,7 @@ case "$action" in
         [ "$#" -eq 2 ] || die '用法：sudo sh server.sh init-catalogs /path/to/1130.xlsx'
         [ -f "$2" ] && [ -r "$2" ] || die '无法读取原始 1130 工作簿。' ;;
     init-v4)
-        [ "$#" -eq 2 ] && [ -f "$2" ] && [ -r "$2" ] || die '用法：sudo sh server.sh init-v4 /path/to/1211.xlsx' ;;
+        [ "$#" -eq 2 ] && [ -f "$2" ] && [ -r "$2" ] || die '用法：sudo sh server.sh init-v4 /path/to/1217.xlsx' ;;
     import-volumes)
         [ "$#" -eq 3 ] && [ -f "$2" ] && [ -r "$2" ] || die '用法：sudo sh server.sh import-volumes /path/to/volumes.csv YYYY-MM-DD' ;;
     install|restore-accounts)

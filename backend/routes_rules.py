@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 from fastapi.responses import Response
 from sqlalchemy import select, tuple_
 
-from . import snapshot_scope, v4
+from . import snapshot_scope, v4, v4_sources
 from .adapters import MAX_BYTES
 from .api_common import context, once
 from .auth import role, scope
@@ -428,12 +428,16 @@ def dry_run(rule_id: str, data: dict, request: Request, ctx=Depends(context, sco
                     {
                         "large_value_flag": result.get("large_value_flag", ""),
                         "audit_abc": result.get("audit_abc"),
+                        "sales_trend": result.get("sales_trend"),
+                        "air_allowed": result.get("air_allowed"),
                     }
                     if result.get("v4_revision")
                     else {}
                 ),
             }
 
+        for candidate in (baseline, r):
+            v4_sources.prepare_air(candidate, snap.items)
         for inp in snap.items:
             before = outcome(plan_calculation.plan_result(inp, baseline, snap.id), inp) if baseline else {}
             b = plan_calculation.plan_result(inp, r, snap.id)

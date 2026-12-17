@@ -150,7 +150,7 @@ def build(args):
                 add_file(z, source/file, file)
             for path in sorted((source/'backend').rglob('*.py')):
                 add_file(z,path,path.relative_to(source))
-            for filename in ('plan-review-v2.xlsx', 'plan-review-v3.xlsx', 'plan-review-v3-1130.xlsx', 'plan-review-v4-1211.xlsx', 'replenishment-plan.xlsx', 'workbook-en.json'):
+            for filename in ('plan-review-v2.xlsx', 'plan-review-v3.xlsx', 'plan-review-v3-1130.xlsx', 'plan-review-v4-1211.xlsx', 'plan-review-v4-1217.xlsx', 'replenishment-plan.xlsx', 'workbook-en.json'):
                 template = source/'backend'/'templates'/filename
                 add_file(z,template,template.relative_to(source))
             for path in sorted((source/'migrations').rglob('*')):

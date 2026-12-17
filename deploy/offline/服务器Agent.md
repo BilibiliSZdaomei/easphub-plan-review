@@ -1,10 +1,10 @@
-# 公司服务器部署 · 2.9.1 · UI 107 · 数据库 0026
+# 公司服务器部署 · 2.9.2 · UI 108 · 数据库 0027
 
 适用 Linux x86-64 和 Bash。构建机需能获取锁定的基础镜像与依赖。服务器需已有 Docker Engine、支持 `up --wait` 的 Docker Compose v2 和 flock。已拿到本版离线包的同事可直接从第二步开始。
 
 ## 1. 获取正式版离线包
 
-下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.1/EASPhub-Plan-Review-v2.9.1-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.1/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
+下载 [Linux x86-64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/EASPhub-Plan-Review-v2.9.2-linux-amd64.tar.gz) 和 [SHA256SUMS.txt](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/SHA256SUMS.txt)。将两个文件放在同一目录，直接进入第二步。
 
 ### 可选 · 从正式版源码构建
 
@@ -12,8 +12,8 @@
 
 ```bash
 set -euo pipefail
-git fetch origin tag v2.9.1
-git switch --detach v2.9.1
+git fetch origin tag v2.9.2
+git switch --detach v2.9.2
 git rev-parse HEAD
 out=$(mktemp -d "$HOME/plan-review-build.XXXXXXXX")
 sh deploy/offline/build-server-release.sh "$out"
@@ -38,7 +38,7 @@ set -euo pipefail
 umask 077
 sha256sum --check --ignore-missing SHA256SUMS.txt
 release=$(mktemp -d "$HOME/plan-review-test.XXXXXXXX")
-tar -xzf EASPhub-Plan-Review-v2.9.1-linux-amd64.tar.gz -C "$release"
+tar -xzf EASPhub-Plan-Review-v2.9.2-linux-amd64.tar.gz -C "$release"
 cd "$release/EASPhub-Plan-Review-Server"
 ```
 
@@ -49,7 +49,7 @@ cd "$release/EASPhub-Plan-Review-Server"
 **已有正式实例。** 先核对本机实际使用的 `STATE_DIR`、备份空间及维护时间。以下命令示例使用默认路径，自定义过目录时必须换成原路径。请勿在复审员操作期间执行安装。
 
 1. 升级前请复审员保存决定，等待成功回执。记下计划编号、版本、经办人、已审和待审行数，确认团队已暂停上传、提交和复审。无需提前整单通过。
-2. 切换应用版本时，脚本会停止 Web、Worker 和 MySQL，冷备原数据，再迁移并启动。从 v2.7.x 升级时先从 0024 迁移到 0025，增加 DMS 物料库。原 v2.8.0 使用 0025。本次再迁移到 0026，新增 order_rounds 和 order_entries。升级前的放行默认待核对，禁止用过去的导出次数推算已下单量。升级后核对数据库版本、工作台「待下单」入口和原计划的行数，检查历史放行未直接进入待下单清单。回滚时须同时恢复升级前的数据库冷备和匹配的旧程序。
+2. 切换应用版本时，脚本会停止 Web、Worker 和 MySQL，冷备原数据，再迁移并启动。从 v2.7.x 升级时先从 0024 迁移到 0025，增加 DMS 物料库。原 v2.8.0 使用 0025。再迁移到 0026，新增 order_rounds 和 order_entries。0027 为已启用的 V4-1212 标准发布 V4-1217，原计划保持绑定。升级前的放行默认待核对，禁止用过去的导出次数推算已下单量。升级后核对数据库版本、工作台「待下单」入口和原计划的行数，检查历史放行未直接进入待下单清单。回滚时须同时恢复升级前的数据库冷备和匹配的旧程序。
 3. 服务恢复后，刷新原页面，必要时重新登录。核对上述信息与最后一次操作记录，再继续复审。若停服时有提交未收到回执，先查该行和操作记录，确认未保存后再提交。
 
 ```bash
@@ -79,24 +79,24 @@ sudo sh server.sh status
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-catalogs /实际内部路径/计划审核逻辑V3-1130.xlsx
 ```
 
-V4 审核使用 1211 原表中的价格、体积表。计划和工作记录里的方量使用按生效日期保存的单件包装体积。两类数据分别导入，已有相同数据可跳过。用公司内部文件的实际路径替换示例，日期改为包装数据的生效日。包装 CSV 支持欧洲 DMS 导出，或仅有「物料编码」「单件体积(cm³)」的两列表。公开包中的工作簿为空模板。
+V4-1217 使用 1217 原表中的价格、体积及不可运输方式。即使已导入 1211，仍建议用 1217 原表执行一次 init-v4，旧数据源保留。仅有 1211 时沿用价格和体积，运输限制可由工作簿或 DMS 补充。计划和工作记录里的方量使用按生效日期保存的单件包装体积。两类数据分别导入，已有相同数据可跳过。用公司内部文件的实际路径替换示例，日期改为包装数据的生效日。包装 CSV 支持欧洲 DMS 导出，或仅有「物料编码」「单件体积(cm³)」的两列表。公开包中的工作簿为空模板。
 
 ```bash
-sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-v4 /内部路径/计划审核逻辑V4-1211.xlsx
+sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh init-v4 /内部路径/计划审核逻辑V4-1217.xlsx
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh import-volumes /内部路径/包装体积.csv 2026-12-01
 ```
 
 ## 5. 验收
 
-1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.1`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 107。如调整过端口，请使用原实例的端口。
-2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-12 修订的 V4。
+1. `server.sh status` 中数据库、Web 和 Worker 均应正常。在服务器上打开 `http://127.0.0.1:3350/apps/plan-review/`。通过既有 HTTPS 反向代理向员工提供服务。 打开 `/apps/plan-review/api/v1/health`，确认 `status` 为 `ok`、`version` 为 `2.9.2`。确认健康接口的 ui_revision 和「个人账户 → 系统版本」都显示 108。如调整过端口，请使用原实例的端口。
+2. 用已有账号和原密码登录，核对角色和授权仓库。管理员可在「团队工作记录」切换全部、市场和人员。计划员和复审员在「我的工作记录」查看自己的记录。打开一份旧计划核对原标准，再新建草稿核对 2026-12-17 修订的 V4。
 3. 需要节点邮件时填写公司 SMTP 主机、发件地址和认证设置，再提交一份测试计划核对实际收件。见[离线部署说明](部署说明.md)。
 
 GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务器的解密文件按当次公钥包装，加密下载件一天后过期；后续部署可重新领取。公开下载程序即可离线运行，领取组织账号需单独授权。
 
 ### 本次更新的核验项
 
-- 核对数据库迁移版本为 0026。计划员打开工作台应看到「待下单」。升级前放行的版本先在「待核对」查看，按 ERP 实际结果补登记再确认，不能直接把旧放行当成新订单。
+- 核对数据库迁移版本为 0027。计划员打开工作台应看到「待下单」。升级前放行的版本先在「待核对」查看，按 ERP 实际结果补登记再确认，不能直接把旧放行当成新订单。
 - 在隔离的测试计划上分两次放行。先登记首轮实际下单量，再核对第二轮待下单清单中只出现未下单余量。海运、空运分开检查。平台不向 ERP 发单，不会因导出而标记已下单。
 
 - 升级后先让已打开网页的用户刷新一次，载入新版页面。用两个不同角色的测试账号，在独立浏览器中打开同一份模拟计划。复审员退回后留在原页，计划员将一行海运从 8 改为 36、空运从 0 改为 4，保存并重提给该复审员。
@@ -112,7 +112,7 @@ GitHub 只向手动触发的授权工作流提供账号 Secret。返回给服务
   sudo docker exec WEB_NAME cat /app/frontend/dist/app-build.json
   ```
 
-- 正式包的版本为 2.9.1，界面编号为 107。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
+- 正式包的版本为 2.9.2，界面编号为 108。用源码构建时，以对应提交的 `frontend/package.json` 中的 `planReview.ui_revision` 为准，核对它与运行容器、健康接口和页面的编号是否一致。页面单独落后时，保存编辑后刷新该标签页。
 - 工作台只显示原版，首份计划默认展开。铃铛可再次点击收起，刷新完成保留箭头。用计划员的测试草稿检查常驻筛选的收起和恢复。
 - 在测试草稿中修改海运或空运数量，保存前刷新，检查恢复提示、恢复后的数值及保存结果。复审页刷新后仍应停在原计划。
 - 选配满足率联查时，按同目录《PLAN_FULFILLMENT.md》核对两个服务、网络和只读密钥。使用测试物料核对 30 天和 90 天数据。未启用联查也能独立审核。

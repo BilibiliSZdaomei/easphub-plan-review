@@ -174,6 +174,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     adjusted_quantities = []
     indices = {}
     review_1130 = review_v4 = False
+    schema = None
 
     def add_item(item, row, sheet, formulas=None, percent=()):
         if plan_upload:
@@ -203,7 +204,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
         revisions = {field: item.pop(field, None) for field in TRIAL_HEADERS}
         normalized = normalize(item, row, sheet, filename, net_mode, kind == "legacy")
         if kind in ("v2", "v3"):
-            normalized["source"]["adapter"] = "PLAN-V4-1211" if review_v4 else "PLAN-V3-1130" if review_1130 else "PLAN-" + kind.upper()
+            normalized["source"]["adapter"] = "PLAN-" + (schema or kind.upper())
         for field, raw_adjustment in revisions.items():
             if not normalized['material_code'] or canonical(raw_adjustment) in (None, ''):
                 continue
@@ -289,6 +290,10 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             plain_standard = kind == 'standard' and all(label in headers for label in FIELDS.values())
             review_1130 = not plain_standard and '未来装车量' in headers and FIELDS['open_order_net_qty'] in headers
             review_v4 = review_1130 and ('首次审批是否同意' in headers or ('计划备注' in headers and '价格' in wb.sheetnames and '体积' in wb.sheetnames))
+            if review_v4:
+                schema = 'V4-1217' if '销量趋势' in headers or '是否可以空运' in headers else 'V4-1211'
+            elif review_1130:
+                schema = 'V3-1130'
             if kind in ("standard", "plan") and (review_1130 or (
                     not mapping and (all(h in headers for h in V2_HEADERS.values()) or
                                      (ws.title == "审核表" and "近半年月均销量" in headers)))):
@@ -362,7 +367,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     if review_v4:
                         item['v4_supplied_averages']=[k for k in ('avg_sales_3m','avg_sales_6m') if isinstance(row_values[indices[k]],(float,int)) and k not in provenance]
                     if review_1130:
-                        item["source_schema"] = "V4-1211" if review_v4 else "V3-1130"
+                        item["source_schema"] = schema
                         if '未来库存' in headers:
                             pos = headers.index('未来库存')
                             formula = formula_values[pos] if pos < len(formula_values) else None
@@ -385,13 +390,23 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     item["monthly_sales"] = dict(zip(month_labels, map(canonical,row_values[10:16])))
                     item["month_labels"] = month_labels
                 add_item(item, r, ws.title, provenance, percent)
-            if review_v4 and (reference_lookup is not None or {'价格','体积'}.issubset(wb.sheetnames)):
-                from .v4_sources import read_columns, sku
+            if review_v4 and (reference_lookup is not None or '体积' in wb.sheetnames):
+                from .v4_sources import read_columns, sku, workbook_air
                 diagnostics={}
-                lookup=reference_lookup if reference_lookup is not None else read_columns(wb,{sku(i['material_code']) for i in items},diagnostics)
+                wanted = {sku(i['material_code']) for i in items}
+                lookup = reference_lookup
+                if lookup is None and '价格' in wb.sheetnames:
+                    lookup = read_columns(wb, wanted, diagnostics)
+                    air = {}
+                else:
+                    lookup = lookup or {}
+                    missing = {k for k in wanted if len(lookup.get(k, ())) < 3 or not lookup[k][2]}
+                    air = workbook_air(wb, missing)
                 for item in items:
                     key=sku(item['material_code'])
                     item['v4_lookup']=lookup.get(key,[None,None])
+                    if air.get(key):
+                        item['v4_lookup'] = [*item['v4_lookup'][:2], air[key]]
                     if reference_lookup is None:
                         item['lookup_state']='workbook' if key in lookup else 'unmatched'
                         item['lookup_checks']=sorted(diagnostics.get(key,()))
@@ -442,7 +457,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     for error in issues:
         error.update({'file':filename,'sheet':by_row[error['row']]['source']['sheet']})
     return {"items": items, "field_positions": indices, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
-            "basis_code": "V4_1211_OPEN" if review_v4 else "V3_1130_OPEN" if review_1130 else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
+            "basis_code": schema.replace("-", "_") + "_OPEN" if schema else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
             "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload,
             **({"quantity_receipt_version": QUANTITY_RECEIPT_VERSION, "plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}
 

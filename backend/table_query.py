@@ -25,6 +25,7 @@ COLUMNS = [
  ('local_abc','本地ABC','enum'),('material_type','物料类型','text'),('large_value_flag','高单价大体积识别','text'),
  *((f'month{i}',f'第{i+1}月销量','number') for i in range(6)),
  ('current_sales','当月销量','number'),('shortage_qty','缺货','number'),('maintenance','保养件','enum'),('small','小件','enum'),
+ ('sales_trend','销量趋势','enum'),('air_allowed','是否可以空运','enum'),
  ('quantity_status','计划是否合理','enum'),('adjusted_plan','海运调整后数量','number'),
  ('adjusted_air','空运调整后数量','number'),('order_total','下单总数量','number'),
  ('adjusted_decision','调整后是否同意','enum'),('review_note','备注','text')]

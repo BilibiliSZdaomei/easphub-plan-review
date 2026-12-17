@@ -101,7 +101,8 @@ def group_rows(rows):
             raise ValueError("单次导入不能超过 20 万行")
         if len(cells) != len(header):
             raise ValueError(f"第 {line} 行列数与表头不一致")
-        row = {k: v.strip() for k, v in zip(header, cells) if k and v.strip()}
+        # A supplied blank means no excluded mode. A missing column is unknown.
+        row = {k: v.strip() for k, v in zip(header, cells) if k and (v.strip() or k == "不可运输方式")}
         key = material_key(row.get(CODE))
         if not key or len(key) > 255 or not row.get(NAME):
             raise ValueError(f"第 {line} 行缺少物料编码、名称或编码过长")

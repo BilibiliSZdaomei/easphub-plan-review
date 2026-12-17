@@ -122,7 +122,7 @@ def test_original_1211_sheet_keeps_sea_and_notes(clients):
     assert row["input"]["reason"]=="历史备注"
     assert row["table_values"]["adjusted_air"] is None and row["table_values"]["order_total"]=="12"
     out=load_workbook(BytesIO(export_bytes(planner,doc["id"])),read_only=True,data_only=True)
-    assert [out.active[c+"2"].value for c in ("AO","AP","AQ","AR","AS")]==[None,None,12,None,"历史备注"]
+    assert [out.active[c+"2"].value for c in ("AQ","AR","AS","AT","AU")]==[None,None,12,None,"历史备注"]
     out.close()
 
 
@@ -158,7 +158,7 @@ def test_resubmission_refreshes_advice_without_overwriting_release(clients):
     second=submit(patch(air_plan_qty="5")["revision"])
     doc=ok(post(r,path+"/table",{}))
     labels=[c["label"] for c in doc["columns"] if c.get("sheet")]
-    assert labels[40:45]==["海运调整后数量","空运调整后数量","下单总数量","调整后是否同意","计划备注"]
+    assert labels[42:47]==["海运调整后数量","空运调整后数量","下单总数量","调整后是否同意","计划备注"]
     row=doc["items"][0]["table_values"]
     assert (row["sea_plan_qty"],row["air_plan_qty"],row["future_qty"])==("10","2","15")
     assert row["adjusted_plan"] is None and row["adjusted_air"]=="5"
@@ -167,7 +167,7 @@ def test_resubmission_refreshes_advice_without_overwriting_release(clients):
     assert ok(post(r,path+"/table",{"order_total":{"values":["15"]}}))["total"]==1
     assert ok(post(r,path+"/table",{"order_total":{"values":["8"]}}))["total"]==0
     out=load_workbook(BytesIO(export_bytes(r,returned["version_id"])),read_only=True,data_only=True)
-    assert [out.active[c+"2"].value for c in ("AA","AB","AO","AP","AQ","AR")]==[10,2,None,5,15,row["adjusted_decision"]]
+    assert [out.active[c+"2"].value for c in ("AB","AC","AQ","AR","AS","AT")]==[10,2,None,5,15,row["adjusted_decision"]]
     out.close()
     approved=ok(decide(second["revision"],"APPROVED",adjusted_plan=6,adjusted_air=1,air_confirmed=True))
     ok(post(r,path+"/finalize",{"revision":approved["revision"]}))

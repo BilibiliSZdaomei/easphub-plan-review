@@ -27,8 +27,10 @@ def submit(db, user, version_id, data):
     rule = db.get(Rule, ver.rule_id)
     demand(rule.state in ("PUBLISHED", "DISABLED"), "必须选择已发布审核标准")
     releases.ensure_new_materials(db, batch, (r["input"]["material_code"] for r in rows))
+    from ..v4_sources import prepare_air
     from .quantities import first_submission, restore_baselines
 
+    prepare_air(rule, (row["input"] for row in rows))
     restore_baselines(ver, rows)
     check_submission_inputs(rows, rule.package)
     for row in rows:

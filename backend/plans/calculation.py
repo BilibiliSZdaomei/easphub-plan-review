@@ -42,7 +42,7 @@ def require_current_sales(item, package, line=None):
 def stock_basis_errors(item, package):
     if (
         is_v3_1130(package)
-        and item.get("source_schema") not in ("V3-1130", "V4-1211")
+        and item.get("source_schema") not in v4.OPEN_SCHEMAS
         and item.get("open_order_net_qty") in (None, "")
     ):
         return [

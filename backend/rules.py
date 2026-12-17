@@ -96,6 +96,7 @@ PARAM_LABELS = {
     "delay_on_hand_months": "延迟补货 · 在库月数", "delay_net_months": "延迟补货 · 净库存月数",
     "delay_vehicle_parc": "延迟补货 · 最低备件保有量", "small_delay_qty": "小件延迟补货 · 最低净库存",
     "turnover_low_months": "周转过低（月）", "turnover_high_months": "周转过高（月）",
+    "sales_trend_ratio":"销量趋势大幅变化比例（0.5 表示 50%）",
     "large_volume_cm3":"大体积阈值（cm³）","high_price_usd":"大金额阈值（USD）","medium_price_usd":"中金额起点（USD）",
 }
 FLAG_LABELS = {"AIR": "空运必要性待确认", "COLLISION": "特殊分类重叠", "MISSING_RATE": "缺更换率且目标为零",
@@ -140,13 +141,18 @@ def upgrade_to_v3_1130(package):
     return updated
 
 def upgrade_to_v4(package):
+    from .v4_sources import BASELINE_SOURCE, SOURCE_1217
     if v4.is_v4(package):
-        return {**deepcopy(package), 'v4_revision':v4.REVISION}
-    from .v4_sources import BASELINE_SOURCE
-    updated = upgrade_to_v3_1130(package)
-    updated.update(model=v4.MODEL,v4_revision=v4.REVISION,v4_source=BASELINE_SOURCE)
-    updated["params"].update(v4.THRESHOLDS)
-    updated["keywords"]["no_stock"] = list(dict.fromkeys([*updated["keywords"]["no_stock"],*v4.V4_NO_STOCK]))
+        updated = deepcopy(package)
+        if updated["v4_source"] == BASELINE_SOURCE:
+            updated["v4_source"] = SOURCE_1217
+    else:
+        updated = upgrade_to_v3_1130(package)
+        updated.update(model=v4.MODEL, v4_source=SOURCE_1217)
+        updated["params"].update(v4.THRESHOLDS)
+        updated["keywords"]["no_stock"] = list(dict.fromkeys([*updated["keywords"]["no_stock"],*v4.V4_NO_STOCK]))
+    updated["v4_revision"] = v4.REVISION
+    updated["params"].setdefault(v4.TREND_RATIO, v4.TREND_DEFAULT)
     return updated
 
 
@@ -187,6 +193,8 @@ def validate_package(package):
         keys.extend(TURNOVER_DEFAULTS)
     if model == v4.MODEL:
         keys.extend(v4.THRESHOLDS)
+        if v4.has_indicators(package):
+            keys.append(v4.TREND_RATIO)
     if set(params).difference(keys):
         errors.append("含有所选模型不支持的参数")
     if set(keywords).difference(KEYWORDS):
@@ -310,9 +318,14 @@ def quantity_advice(mode, status, gap, unit, delay):
 
 def v4_fields(item,package,lookup):
     if lookup is None:
-        price,volume=item.get('v4_lookup') or (None,None)
-        lookup={'fob_usd':price,'unit_cm3':volume}
-    return {'v4_basis':lookup,'large_value_flag':v4.label(lookup['fob_usd'],lookup['unit_cm3'],package['params']),
+        from .v4_sources import local_basis
+        lookup = local_basis(item)
+    indicators = {}
+    if v4.has_indicators(package):
+        indicators['sales_trend'] = v4.sales_trend(item.get('avg_sales_3m'), item.get('avg_sales_6m'),
+                                                  package['params'][v4.TREND_RATIO])
+        indicators['air_allowed'] = lookup.get('air_allowed') or '无数据'
+    return {**indicators,'v4_basis':lookup,'large_value_flag':v4.label(lookup['fob_usd'],lookup['unit_cm3'],package['params']),
             'audit_abc':v4.abc(item),'v4_revision':package['v4_revision']}
 
 
@@ -401,7 +414,7 @@ def calculate(item, package=None, *, lookup=None):
         for key in ("fleet_qty", "avg_sales_3m", "avg_sales_6m", "on_hand_qty"):
             if item.get(key) in (None, ""):
                 fields[key] = Decimal(0)
-        if item.get("source_schema") in ("V3-1130","V4-1211") and item.get(supply_field) in (None, ""):
+        if item.get("source_schema") in v4.OPEN_SCHEMAS and item.get(supply_field) in (None, ""):
             fields[supply_field] = Decimal(0)
     require(supply_field, "sea_plan_qty", "air_plan_qty", "quantity_step")
     if corrected_v3(package):

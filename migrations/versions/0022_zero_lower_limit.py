@@ -18,7 +18,7 @@ def upgrade():
 def downgrade():
     from backend.db import Audit, Rule, Version, RuleCatalog, CatalogDraft
     from backend.standard_1212 import ACTOR, MARKER
-    from backend.v4 import REVISION
+    from backend.v4 import ZERO_REVISION as REVISION
     if context.is_offline_mode():
         raise RuntimeError('回退前需连接数据库核对标准使用情况。')
     conn = op.get_bind()

@@ -5,7 +5,8 @@ from pathlib import Path
 import re
 
 from .adapters import plan_header
-from .export_layout import export_layout_reference, select_layout, standard_layout
+from .export_layout import INDICATORS, export_layout_reference, select_layout, standard_layout
+from .v4 import has_indicators
 from .periods import period_info, previous_sales_months
 from .rules import is_v3_1130
 from .workbook_language import HEADERS
@@ -67,7 +68,8 @@ def _header_title(column):
 def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_rows=None):
     types = {key:kind for key, _, kind in columns}
     kind = 'v4' if rule.package.get('model')=='V4' else 'v3_1130' if is_v3_1130(rule.package) else 'v3' if rule.package.get('model')=='V3' else 'v2'
-    template = [(c.field, _header_title(c)) for c in standard_layout(kind).columns]
+    indicators = has_indicators(rule.package)
+    template = [(c.field, _header_title(c)) for c in standard_layout(kind, indicators).columns]
     reference = export_layout_reference(db, version, batch.warehouse, snapshot, snapshot_rows)
     original = ()
     file_id = reference.get('file_id', '')
@@ -86,7 +88,7 @@ def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_
     result = {}
     original_fields = {key for key,_ in original}
     for key, title in (*original, *template):
-        if key not in types or key in result:
+        if key not in types or key in result or (key in INDICATORS and not indicators):
             continue
         if key.startswith('month') and months and key not in original_fields:
             title = _month_title(months[int(key[5:])])
@@ -104,8 +106,15 @@ def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_
         i = order.index('adjusted_plan') + 1
         order[i:i] = keys[1:]
         result = {key:result[key] for key in order}
+    if indicators:
+        order = [key for key in result if key not in INDICATORS]
+        for key, anchor in INDICATORS.items():
+            order.insert(order.index(anchor) + 1, key)
+        result = {key:result[key] for key in order}
     other_basis = 'net_supply_before_plan' if kind in ('v3_1130','v4') else 'open_order_net_qty'
     for key, label, data_type in columns:
+        if key in INDICATORS and not indicators:
+            continue
         if kind != 'v4' and key in ('adjusted_air','order_total'):
             continue
         if key not in result and key != other_basis:

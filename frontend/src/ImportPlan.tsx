@@ -21,7 +21,7 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
  const adoptedByRow=new Map(seaChanges.filter(c=>selected?.has(c.row)).map(c=>[c.row,c.adjusted]))
  const airByRow=new Map(airChanges.filter(c=>airSelected?.has(c.row)).map(c=>[c.row,c.adjusted_air]))
  const full=['v3','v2','legacy'].includes(job?.plan_format)
- const openSource=job?.preview?.some((row:any)=>['V3-1130','V4-1211'].includes(row.source_schema))
+ const openSource=job?.preview?.some((row:any)=>['V3-1130','V4-1211','V4-1217'].includes(row.source_schema))
  const issues=job?.issues_total??job?.issues?.length??0, validation=job?.validation_total??job?.validation?.length??0
  const firstIssue=job?.issues?.[0]
  const [before,setBefore]=useState<Set<string>|null>(null)
@@ -74,7 +74,7 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
    {before&&<p>{tr('与上次前 100 条同类问题相比','Compared with previous first 100 per category')} · {tr('已消除','Resolved')} {[...before].filter(id=>!identities.has(id)).length} · {tr('新增','New')} {[...identities].filter(id=>!before.has(id)).length}</p>}
    {!!trouble.length&&<details className="qa-attention"><summary>{tr('问题位置与修复建议','Issues and fixes')} · {issues} {tr('项阻断','blocking')} / {validation} {tr('项需核对','to check')}</summary>{trouble.slice(0,40).map((r:any,n)=><p key={n}><b>{r.sheet} {r.cell||r.row} · {r.material_code}</b> {r.raw_value&&<span>「{r.raw_value}」</span>} {planMessage(r.message)} {r.repair_hint&&planMessage(r.repair_hint)}</p>)}</details>}
    {returning&&<p>{tr('调整量自动生效。留空保留上次有效量，填 0 取消，填原计划量恢复。旧表的「调整后计划」按海运读取。','Revisions apply automatically. Blank keeps the last amount, 0 cancels, and the original quantity restores it. Legacy Revised plan applies to sea.')}</p>}
-   {!returning&&job.preview?.some((r:any)=>r.source_schema==='V4-1211')&&<p>{tr('海运和空运分别选择。未采用的调整量仅供参考，旧表的「调整后计划」按海运读取。','Choose revisions separately for sea and air. The legacy Revised plan applies to sea only.')}</p>}
+   {!returning&&job.preview?.some((r:any)=>['V4-1211','V4-1217'].includes(r.source_schema))&&<p>{tr('海运和空运分别选择。未采用的调整量仅供参考，旧表的「调整后计划」按海运读取。','Choose revisions separately for sea and air. The legacy Revised plan applies to sea only.')}</p>}
    {!returning&&seaChanges.length>0&&<ImportQuantityChoice mode="sea" changes={seaChanges} selected={selected} onChange={setSelected} disabled={busy}/>}
    {!returning&&airChanges.length>0&&<ImportQuantityChoice mode="air" changes={airChanges} selected={airSelected} onChange={setAirSelected} disabled={busy}/>}
    {job.adjustments_released>0&&<p>{tr(`${job.adjustments_released} 行调整涉及已放行物料，导入时会跳过。`,`${job.adjustments_released} revised rows have already been released and will be skipped.`)}</p>}

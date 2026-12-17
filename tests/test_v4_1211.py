@@ -48,13 +48,13 @@ def test_adjustment_is_optional_and_only_substitutes_sea_quantity(monkeypatch):
                               'execution':execution_basis('APPROVED',[row],True)})
     for cached in (True,False):
         book=load_workbook(BytesIO(exported),read_only=True,data_only=cached);s=book.active
-        assert [s[key].value for key in ('AM1','AN1','AO1','AP1','AQ1','AR1')]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','下单总数量','调整后是否同意']
-        assert s['AO2'].value==6
-        ap=s['AR2'].value
-        assert s['AP2'].value is None
-        if cached: assert s['AQ2'].value==6
+        assert [s[key].value for key in ('AO1','AP1','AQ1','AR1','AS1','AT1')]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','下单总数量','调整后是否同意']
+        assert s['AQ2'].value==6
+        ap=s['AT2'].value
+        assert s['AR2'].value is None
+        if cached: assert s['AS2'].value==6
         if cached: assert ap=='备货合理'
-        else: assert '$AO' in ap or 'AO2' in ap
+        else: assert '$AQ' in ap or 'AQ2' in ap
         book.close()
 
 
@@ -84,21 +84,21 @@ def test_v4_template_and_unsigned_import():
     for lang in ('zh','en'):
         book=load_workbook(BytesIO(dated_v3_template('2026-12',lang,rule)),read_only=True)
         headers=next(book.active.values)
-        assert [headers[i].splitlines()[-1] for i in range(38,45)]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','下单总数量','调整后是否同意','计划备注']
-        assert all(book.active[ref].data_type=='f' for ref in ('K2','AH2','AI2','AQ2','AQ2001','AR2','AR2001'))
-        assert book.active['AO2'].data_type!='f'
+        assert [headers[i].splitlines()[-1] for i in range(40,47)]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','下单总数量','调整后是否同意','计划备注']
+        assert all(book.active[ref].data_type=='f' for ref in ('K2','AJ2','AK2','AS2','AS2001','AT2','AT2001'))
+        assert book.active['AQ2'].data_type!='f'
         book.close()
     wb=Workbook();ws=wb.active;ws.title='审核表'
     ws.append(headers)
-    for ref,value in {'A2':'SKU-1','B2':'部件','H2':1200,'T2':0,'U2':0,'V2':2,'W2':1,'AA2':10,'AO2':0,
-                      'AN2':'同意','AR2':'同意','K2':'假的标识','AS2':'下一轮测试'}.items():
+    for ref,value in {'A2':'SKU-1','B2':'部件','H2':1200,'U2':0,'V2':0,'W2':2,'X2':1,'AB2':10,'AQ2':0,
+                      'AP2':'同意','AT2':'同意','K2':'假的标识','AU2':'下一轮测试'}.items():
         ws[ref]=value
     for name,values in [('价格',[99,201]),('体积',[250001,0])]:
         tab=wb.create_sheet(name);tab.append(['物料编码',name])
         for value in values:tab.append(['sku-1',value])
     output=BytesIO();wb.save(output);wb.close()
     result=parse_file(output.getvalue(),'test.xlsx','plan');item,=result['items']
-    assert result['issues']==[] and item['source_schema']=='V4-1211'
+    assert result['issues']==[] and item['source_schema']=='V4-1217' and result['basis_code']=='V4_1217_OPEN'
     assert item['v4_lookup']==['201','250001'] and item['trial_sea_qty']=='0' and item['reason']=='下一轮测试'
     assert 'decision' not in item and 'large_value_flag' not in item
     assert calculate(item,rule)['large_value_flag']=='大金额、大体积'
@@ -177,9 +177,9 @@ def test_v4_reimport_after_rejection_recalculates_ap_without_importing_a_decisio
     returned=ok(post(reviewer,path+'/return',{'revision':rejected['revision']}))
     path='/versions/'+returned['version_id']
     book=load_workbook(BytesIO(export_bytes(planner,returned['version_id'])))
-    assert book.active['AO2'].value is None
-    book.active['AO2']=0
-    book.active['AR2']=book.active['AN2']='同意'
+    assert book.active['AQ2'].value is None
+    book.active['AQ2']=0
+    book.active['AT2']=book.active['AP2']='同意'
     edited=workbook_bytes(book)
     for selection in ({}, {'adjusted_sea_rows':[2]}):
         commit(edited, **selection)
@@ -188,10 +188,10 @@ def test_v4_reimport_after_rejection_recalculates_ap_without_importing_a_decisio
         assert record['decision'] is None and record['previous_decision']['adjusted_plan']=='6'
         content=export_bytes(planner,returned['version_id'])
         formulas=load_workbook(BytesIO(content),read_only=True)
-        assert formulas.active['AR1'].value=='调整后是否同意' and formulas.active['AR2'].data_type=='f'
+        assert formulas.active['AT1'].value=='调整后是否同意' and formulas.active['AT2'].data_type=='f'
         formulas.close()
         cached=load_workbook(BytesIO(content),data_only=True,read_only=True)
-        assert cached.active['AA2'].value==10 and cached.active['AO2'].value==0
-        assert cached.active['AR2'].value==record['table_values']['adjusted_decision']
-        assert '建议增加' in cached.active['AR2'].value
+        assert cached.active['AB2'].value==10 and cached.active['AQ2'].value==0
+        assert cached.active['AT2'].value==record['table_values']['adjusted_decision']
+        assert '建议增加' in cached.active['AT2'].value
         cached.close()

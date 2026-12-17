@@ -48,7 +48,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .settings import data_directory, database_url
 
-SCHEMA_REVISION = "0026"
+SCHEMA_REVISION = "0027"
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = data_directory()
@@ -215,6 +215,9 @@ def init_db():
             from .standard_1212 import apply_pending_zero
 
             apply_pending_zero(conn)
+            from .standard_1217 import apply_pending_indicators
+
+            apply_pending_indicators(conn)
             backfill_row_counts(conn)
 
 

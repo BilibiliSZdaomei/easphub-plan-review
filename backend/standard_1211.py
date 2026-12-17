@@ -5,7 +5,8 @@ from sqlalchemy import insert, literal, select, update
 from .markets import EUROPE, MARKET_NAMES, market_key
 from .models import Audit, Rule, RuleCatalog, Warehouse, now, uid
 from .rules import default_package, upgrade_to_v4
-from .v4 import FIRST_REVISION, MODEL, is_v4
+from .v4 import FIRST_REVISION, ZERO_REVISION, MODEL, REVISION, TREND_RATIO, is_v4
+from .v4_sources import BASELINE_SOURCE, SOURCE_1217
 
 MARKER = "europe-v4-1211-0021"
 PENDING = "待启用 V4-1211"
@@ -20,13 +21,16 @@ def publish(conn, actor, source=None):
             update(rules).where(rules.c.id == source.id).values(active=False, revision=rules.c.revision + 1)
         )
     package = upgrade_to_v4(source.package) if source else default_package(MODEL)
-    legacy = actor == "migration-0021"
-    if legacy:
-        package["v4_revision"] = FIRST_REVISION
-    base = "欧洲通用标准" if scope == "DEFAULT" and not source else source.name
-    if not legacy and source and is_v4(source.package):
-        base = base.removesuffix(" · V4 · 12.11")
-    name = base[:80] + (" · V4 · 12.11" if legacy else " · V4 · 12.12")
+    revision = {"migration-0021": FIRST_REVISION, "migration-0022": ZERO_REVISION}.get(actor, REVISION)
+    if revision != REVISION:
+        package["v4_revision"] = revision
+        package["params"].pop(TREND_RATIO, None)
+        if package["v4_source"] == SOURCE_1217:
+            package["v4_source"] = BASELINE_SOURCE
+    base = source.name if source else "欧洲通用标准"
+    for suffix in (" · V4 · 12.11", " · V4 · 12.12", " · V4 · 12.17"):
+        base = base.removesuffix(suffix)
+    name = base[:80] + " · V4 · " + revision[5:].replace("-", ".")
     conn.execute(
         insert(rules).values(
             id=ident,
@@ -41,9 +45,9 @@ def publish(conn, actor, source=None):
             publisher=actor,
             created_at=stamp,
             published_at=stamp,
-            note="按 1211 原表首审，调整后海运量用于试算建议"
-            if legacy
-            else "按计算结果保留 0 下限，调整后海运量仅用于试算",
+            note={FIRST_REVISION: "按 1211 原表首审，调整后海运量用于试算建议",
+                  ZERO_REVISION: "按计算结果保留 0 下限，调整后海运量仅用于试算",
+                  REVISION: "增加销量趋势与空运限制提示，保留零下限和海空运独立调整。"}[revision],
         )
     )
     if source:

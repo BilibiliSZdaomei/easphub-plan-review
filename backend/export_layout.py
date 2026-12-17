@@ -19,16 +19,17 @@ from openpyxl.utils import get_column_letter
 
 from .adapters import FIELDS, PLAN_COLUMNS, REFERENCE_HEADERS, V2_HEADERS, V3_1130_HEADERS, plan_header
 from .governance import effective_input
-from .v4 import amount
 from .periods import period_info, previous_sales_months
-from .template_assets import WORKBOOK_TEMPLATES
+from .template_assets import WORKBOOK_TEMPLATES, V4_1217_ASSET
+from .v4 import amount, has_indicators, OPEN_SCHEMAS, TREND_RATIO, WORKBOOK_SCHEMAS
 
 
-FORMATS = {'PLAN-V4-1211':'v4','PLAN-V3-1130':'v3_1130', 'PLAN-V3': 'v3', 'PLAN-V2': 'v2', 'UK0804-v1': 'legacy'}
+FORMATS = {**{'PLAN-' + schema: 'v4' for schema in WORKBOOK_SCHEMAS}, 'PLAN-V3-1130':'v3_1130', 'PLAN-V3': 'v3', 'PLAN-V2': 'v2', 'UK0804-v1': 'legacy'}
 FIELDS_BY_HEADER = {v:k for k,v in {**FIELDS, **V2_HEADERS}.items()}
 FIELDS_BY_HEADER.update({v:k for k,v in FIELDS.items()})
 FIELDS_BY_HEADER.update({v:k for k,v in REFERENCE_HEADERS.items()})
 FIELDS_BY_HEADER.update({'是否是重点车型':'is_key_model', '库存+在途-需求':'net_supply_before_plan',
+    '销量趋势':'sales_trend', '是否可以空运':'air_allowed',
     '未来库存':'future_qty', '在库周转(月)':'on_hand_months', '补货后周转天数':'future_days',
     '建议延迟补货':'delay_replenishment', '周转预警':'turnover_warning', '下限':'lower',
     '上限':'upper', '保养件':'maintenance', '小件':'small', '计划是否合理':'quantity_status',
@@ -189,15 +190,15 @@ def read_layout(path, kind, sheet_name=None, mapping=None):
             book.close()
 
 
-@lru_cache(maxsize=3)
-def standard_layout(kind):
-    return read_layout(WORKBOOK_TEMPLATES[kind][0],kind)
+@lru_cache(maxsize=6)
+def standard_layout(kind, indicators=False):
+    return read_layout(V4_1217_ASSET if indicators else WORKBOOK_TEMPLATES[kind][0],kind)
 
 
-@lru_cache(maxsize=3)
-def standard_notes(kind):
-    layout = standard_layout(kind)
-    with ZipFile(WORKBOOK_TEMPLATES[kind][0]) as bundle:
+@lru_cache(maxsize=6)
+def standard_notes(kind, indicators=False):
+    layout = standard_layout(kind, indicators)
+    with ZipFile(V4_1217_ASSET if indicators else WORKBOOK_TEMPLATES[kind][0]) as bundle:
         names = [p for p in bundle.namelist() if p.startswith('xl/comments/comment') and p.endswith('.xml')]
         if not names: return {}
         root = ET.fromstring(bundle.read(names[0]))
@@ -234,6 +235,21 @@ def row_style(sheet, style):
     return sample._style
 
 
+INDICATORS = {'sales_trend': 'avg_sales_6m', 'air_allowed': 'air_plan_qty'}
+
+
+def with_indicators(columns, enabled):
+    # Old uploads lack both columns. Keep the source order while inserting
+    # calculated columns next to their inputs, identically in the UI and Excel.
+    result = [c for c in columns if c.field not in INDICATORS]
+    if enabled:
+        template = {c.field:c for c in standard_layout('v4', True).columns}
+        for name, anchor in INDICATORS.items():
+            pos = next((i+1 for i,c in enumerate(result) if c.field == anchor), len(result))
+            result.insert(pos, template[name])
+    return result
+
+
 def with_adjustments(columns):
     # Old V4 uploads contain only AO. Replace that group in place even on re-export.
     fields = ('adjusted_plan', 'adjusted_air', 'order_total')
@@ -265,7 +281,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             labels = tuple(m+' 销量' for m in previous_sales_months(period))
         else:
             labels = ()
-    notes = standard_notes(kind if kind in WORKBOOK_TEMPLATES else 'v2')
+    indicators = kind == 'v4' and has_indicators(payload.get('rule_package') or {})
+    notes = standard_notes(kind if kind in WORKBOOK_TEMPLATES else 'v2', indicators)
     display_columns=list(layout.columns)
     if kind in ('v2','v3','v3_1130','v4'):
         # Some accepted inputs contain only reference data. Present their columns first
@@ -276,7 +293,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         display_columns.extend(c for c in standard_layout(kind).columns if c.field in computed-visible)
     returned = any((row.get("quantity_revision") or {}).get("history") for row in payload["items"])
     if kind == 'v4':
-        display_columns = with_adjustments(display_columns)
+        display_columns = with_adjustments(with_indicators(display_columns, indicators))
     if kind == 'plan':
         visible={c.field for c in display_columns}
         display_columns.extend(c for c in standard_layout('plan').columns
@@ -353,7 +370,15 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             cell=main.cell(index,j)
             cell._style=style
             audit=ws[f'{columns[key]}{index}'] if key in columns else None
-            if revision and key in ('sea_plan_qty', 'air_plan_qty') and 'order_total' in positions:
+            if key == 'sales_trend':
+                from .v4_excel import trend_formula
+                ratio = payload['rule_package']['params'][TREND_RATIO]
+                cell.value = trend_formula(positions['avg_sales_3m']+str(index), positions['avg_sales_6m']+str(index), ratio)
+                main_cache[cell.coordinate] = row['result'].get(key)
+            elif key == 'air_allowed':
+                # Never expose the private reference tables in an exported plan.
+                literal(cell, row['result'].get(key, '无数据'))
+            elif revision and key in ('sea_plan_qty', 'air_plan_qty') and 'order_total' in positions:
                 side = 0 if key == 'sea_plan_qty' else 1
                 literal(cell, revision['original'][side], True)
                 if audit is not None:
@@ -438,7 +463,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             elif key=='future_qty' and november_30 and audit is not None and audit.data_type=='f' and all(
                     field in positions for field in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')):
                 refs=[positions[k]+str(index) for k in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')]
-                if inp.get('source_schema') in ('V3-1130','V4-1211'):
+                if inp.get('source_schema') in OPEN_SCHEMAS:
                     cell.value='='+'+'.join(refs)
                 else:
                     cell.value=f'=IF(ISNUMBER({refs[1]}),{"+".join(refs)},"")'
@@ -466,7 +491,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             else:
                 value=audit.value if audit is not None else inp.get(key)
                 zero_blank=november_30 and (key in ('on_hand_qty','fleet_qty') or
-                                           key=='open_order_net_qty' and inp.get('source_schema') in ('V3-1130','V4-1211'))
+                                           key=='open_order_net_qty' and inp.get('source_schema') in OPEN_SCHEMAS)
                 if zero_blank: value=inp.get(key)
                 literal(cell,value,key in numeric)
                 if audit is not None and key not in ('decision','reason','air_reason','reason_code'):

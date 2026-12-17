@@ -52,6 +52,12 @@ const enumColumns = new Set(['status','decision','delay_replenishment','is_key_m
 const sizeFlags = new Set(['高单价大体积','高单价','大体积','大金额','中金额','高金额','高价值','大金额、大体积','高单价、大体积'])
 export function tableDisplay(key:string, value:unknown):string {
   const text = String(value ?? '')
+  if (key === 'air_allowed') return text === '否' ? tr('否','No') : text === '是' ? tr('是','Yes') : text ? tr('无数据','No data') : ''
+  if (key === 'sales_trend' && getLanguage() === 'en') {
+    const changes: Record<string,string> = { '增加':'Up', '减少':'Down', '持平':'Stable', '无销量':'No sales' }
+    const match = /^(增加|减少)([\d.]+%)以上$/.exec(text)
+    return match ? changes[match[1]] + ' ≥ ' + match[2] : changes[text] || text
+  }
   if (key==='size') return sizeFlags.has(text) ? systemText(text) : text.split('、').map(t=>sizeFlags.has(t) ? systemText(t) : t).join(tr('、',', '))
   if (key==='attention' || key==='advice' || key==='adjusted_decision' || key==='turnover_warning') return planMessage(text)
   return enumColumns.has(key) ? systemText(text) : text

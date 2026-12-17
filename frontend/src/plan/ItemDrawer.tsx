@@ -4,7 +4,7 @@ import { date, flagLabels, fmt, reasonLabel } from '../api'
 import { CopyMaterial, DrawerTabs } from '../DrawerInteractions'
 import { systemText, tr } from '../i18n'
 import MaterialTrail, { TrailDownload } from '../MaterialTrail'
-import { planMessage } from '../planMessages'
+import { planMessage, tableDisplay } from '../planMessages'
 import PlanReference, { referenceLabels } from '../PlanReference'
 import ReviewForm, { ReasonOptions } from '../ReviewForm'
 import ReviewPendingLabel from '../ReviewPendingLabel'
@@ -358,6 +358,18 @@ export default function ItemDrawer({
                   ? systemText('本物料免数量审核。')
                   : systemText('按实际市场需求判断，可补充需求依据。')}
               </p>
+            )}
+            {r.sales_trend && (
+              <div className="review-indicators">
+                <span>{tr('销量趋势', 'Sales trend')} <strong>{tableDisplay('sales_trend', r.sales_trend)}</strong></span>
+                <span>{tr('是否可以空运', 'Air freight allowed')} <strong className={r.air_allowed === '否' ? 'text-coral' : ''}>
+                  {tableDisplay('air_allowed', r.air_allowed)}</strong></span>
+                {r.air_allowed !== '是' && Number(values.air_plan_qty) > 0 && (
+                  <span className="text-coral">{r.air_allowed === '否'
+                    ? tr('不可运输方式包含 AIR，请核对空运数量。', 'AIR is excluded. Check the air quantity.')
+                    : tr('缺少运输限制数据，请核实空运条件。', 'No transport data. Verify air eligibility.')}</span>
+                )}
+              </div>
             )}
             {returning && (
               <section className="quantity-rounds">
@@ -725,7 +737,7 @@ export default function ItemDrawer({
                 <dl>
                   {Object.entries(ver.rule.params).map(([key, val]) => (
                     <div className="parameter-evidence" key={key}>
-                      <dt>{key}</dt>
+                      <dt>{key === 'sales_trend_ratio' ? tr('销量趋势大幅变化比例', 'Sales trend threshold') : key}</dt>
                       <dd>{fmt(val)}</dd>
                     </div>
                   ))}

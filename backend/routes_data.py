@@ -32,6 +32,7 @@ from .plans import calculation as plan_calculation
 from .plans.imports import prepare_plan_import
 from .roles import has_role
 from .rules import fingerprint, number
+from .v4 import OPEN_SCHEMAS
 
 router = APIRouter()
 
@@ -362,7 +363,7 @@ def commit_import(job_id: str, data: dict, request: Request, ctx=Depends(context
         items = deepcopy(result["items"])
         mode = (
             "OPEN_PROVIDED"
-            if items and items[0].get("source_schema") in ("V3-1130", "V4-1211")
+            if items and items[0].get("source_schema") in OPEN_SCHEMAS
             else result["net_mode"]
         )
         demand(

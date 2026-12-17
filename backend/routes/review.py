@@ -72,7 +72,10 @@ def get_confirmation(
     rows = ver.items
     if stage == "submit":
         rule = db.get(Rule, ver.rule_id)
+        from ..v4_sources import prepare_air
+
         plan_calculation.check_submission_inputs(rows, rule.package)
+        prepare_air(rule, (row["input"] for row in rows))
         rows = [
             {**r, "result": plan_calculation.plan_result(r["input"], rule, ver.snapshot_id)} for r in rows
         ]

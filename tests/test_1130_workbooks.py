@@ -13,6 +13,10 @@ def new_package():
 
 
 def input_book(package):
+    # This fixture deliberately exercises the historical AA/AB column layout.
+    if package.get('model') == 'V4':
+        from backend.v4 import ZERO_REVISION
+        package = {**package, 'v4_revision':ZERO_REVISION}
     template = load_workbook(BytesIO(dated_v3_template('2026-12',package=package)), read_only=True)
     book = Workbook()
     ws = book.active

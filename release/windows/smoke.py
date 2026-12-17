@@ -115,7 +115,7 @@ def smoke(archive, workdir):
                 assert len(json.loads(fetch('api/v1/warehouses'))) == 10
                 assert json.loads(fetch('api/v1/snapshots')) == []
                 assert json.loads(fetch('api/v1/batches')) == []
-                for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx'),('v4','plan-review-v4-1211.xlsx')]:
+                for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx'),('v4','plan-review-v4-1217.xlsx')]:
                     payload = fetch('api/v1/template?kind='+kind)
                     # V4 is generated with the active rule, sales months and stock floor.
                     if kind != 'v4':
@@ -124,10 +124,10 @@ def smoke(archive, workdir):
                         assert xlsx.testzip() is None
                         assert 'xl/workbook.xml' in xlsx.namelist()
                         if kind == 'v4':
-                            assert b'V4-1212' in xlsx.read('xl/worksheets/sheet2.xml')
+                            assert b'V4-1217' in xlsx.read('xl/worksheets/sheet2.xml')
                             rows = ElementTree.fromstring(xlsx.read('xl/worksheets/sheet1.xml'))
                             formulas = [c.findtext('{*}f') for c in rows.findall('.//{*}c')
-                                        if c.get('r', '').startswith('AH') and c.find('{*}f') is not None]
+                                        if c.get('r', '').startswith('AJ') and c.find('{*}f') is not None]
                             assert formulas and all('MAX(0,ROUND(' in f for f in formulas)
                         if kind == 'plan':
                             for comments in ('xl/comments/comment1.xml','xl/comments/comment2.xml'):
@@ -139,13 +139,14 @@ def smoke(archive, workdir):
                         header = next(element for _, element in ElementTree.iterparse(sheet) if element.tag.endswith('}row'))
                     header_text = {cell.get('r'): ''.join(cell.itertext()) for cell in header}
                     months = ('2025-08','2025-09','2025-10','2025-11','2025-12','2026-01')
-                    assert [header_text[column+'1'] for column in 'NOPQRS'] == [month+' 销量' for month in months]
+                    assert [header_text[column+'1'] for column in 'OPQRST'] == [month+' 销量' for month in months]
+                    assert [header_text[key] for key in ("N1", "AD1")] == ["销量趋势", "是否可以空运"]
                     # The compatibility URL follows the warehouse's active rule (V4 on a fresh install).
-                    assert [header_text[key] for key in ('AO1', 'AP1', 'AQ1', 'AR1', 'AS1')] == [
+                    assert [header_text[key] for key in ('AQ1', 'AR1', 'AS1', 'AT1', 'AU1')] == [
                         '海运调整后数量', '空运调整后数量', '下单总数量', '调整后是否同意', '计划备注',
                     ]
                     comments = ElementTree.fromstring(xlsx.read('xl/comments/comment1.xml')).findall('.//{*}comment')
-                    assert len(comments) == len(header_text) == 45
+                    assert len(comments) == len(header_text) == 47
                     assert {c.attrib['ref'] for c in comments} == set(header_text)
                 assert '物料号' in fetch('api/v1/template?kind=standard').decode('utf-8-sig')
                 with zipfile.ZipFile(BytesIO(fetch('api/v1/template?kind=v3&period=2026-02&lang=en'))) as english:
@@ -160,9 +161,9 @@ def smoke(archive, workdir):
                 fetch('api/v1/sessions/current',headers={'X-CSRF-Token':session['csrf']},method='DELETE')
                 with sqlite3.connect((data/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
                     assert db.execute('SELECT count(*) FROM users').fetchone()[0] == 1
-                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0026',)
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0027',)
                     assert db.execute('SELECT count(*) FROM workflow_mail').fetchone() == (0,)
-                    assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v4_revision') FROM rules WHERE active=1").fetchall() == [('V4', '2026-12-12')]
+                    assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v4_revision') FROM rules WHERE active=1").fetchall() == [('V4', '2026-12-17')]
             finally:
                 if process.poll() is None:
                     try:
@@ -196,7 +197,7 @@ def smoke(archive, workdir):
     assert account_rows(data) == account_rows(recovered)
     print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
-                      'template_and_assets':'plan,v2,v3-1130,v4-1211,standard,en','schema':'0026','fresh_rule':'V4-1212',
+                      'template_and_assets':'plan,v2,v3-1130,v4-1217,standard,en','schema':'0027','fresh_rule':'V4-1217',
                       'admin_usage': True,'smtp_status': True,'account_restore':'two imports matched original',
                       'port':port,'size':archive.stat().st_size,
                       'sha256':sha256(archive.read_bytes()).hexdigest()}))

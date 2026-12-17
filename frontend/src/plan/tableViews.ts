@@ -176,8 +176,12 @@ export function viewColumns(
           : pref.columns.map((k) =>
               ['net_supply_before_plan', 'open_order_net_qty'].includes(k) ? currentBasis : k,
             )
+  if (pref.preset === 'quick' || pref.preset === 'inventory') {
+    saved = saved.flatMap((key) => key === 'air_plan_qty' ? [key, 'air_allowed']
+      : key === 'sea_plan_qty' ? ['sales_trend', key] : [key])
+  }
   if (returned && pref.preset !== 'custom' && pref.preset !== 'all' && !saved.includes('adjusted_plan')) {
-    const at = saved.indexOf('air_plan_qty') + 1
+    const at = Math.max(saved.indexOf('air_plan_qty'), saved.indexOf('air_allowed')) + 1
     saved = [...saved.slice(0, at), 'adjusted_plan', 'adjusted_air', 'order_total', ...saved.slice(at)]
   }
   return withMaterialColumns(saved.filter((k) => keys.has(k)))
