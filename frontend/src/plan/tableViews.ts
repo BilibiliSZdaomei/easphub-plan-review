@@ -67,9 +67,12 @@ const ALL_COLUMNS = [
   'override',
 ]
 
+// The former combined quantity may still be in a user's saved layout.
+const activeColumn = (key: unknown): key is string => typeof key === 'string' && key !== 'order_total'
+
 function withMaterialColumns(columns: unknown): string[] {
   const saved = Array.isArray(columns)
-    ? columns.filter((key): key is string => typeof key === 'string')
+    ? columns.filter(activeColumn)
     : DEFAULT_COLUMNS
   // Presets and older saved layouts originally included both identifiers.
   if (IDENTITY_COLUMNS.every((key) => saved.includes(key))) return [...new Set(saved)]
@@ -96,8 +99,8 @@ export const viewPreferenceKey = (owner: string) => 'plan-columns-v6-' + owner
 
 function expandAdjustment(columns: string[]) {
   // Expand the former single column once. Keep an intentionally hidden column hidden.
-  if (columns.some((k) => k === 'adjusted_air' || k === 'order_total')) return columns
-  return columns.flatMap((k) => (k === 'adjusted_plan' ? [k, 'adjusted_air', 'order_total'] : [k]))
+  if (columns.includes('adjusted_air')) return columns
+  return columns.flatMap((k) => (k === 'adjusted_plan' ? [k, 'adjusted_air'] : [k]))
 }
 
 export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewPreference {
@@ -114,6 +117,10 @@ export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewP
       ['quick', 'inventory', 'all', 'custom'].includes(current.preset) &&
       Array.isArray(current.columns)
     ) {
+      if (current.preset === 'custom' && current.columns.length && current.columns.every((k: string) => k === 'order_total'))
+        return { preset: 'quick', columns: [] }
+      current.columns = current.columns.filter(activeColumn)
+      if (Array.isArray(current.order)) current.order = current.order.filter(activeColumn)
       // Before v6 the renderer restored both identifiers even when storage omitted one.
       // Migrate that layout once, then respect every explicit visibility choice.
       if (!preference && (current.columns.length || current.preset === 'custom')) {
@@ -176,7 +183,7 @@ export function viewColumns(
 ) {
   const quick =
     role === 'review'
-      ? ['status', 'sea_plan_qty', 'air_plan_qty', 'lower', 'upper', 'adjusted_plan', 'adjusted_air', 'order_total', 'decision']
+      ? ['status', 'sea_plan_qty', 'air_plan_qty', 'lower', 'upper', 'adjusted_plan', 'adjusted_air', 'decision']
       : role === 'plan'
         ? ['status', 'sea_plan_qty', 'air_plan_qty', 'future_qty', 'attention', 'reason']
         : DEFAULT_COLUMNS
@@ -197,7 +204,7 @@ export function viewColumns(
   }
   if (returned && pref.preset !== 'custom' && pref.preset !== 'all' && !saved.includes('adjusted_plan')) {
     const at = Math.max(saved.indexOf('air_plan_qty'), saved.indexOf('air_allowed')) + 1
-    saved = [...saved.slice(0, at), 'adjusted_plan', 'adjusted_air', 'order_total', ...saved.slice(at)]
+    saved = [...saved.slice(0, at), 'adjusted_plan', 'adjusted_air', ...saved.slice(at)]
   }
   const available = saved.filter((k) => keys.has(k))
   return pref.preset === 'custom' ? [...new Set(available)] : withMaterialColumns(available)

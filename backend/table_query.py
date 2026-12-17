@@ -27,9 +27,11 @@ COLUMNS = [
  ('current_sales','当月销量','number'),('shortage_qty','缺货','number'),('maintenance','保养件','enum'),('small','小件','enum'),
  ('sales_trend','销量趋势','enum'),('air_allowed','是否可以空运','enum'),
  ('quantity_status','计划是否合理','enum'),('adjusted_plan','海运调整后数量','number'),
- ('adjusted_air','空运调整后数量','number'),('order_total','下单总数量','number'),
+ ('adjusted_air','空运调整后数量','number'),
  ('adjusted_decision','调整后是否同意','enum'),('review_note','备注','text')]
 TYPES={k:t for k,_,t in COLUMNS}
+# Prior clients can still query this derived value, but it is no longer a display column.
+TYPES['order_total'] = 'number'
 STATUS={'WITHIN':'合理','BELOW':'偏少','ABOVE':'偏多','ERROR':'数据错误','PENDING':'待补数据','MANUAL':'人工判断','EXEMPT':'免数量审核','UNAVAILABLE':'无法计算','NOT_APPLICABLE':'不适用'}
 NUMBER_OPS = {'eq':operator.eq, 'ne':operator.ne, 'gt':operator.gt, 'ge':operator.ge, 'lt':operator.lt, 'le':operator.le}
 STATUS['VERIFY']='待核实'

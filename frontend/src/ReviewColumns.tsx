@@ -8,7 +8,7 @@ const defaults: Widths = {
   local_abc:82, material_abc:92, is_key_model:94, large_value_flag:102,
   sales_trend:134, air_allowed:102,
   maintenance:56, small:56, quantity_status:92, delay_replenishment:94,
-  status:100, decision:98, adjusted_plan:112, adjusted_air:112, order_total:96, lower:64, upper:64,
+  status:100, decision:98, adjusted_plan:112, adjusted_air:112, lower:64, upper:64,
   attention:112, reason:120, air_reason:120, advice:128, source_note:120, review_note:120,
 }
 const defaultHeight=48

@@ -48,6 +48,15 @@ test('only a refresh of the same entry and owner resumes a plan, direct links ta
   assert.equal(reload(), null)
 })
 
+test('refresh drops a retired total filter and sort, preserving the other filters', t => {
+  const { exit } = browser(t)
+  const tableState = { ...view.tableState, filters: { model: ['A'], order_total: { min: 10 } }, sortKey: 'order_total' }
+  const stop = capturePlanPosition(route.owner, route.batchId, { ...view, tableState })
+  exit()
+  stop()
+  assert.deepEqual(reload().position.tableState, { ...view.tableState, sortKey: '' })
+})
+
 test('rapid reloads keep the position until the first render or intentional exit', t => {
   const { exit, store, grid } = browser(t)
   const stop = capturePlanPosition(route.owner, route.batchId, view)

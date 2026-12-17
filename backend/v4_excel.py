@@ -8,15 +8,15 @@ def trend_formula(short, base, ratio):
             f'IF({a}>{b},"增加",IF({a}<={b}*(1-{ratio}),"{down}",IF({a}<{b},"减少","持平")))))')
 
 
-def order_formula(c):
+def effective_quantity_formula(c):
+    """Inline both modes in Excel. An explicit zero takes precedence over the fallback."""
     sea, air = c['sea_plan_qty'], c['air_plan_qty']
     sea_adj, air_adj = c['adjusted_plan'], c['adjusted_air']
-    return (f'=IF(AND({sea}="",{air}="",{sea_adj}="",{air_adj}=""),"",'
-            f'IF({sea_adj}="",{sea},{sea_adj})+IF({air_adj}="",{air},{air_adj}))')
+    return f'IF({sea_adj}="",{sea},{sea_adj})+IF({air_adj}="",{air},{air_adj})'
 
 
 def adjusted_formula(c, low, high):
-    stock='('+ '+'.join(c[k] for k in ('on_hand_qty','open_order_net_qty','order_total')) +')'
+    stock=f'({c["on_hand_qty"]}+{c["open_order_net_qty"]}+{effective_quantity_formula(c)})'
     average=f'MAX({c["avg_sales_3m"]},{c["avg_sales_6m"]})'
     status,lo,hi=c['quantity_status'],c['lower'],c['upper']
     return (f'=IF(AND({c["adjusted_plan"]}="",{c["adjusted_air"]}=""),"",IF({status}="免审核","小件免审核",IF({status}="人工审核","用品精品，按市场需求人工判断",'

@@ -22,11 +22,11 @@ export function readAppearance(raw: string | null): Appearance {
     if (!Array.isArray(value?.frozen)) return defaultAppearance()
     const frozen = new Set<string>()
     for (const key of value.frozen) {
-      if (typeof key === 'string' && key && key !== ACTION_COLUMN) frozen.add(key)
+      if (typeof key === 'string' && key && key !== ACTION_COLUMN && key !== 'order_total') frozen.add(key)
     }
     const highlights = Object.fromEntries(
       Object.entries(value.highlights ?? {}).filter((pair): pair is [string, Tone] =>
-        tones.includes(pair[1] as Tone),
+        pair[0] !== 'order_total' && tones.includes(pair[1] as Tone),
       ),
     )
     return { frozen: [...frozen], highlights,

@@ -151,7 +151,10 @@ def test_eligibility_filter_export_and_reimport(clients):
     cached.close()
     edit = load_workbook(BytesIO(content))
     sheet = edit.active
-    assert [c.value for c in sheet[1][42:45]] == ['海运调整后数量', '空运调整后数量', '下单总数量']
+    assert [c.value for c in sheet[1][42:46]] == ['海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注']
+    # A previously downloaded workbook may contain an obsolete or incorrect total.
+    sheet.insert_cols(45)
+    sheet['AS1'] = '下单总数量'
     sheet['AD2'], sheet['AQ2'], sheet['AR2'], sheet['AS2'] = '是', 4, 0, 999
     sheet['AR3'] = 1
     import_file(p, draft, workbook_bytes(edit))
@@ -161,3 +164,8 @@ def test_eligibility_filter_export_and_reimport(clients):
     assert rows['TEST-2']['table_values']['sales_trend'] == '增加50%以上'
     assert amounts(rows['TEST-2']) == ['10', '2', '4', '0', '4']
     assert amounts(rows['TEST-3'])[-2:] == ['1', '11']
+    out = load_workbook(BytesIO(export_bytes(r, ret['version_id'])), read_only=True, data_only=True)
+    assert '下单总数量' not in [c.value for c in out.active[1]]
+    revised = {row[0]: row[42:44] for row in out.active.iter_rows(min_row=2, values_only=True)}
+    assert revised['TEST-2'] == (4, 0) and revised['TEST-3'] == (None, 1)
+    out.close()

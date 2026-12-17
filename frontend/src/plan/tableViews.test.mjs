@@ -7,9 +7,9 @@ const full = { preset: 'all', columns: [] }
 const custom = { preset: 'custom', columns: ['vehicle_model', 'material_name', 'on_hand_qty'] }
 const storage = (values) => ({ getItem: (key) => JSON.stringify(values[key]) ?? null })
 
-test('1217 keeps both indicators and three separate quantity columns together on a return', () => {
+test('1217 keeps both indicators and both adjusted quantities together on a return', () => {
   const keys = ['sales_trend', 'sea_plan_qty', 'air_plan_qty', 'air_allowed',
-    'adjusted_plan', 'adjusted_air', 'order_total']
+    'adjusted_plan', 'adjusted_air']
   const catalog = keys.map((key) => ({ key, sheet: true }))
   for (const role of ['review', 'plan']) {
     assert.deepEqual(viewColumns(quick, catalog, '', role, true), ['material_code', 'material_name', ...keys])
@@ -40,11 +40,11 @@ test('existing custom and inventory layouts carry over without resetting columns
   )
 })
 
-test('only legacy custom layouts showing the prior adjustment receive the two new columns', () => {
+test('only legacy custom layouts showing the prior adjustment receive the air column', () => {
   const prior = { preset: 'custom', columns: ['material_name', 'adjusted_plan', 'lower'] }
   const legacy = { 'plan-columns-v4-a': prior }
   assert.deepEqual(readView('a', storage(legacy)).columns, [
-    'material_code', 'material_name', 'adjusted_plan', 'adjusted_air', 'order_total', 'lower',
+    'material_code', 'material_name', 'adjusted_plan', 'adjusted_air', 'lower',
   ])
   assert.deepEqual(readView('a', storage({ 'plan-columns-v4-a': full })), full)
   assert.deepEqual(readView('a', storage({ ...legacy, [viewPreferenceKey('a')]: prior })), prior)
@@ -57,9 +57,19 @@ test('only legacy custom layouts showing the prior adjustment receive the two ne
   ])
 })
 
+test('retiring the total keeps custom field order and deliberately hidden columns', () => {
+  const saved = { preset: 'custom', columns: ['adjusted_air', 'order_total', 'material_code'],
+    order: ['adjusted_air', 'order_total', 'adjusted_plan', 'material_code'], hiddenTools: ['@actions'] }
+  const read = pref => readView('a', storage({ [viewPreferenceKey('a')]: pref }))
+  assert.deepEqual(read(saved), { ...saved, columns: ['adjusted_air', 'material_code'],
+    order: ['adjusted_air', 'adjusted_plan', 'material_code'] })
+  assert.deepEqual(read({ ...saved, columns: ['order_total'] }), quick)
+  assert.deepEqual(read({ ...saved, columns: [] }).columns, [])
+})
+
 test('every column can be hidden and stays hidden across reloads, stages and preset switches', () => {
   const keys = ['material_code', 'material_name', 'status', 'sales_trend', 'air_allowed',
-    'adjusted_plan', 'adjusted_air', 'order_total']
+    'adjusted_plan', 'adjusted_air']
   const catalog = keys.map(key => ({ key, sheet: true }))
   for (const columns of [[], ['status'], ...keys.map(exclude => keys.filter(key => key !== exclude))]) {
     const pref = { preset: 'custom', columns, hiddenTools: ['@selection', '@actions'] }
@@ -75,13 +85,13 @@ test('every column can be hidden and stays hidden across reloads, stages and pre
 })
 
 test('hiding, reordering and showing again respects the original slot, including after reload', () => {
-  const original = ['material_code', 'material_name', 'status', 'order_total']
-  const reduced = customLayout(original, ['status', 'order_total'], ['@selection'])
+  const original = ['material_code', 'material_name', 'status', 'adjusted_air']
+  const reduced = customLayout(original, ['status', 'adjusted_air'], ['@selection'])
   const restored = readView('a', storage({ [viewPreferenceKey('a')]: reduced }))
   assert.deepEqual(restored, reduced)
-  const reversed = customLayout(restored.order, ['order_total', 'status'], restored.hiddenTools, true)
+  const reversed = customLayout(restored.order, ['adjusted_air', 'status'], restored.hiddenTools, true)
   const expanded = customLayout(reversed.order, [...reversed.columns, 'material_name', 'material_code'], [])
-  assert.deepEqual(expanded.columns, ['material_code', 'material_name', 'order_total', 'status'])
+  assert.deepEqual(expanded.columns, ['material_code', 'material_name', 'adjusted_air', 'status'])
   assert.deepEqual(customLayout(original, original.slice(1).concat(original[0]), []).columns, original)
   assert.deepEqual(customLayout(original, [], []).columns, [])
 })
@@ -112,7 +122,7 @@ test('returned plans lock original quantities and map each editor independently'
 test('presets include material identifiers and a custom layout follows the saved selection', () => {
   const identity = ['material_code', 'material_name']
   const common = [...identity, 'status', 'sea_plan_qty', 'air_plan_qty']
-  const review = ['lower', 'upper', 'adjusted_plan', 'adjusted_air', 'order_total', 'decision']
+  const review = ['lower', 'upper', 'adjusted_plan', 'adjusted_air', 'decision']
   const plan = ['future_qty', 'attention', 'reason']
   const columns = [...common, ...review, ...plan, 'on_hand_qty', 'vehicle_model', 'review_note'].map(
     (key) => ({ key, sheet: ['vehicle_model', 'on_hand_qty'].includes(key) }),
@@ -120,7 +130,7 @@ test('presets include material identifiers and a custom layout follows the saved
   assert.deepEqual(viewColumns(quick, columns, '', 'review'), [...common, ...review])
   assert.deepEqual(viewColumns(quick, columns, '', 'plan'), [...common, ...plan])
   assert.deepEqual(viewColumns(quick, columns, '', 'plan', true),
-    [...common, 'adjusted_plan', 'adjusted_air', 'order_total', ...plan])
+    [...common, 'adjusted_plan', 'adjusted_air', ...plan])
   assert.deepEqual(viewColumns(custom, columns, '', 'plan', true), custom.columns)
   assert.deepEqual(viewColumns(full, columns, ''), [...identity, 'on_hand_qty', 'vehicle_model'])
   assert.deepEqual(viewColumns(custom, columns, ''), custom.columns)

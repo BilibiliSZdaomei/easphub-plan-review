@@ -142,11 +142,11 @@ def smoke(archive, workdir):
                     assert [header_text[column+'1'] for column in 'OPQRST'] == [month+' 销量' for month in months]
                     assert [header_text[key] for key in ("N1", "AD1")] == ["销量趋势", "是否可以空运"]
                     # The compatibility URL follows the warehouse's active rule (V4 on a fresh install).
-                    assert [header_text[key] for key in ('AQ1', 'AR1', 'AS1', 'AT1', 'AU1')] == [
-                        '海运调整后数量', '空运调整后数量', '下单总数量', '调整后是否同意', '计划备注',
+                    assert [header_text[key] for key in ('AQ1', 'AR1', 'AS1', 'AT1')] == [
+                        '海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注',
                     ]
                     comments = ElementTree.fromstring(xlsx.read('xl/comments/comment1.xml')).findall('.//{*}comment')
-                    assert len(comments) == len(header_text) == 47
+                    assert len(comments) == len(header_text) == 46
                     assert {c.attrib['ref'] for c in comments} == set(header_text)
                 assert '物料号' in fetch('api/v1/template?kind=standard').decode('utf-8-sig')
                 with zipfile.ZipFile(BytesIO(fetch('api/v1/template?kind=v3&period=2026-02&lang=en'))) as english:

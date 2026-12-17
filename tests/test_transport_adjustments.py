@@ -40,12 +40,15 @@ def test_projection_and_column_filters(adjusted, air, total):
         assert impact["volume_delta"] == "0"
 
 
-def workbook(pkg, *, legacy=False, **cells):
+def workbook(pkg, *, legacy=False, old_total=False, **cells):
     book = load_workbook(BytesIO(input_book(pkg)))
     ws = book.active
     if legacy:
-        ws.delete_cols(42, 2)
+        ws.delete_cols(42)
         ws["AO1"] = "调整后计划"
+    elif old_total:
+        ws.insert_cols(43)
+        ws["AQ1"] = "下单总数量"
     for ref, value in {"V2":0, "W2":0, "AA2":10, "AB2":2, "Y2":6, "Z2":8, **cells}.items():
         ws[ref] = value
     return workbook_bytes(book)
@@ -93,7 +96,7 @@ def test_air_only_compact_import_preserves_other_quantities_and_mode(clients):
 def test_import_requires_independent_adoption_and_ignores_spoofed_totals(clients):
     planner=clients[0]
     pkg, _, path = create_v4_draft(planner)
-    blob=workbook(pkg, AO2=6, AP2=0, AQ2=999, AR2="同意", AS2="核对运输方式")
+    blob=workbook(pkg, old_total=True, AO2=6, AP2=0, AQ2=999, AR2="同意", AS2="核对运输方式")
     assert import_sheet(planner,path,blob,adjusted_sea_rows=[2]).status_code == 422
     assert import_sheet(planner,path,blob,adjusted_sea_rows=[],adjusted_air_rows=[True]).status_code == 422
     for sea,air in [(False,True),(True,False),(False,False),(True,True)]:
@@ -122,7 +125,7 @@ def test_original_1211_sheet_keeps_sea_and_notes(clients):
     assert row["input"]["reason"]=="历史备注"
     assert row["table_values"]["adjusted_air"] is None and row["table_values"]["order_total"]=="12"
     out=load_workbook(BytesIO(export_bytes(planner,doc["id"])),read_only=True,data_only=True)
-    assert [out.active[c+"2"].value for c in ("AQ","AR","AS","AT","AU")]==[None,None,12,None,"历史备注"]
+    assert [out.active[c+"2"].value for c in ("AQ","AR","AS","AT")]==[None,None,None,"历史备注"]
     out.close()
 
 
@@ -158,7 +161,8 @@ def test_resubmission_refreshes_advice_without_overwriting_release(clients):
     second=submit(patch(air_plan_qty="5")["revision"])
     doc=ok(post(r,path+"/table",{}))
     labels=[c["label"] for c in doc["columns"] if c.get("sheet")]
-    assert labels[42:47]==["海运调整后数量","空运调整后数量","下单总数量","调整后是否同意","计划备注"]
+    assert all(c["key"]!="order_total" for c in doc["columns"])
+    assert labels[42:46]==["海运调整后数量","空运调整后数量","调整后是否同意","计划备注"]
     row=doc["items"][0]["table_values"]
     assert (row["sea_plan_qty"],row["air_plan_qty"],row["future_qty"])==("10","2","15")
     assert row["adjusted_plan"] is None and row["adjusted_air"]=="5"
@@ -167,7 +171,7 @@ def test_resubmission_refreshes_advice_without_overwriting_release(clients):
     assert ok(post(r,path+"/table",{"order_total":{"values":["15"]}}))["total"]==1
     assert ok(post(r,path+"/table",{"order_total":{"values":["8"]}}))["total"]==0
     out=load_workbook(BytesIO(export_bytes(r,returned["version_id"])),read_only=True,data_only=True)
-    assert [out.active[c+"2"].value for c in ("AB","AC","AQ","AR","AS","AT")]==[10,2,None,5,15,row["adjusted_decision"]]
+    assert [out.active[c+"2"].value for c in ("AB","AC","AQ","AR","AS")]==[10,2,None,5,row["adjusted_decision"]]
     out.close()
     approved=ok(decide(second["revision"],"APPROVED",adjusted_plan=6,adjusted_air=1,air_confirmed=True))
     ok(post(r,path+"/finalize",{"revision":approved["revision"]}))

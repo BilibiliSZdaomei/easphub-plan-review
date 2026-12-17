@@ -118,13 +118,14 @@ def english_workbook(asset, revision, months=()):
                  'B7':'Enter sea in AA and air in AB. Fill at least one; 0 means no order. Net outstanding in W excludes on-hand stock.'}
     if indicators or asset.name == 'plan-review-v4-1211.xlsx':
         notes[10] = 'Calculated from FOB USD and unit volume for this material.'
-        notes[39:43] = ['Recorded review decision.', 'Blank keeps declared sea quantity. Zero cancels sea.',
-                        'Blank keeps declared air quantity. Zero cancels air.', 'Revised sea plus air, before stock.',
-                        'Calculated advice only. Approval uses declared quantities.', 'Optional planner notes.']
+        notes[26:28] = ['Original sea quantity. Use AO after return.', 'Original air quantity. Use AP after return.']
+        notes[39:43] = ['Recorded review decision.', 'Blank keeps the current sea quantity. Zero cancels sea.',
+                        'Blank keeps the current air quantity. Zero cancels air.',
+                        'Calculated advice for the revised quantities. The review decision is recorded separately.', 'Optional planner notes.']
         guide = {**guide, 'A1':'V4-1211 plan review guide', 'A17':'Adjusted advice',
-                 'B6':'K is reference data. AN to AS are optional when importing a plan.',
-                 'B15':'AN records the decision. After return, revise the declaration in AA and AB before submitting again.',
-                 'B17':'AO changes sea and AP changes air. Blank keeps the declaration. AQ is the total, AR the advice. Release uses AA and AB.'}
+                 'B6':'K is reference data. AN to AR are optional when importing a plan.',
+                 'B15':'AN records the decision. After return, keep AA and AB unchanged and edit AO and AP.',
+                 'B17':'AO revises sea, AP revises air. Blank keeps the last amount. Zero cancels that mode. AQ shows advice and AR is for notes.'}
     if indicators:
         notes.insert(13, 'Compares the 3-month average with the 6-month average. See Review Logic H27.')
         notes.insert(29, 'Based on the excluded transport modes in the volume sheet. Check missing data before using air.')
@@ -133,11 +134,11 @@ def english_workbook(asset, revision, months=()):
         guide = {**guide, 'A1':'V4-1217 plan review guide',
                  'B4':'O to T are the six prior months. Enter current sales in U and shortage in V, including zero.',
                  'B5':'N compares the 3-month and 6-month averages. AD checks the volume sheet for air restrictions.',
-                 'B6':'K is reference data. AP to AU are optional on initial import.',
+                 'B6':'K is reference data. AP to AT are optional on initial import.',
                  'B7':'Enter sea in AB and air in AC. Net outstanding in X excludes on-hand stock.',
                  'A9':'Y · Replacement rate','A10':'Z / AA · Stock targets',
                  'B15':'After return, export the latest draft. Keep AB and AC unchanged and edit AQ and AR.',
-                 'B17':'AQ revises sea, AR revises air. Blank keeps the last amount. Zero cancels that mode. AS is the total, AT the advice.'}
+                 'B17':'AQ revises sea, AR revises air. Blank keeps the last amount. Zero cancels that mode. AS shows advice and AT is for notes.'}
     output = BytesIO()
     with ZipFile(asset) as source, ZipFile(output, "w") as result:
         for entry in source.infolist():

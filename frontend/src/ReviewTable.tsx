@@ -339,7 +339,7 @@ function revisionHint(row: any, key: string) {
 
 function displayValue(row: any, col: Column, draftTotal?: number | null) {
   const i = row.input,
-    v = col.key === 'order_total' && draftTotal !== undefined ? draftTotal : row.table_values?.[col.key],
+    v = row.table_values?.[col.key],
     d = row.decision
   if (col.key === 'adjusted_decision' && v && draftTotal !== undefined && draftTotal !== Number(row.table_values.order_total))
     return <span className="muted">{tr('保存后重算', 'Recalculates on save')}</span>
@@ -820,9 +820,7 @@ export default function ReviewTable({
                                     '按调整后的海运和空运数量重算的系统建议。实际决定见「首次审批是否同意」。',
                                     'Advice for the revised sea and air quantities. See Initial review decision for the signed outcome.',
                                   )
-                                : c.key === 'order_total'
-                                  ? tr('本版生效海运量与空运量之和。复审建议不改变下单量。', 'Effective sea plus air. Reviewer suggestions do not change orders.')
-                                  : c.label + systemText(' · 切换排序')) + (movable ? ' · ' + dragHint : '')
+                                : c.label + systemText(' · 切换排序')) + (movable ? ' · ' + dragHint : '')
                           }
                           aria-label={systemText('排序 ') + c.label}
                         >

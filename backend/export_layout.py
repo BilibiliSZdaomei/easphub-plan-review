@@ -34,7 +34,7 @@ FIELDS_BY_HEADER.update({'是否是重点车型':'is_key_model', '库存+在途-
     '建议延迟补货':'delay_replenishment', '周转预警':'turnover_warning', '下限':'lower',
     '上限':'upper', '保养件':'maintenance', '小件':'small', '计划是否合理':'quantity_status',
     '首次审批是否同意':'decision','计划备注':'reason','审批建议':'advice', '审批是否同意':'decision', '调整后计划':'adjusted_plan',
-    '海运调整后数量':'adjusted_plan', '空运调整后数量':'adjusted_air', '下单总数量':'order_total',
+    '海运调整后数量':'adjusted_plan', '空运调整后数量':'adjusted_air',
     '调整后是否同意':'adjusted_decision', '备注':'review_note'})
 FIELDS_BY_HEADER.update({v:k for k,v in V2_HEADERS.items()})
 FIELDS_BY_HEADER.update({v:k for k,v in V3_1130_HEADERS.items()})
@@ -252,7 +252,7 @@ def with_indicators(columns, enabled):
 
 def with_adjustments(columns):
     # Old V4 uploads contain only AO. Replace that group in place even on re-export.
-    fields = ('adjusted_plan', 'adjusted_air', 'order_total')
+    fields = ('adjusted_plan', 'adjusted_air')
     template = {c.field: c for c in standard_layout('v4').columns}
     anchor = next((i for i,c in enumerate(columns) if c.field in fields), len(columns))
     remaining = [c for c in columns if c.field not in fields]
@@ -304,7 +304,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
     if returned and kind != 'v4':
         # Keep the older decision and note columns at their original offsets.
         template = {c.field:c for c in standard_layout('v4').columns}
-        adjusted = ('adjusted_plan', 'adjusted_air', 'order_total')
+        adjusted = ('adjusted_plan', 'adjusted_air')
         display_columns = [template[c.field] if c.field in adjusted else c for c in display_columns]
         visible = {c.field for c in display_columns}
         display_columns.extend(template[k] for k in adjusted if k not in visible)
@@ -351,6 +351,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
              'open_order_net_qty','sea_plan_qty','air_plan_qty','replacement_rate','replacement_target','sales_target','avg_sales_3m','avg_sales_6m'}
     results={'future_qty','on_hand_months','future_days','delay_replenishment','turnover_warning','lower','upper','quantity_status','advice'}
     positions = {c.field: get_column_letter(j) for j,c in enumerate(display_columns,1)}
+    has_adjustments = 'adjusted_plan' in positions and 'adjusted_air' in positions
     month_positions = {key:col for key,col in positions.items() if key.startswith('month')}
     future_refs = {columns[k]:positions[k] for k in ('on_hand_qty','net_supply_before_plan','sea_plan_qty','air_plan_qty') if k in positions}
     for index,row in enumerate(payload['items'],2):
@@ -378,7 +379,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             elif key == 'air_allowed':
                 # Never expose the private reference tables in an exported plan.
                 literal(cell, row['result'].get(key, '无数据'))
-            elif revision and key in ('sea_plan_qty', 'air_plan_qty') and 'order_total' in positions:
+            elif revision and key in ('sea_plan_qty', 'air_plan_qty') and has_adjustments:
                 side = 0 if key == 'sea_plan_qty' else 1
                 literal(cell, revision['original'][side], True)
                 if audit is not None:
@@ -393,24 +394,17 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                     ws_cache[audit.coordinate] = saved
             elif (kind=='v4' or returned) and key in ('adjusted_plan','adjusted_air'):
                 literal(cell, trial_sea if key=='adjusted_plan' else trial_air, True)
-            elif (kind=='v4' or returned) and key=='order_total':
-                from .v4 import order_total
-                from .v4_excel import order_formula
-                refs={k:f'{pos}{index}' for k,pos in positions.items()}
-                if revision and revision["history"]:
-                    # Clearing an edited cell in a returned Excel file preserves
-                    # the last saved amount, just like the reimport preview.
-                    for field in ('sea_plan_qty', 'air_plan_qty'):
-                        fallback = amount(inp.get(field))
-                        if fallback is not None:
-                            refs[field] = str(fallback)
-                cell.value=order_formula(refs)
-                main_cache[cell.coordinate]=order_total(inp,trial_sea,trial_air)
             elif kind=='v4' and key=='adjusted_decision':
                 if row['result'].get('basis_pending'):
                     continue
                 from .v4_excel import adjusted_formula
                 refs={k:v+str(index) for k,v in positions.items()}
+                if revision and revision["history"]:
+                    # A blank cell on reimport keeps the last saved amount for that mode.
+                    for field in ('sea_plan_qty', 'air_plan_qty'):
+                        fallback = amount(inp.get(field))
+                        if fallback is not None:
+                            refs[field] = str(fallback)
                 params=payload['rule_package']['params']
                 cell.value=adjusted_formula(refs,params['turnover_low_months'],params['turnover_high_months'])
                 from .v4 import adjusted_advice
@@ -458,7 +452,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                     if november_30:
                         cell.value=f'=IF({status_ref}="待核实","待核实",{cell.value[1:]})'
                     main_cache[cell.coordinate]=label
-            elif key=='future_qty' and revision and 'order_total' in positions and audit is not None and audit.data_type=='f':
+            elif key=='future_qty' and revision and has_adjustments and audit is not None and audit.data_type=='f':
                 link(cell, audit, main_cache, ws_cache.get(audit.coordinate))
             elif key=='future_qty' and november_30 and audit is not None and audit.data_type=='f' and all(
                     field in positions for field in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')):

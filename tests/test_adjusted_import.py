@@ -78,7 +78,8 @@ def test_export_adjust_45_returned_rows_then_review_and_release(clients):
     headers, *details = list(exported.active.values)
     assert {r[23] for r in details} == {10}
     assert {r[0]:str(r[40] if r[40] is not None else r[23]) for r in details} == expected
-    assert {r[0]:r[headers.index('下单总数量')] for r in details} == {k:int(v)+2 for k,v in expected.items()}
+    assert '下单总数量' not in headers and '空运调整后数量' in headers
+    assert {r[headers.index('空运计划')] for r in details} == {2}
     exported.close()
     submit()
     assigned = claim(reviewer, path)

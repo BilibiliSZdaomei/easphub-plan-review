@@ -1,6 +1,7 @@
 """Acceptance scenarios for the December workflow, with synthetic materials only."""
 from io import BytesIO
 from zipfile import ZipFile
+from xml.etree import ElementTree as ET
 import pytest
 from openpyxl import load_workbook
 from backend import v4
@@ -26,11 +27,23 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
         guide=archive.read('xl/worksheets/sheet2.xml').decode()
         assert ('V4-' + revision[5:].replace('-', '')) in guide and 'V4-1130' not in guide
         assert xml.count(f'MAX({floor},ROUND(')>=2000
-        assert all(title in xml for title in ('海运调整后数量', '空运调整后数量', '下单总数量'))
+        assert all(title in xml for title in ('海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注'))
+        for obsolete in ('下单总数量', 'Total order quantity', 'is the total'):
+            assert obsolete not in xml + guide
         if lang == 'en':
-            assert all(title in xml for title in ('Revised sea quantity', 'Revised air quantity', 'Total order quantity'))
-        group = ('AQ','AR','AS') if revision == v4.REVISION else ('AO','AP','AQ')
-        assert all(f'${col}2001' in xml for col in group)
+            assert all(title in xml for title in ('Revised sea quantity', 'Revised air quantity'))
+        sea, air, revised_sea, revised_air, advice = (
+            ('AB','AC','AQ','AR','AS') if revision == v4.REVISION else ('AA','AB','AO','AP','AQ'))
+        for original, revised in ((sea, revised_sea), (air, revised_air)):
+            assert f'IF(${revised}2001="",${original}2001,${revised}2001)' in xml
+        assert f'${advice}2001' not in xml
+        comments = ET.fromstring(archive.read('xl/comments/comment1.xml'))
+        notes = {note.get('ref'): ''.join(note.itertext()) for note in comments.findall('.//{*}comment')}
+        assert len(notes) == (46 if revision == v4.REVISION else 44)
+        if lang == 'en':
+            assert [k for k, v in notes.items() if v.startswith('Original sea quantity')] == [sea + '1']
+            assert [k for k, v in notes.items() if v.startswith('Original air quantity')] == [air + '1']
+            assert notes[advice+'1'].startswith('Calculated advice')
         assert f'MAX({1-floor},ROUND(' not in xml
     data=export_workbook({'items':[row],'metadata':{'版本状态':'DRAFT'},'rule_package':rule.package,'lang':lang})
     for cached in (False, True):

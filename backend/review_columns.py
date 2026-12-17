@@ -97,7 +97,7 @@ def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_
             english = title[:7]+' sales'
         result[key] = {'key':key,'label':title,'type':types[key],'sheet':True,'english':english}
     if kind == 'v4' or getattr(version, 'seq', 1) > 1:
-        keys = ('adjusted_plan','adjusted_air','order_total')
+        keys = ('adjusted_plan','adjusted_air')
         titles = {c.field: _header_title(c) for c in standard_layout('v4').columns}
         for key in keys:
             result[key] = {'key':key, 'label':titles[key], 'type':types[key],
@@ -115,7 +115,7 @@ def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_
     for key, label, data_type in columns:
         if key in INDICATORS and not indicators:
             continue
-        if kind != 'v4' and key in ('adjusted_air','order_total'):
+        if kind != 'v4' and key == 'adjusted_air':
             continue
         if key not in result and key != other_basis:
             result[key] = {'key':key,'label':label,'type':data_type,'sheet':False}

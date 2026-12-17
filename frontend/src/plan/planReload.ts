@@ -85,6 +85,9 @@ function readPosition(owner: string, batchId: string): PlanPosition | null {
       !['asc', 'desc'].includes(p.tableState.sortDirection)
     )
       return null
+    // Do not restore an invisible filter or sort from a retired column.
+    delete p.tableState.filters.order_total
+    if (p.tableState.sortKey === 'order_total') p.tableState.sortKey = ''
     return p
   } catch {
     // The same plan can still open when the browser blocks session storage.
