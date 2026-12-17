@@ -18,6 +18,7 @@ import ColumnFilterMenu, { describeFilter } from './ColumnFilterMenu'
 import { getLanguage, systemText, tr } from './i18n'
 import {
   draftOrderTotal,
+  editableQuantityField,
   withMaterialColumns,
   type Column,
   type Density,
@@ -218,21 +219,23 @@ function MaterialRow({
   // Keep formatted values stable when an editor, selection or dialog changes.
   // Only the interactive cells need live draft values, lock state and callbacks.
   // The column catalog changes on language switch as well as preset changes.
+  const returned = !!row.quantity_revision?.history?.length
   const draftTotal = editable && edit && row.table_values && 'order_total' in row.table_values
-    ? draftOrderTotal(row.input, row.table_values, edit)
+    ? returned && Object.values(edit).some(value => value === '') ? null
+      : draftOrderTotal(row.input, returned ? {} : row.table_values, edit)
     : undefined
   const { marks, values } = useMemo(
     () => ({
       marks: materialMarks(row),
       values: columns.map((c) =>
-        c.key === 'material_name' || (editable && ['sea_plan_qty', 'air_plan_qty'].includes(c.key)) ? null : (
+        c.key === 'material_name' || (editable && editableQuantityField(c.key, returned)) ? null : (
           <td key={c.key} className={columnClass(c)} {...c.cell}>
             {displayValue(row, c, draftTotal)}
           </td>
         ),
       ),
     }),
-    [row, columns, editable, draftTotal],
+    [row, columns, editable, draftTotal, returned],
   )
   function control(col: Column) {
     const i = row.input,
@@ -278,14 +281,17 @@ function MaterialRow({
           </small>
         </>
       )
+    const field = editableQuantityField(col.key, returned)!
     return (
       <PlanQuantity
-        value={edit?.[col.key] ?? i[col.key] ?? ''}
+        value={edit?.[field] ?? (returned ? row.table_values[col.key] : i[field]) ?? ''}
+        fallback={returned ? i[field] : undefined}
+        hint={returned ? revisionHint(row, col.key) : undefined}
         step={i.quantity_step || 1}
         label={i.material_code + ' ' + col.label}
         disabled={busy}
-        edited={edit?.[col.key] !== undefined}
-        onChange={(value) => setNumber(row.id, col.key, value)}
+        edited={edit?.[field] !== undefined}
+        onChange={(value) => setNumber(row.id, field, value)}
       />
     )
   }
@@ -312,6 +318,14 @@ function MaterialRow({
       {children}
     </tr>
   )
+}
+
+function revisionHint(row: any, key: string) {
+  const pos = key === 'adjusted_plan' ? 1 : 2
+  const history: string[][] = row.quantity_revision.history
+  const current = row.input[pos === 1 ? 'sea_plan_qty' : 'air_plan_qty']
+  return [...history.map(entry => 'V' + entry[0] + '  ' + fmt(entry[pos])),
+    tr('本版', 'Current') + '  ' + fmt(current)].join('\n')
 }
 
 function displayValue(row: any, col: Column, draftTotal?: number | null) {
@@ -370,6 +384,16 @@ function displayValue(row: any, col: Column, draftTotal?: number | null) {
     )
   }
   if (col.type === 'number' || col.key === 'replacement_rate') {
+    if (row.quantity_revision?.history?.length && ['adjusted_plan','adjusted_air'].includes(col.key)) {
+      const sea = col.key === 'adjusted_plan'
+      const previous = row.quantity_revision.history.at(-1)[sea ? 1 : 2]
+      const current = row.input[sea ? 'sea_plan_qty' : 'air_plan_qty']
+      const changed = Number(previous) !== Number(current)
+      return <span className="mono review-number quantity-change" title={revisionHint(row, col.key)}>
+        {changed && <small><s>{fmt(previous)}</s> → </small>}
+        {fmt(v)}
+      </span>
+    }
     const value = col.key === 'replacement_rate' && v != null ? fmt(Number(v) * 100) + '%' : fmt(v)
     return (
       <span className="mono review-number" title={value}>
@@ -767,7 +791,7 @@ export default function ReviewTable({
                                     'Advice for the revised sea and air quantities. See Initial review decision for the signed outcome.',
                                   )
                                 : c.key === 'order_total'
-                                  ? tr('按调整后的海运和空运合计，留空沿用申报量。正式放行按申报量。', 'Revised sea plus air. Blank keeps the declaration. Release uses the declared quantities.')
+                                  ? tr('本版生效海运量与空运量之和。复审建议不改变下单量。', 'Effective sea plus air. Reviewer suggestions do not change orders.')
                                   : c.label + systemText(' · 切换排序')) + (movable ? ' · ' + dragHint : '')
                           }
                           aria-label={systemText('排序 ') + c.label}

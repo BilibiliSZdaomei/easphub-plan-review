@@ -70,6 +70,10 @@ export default function ItemDrawer({
     .trim()
     .toUpperCase()
   const unit = ['PCS', 'EA'].includes(uom) ? 'pcs' : uom
+  const revision = row.quantity_revision
+  const returning = !!revision?.history?.length
+  const prior = row.previous_decision
+  const canAdopt = returning && row.return_requested && (prior?.adjusted_plan != null || prior?.adjusted_air != null)
   const initial = {
     sea_plan_qty: i.sea_plan_qty ?? '',
     air_plan_qty: i.air_plan_qty ?? '',
@@ -355,12 +359,46 @@ export default function ItemDrawer({
                   : systemText('按实际市场需求判断，可补充需求依据。')}
               </p>
             )}
+            {returning && (
+              <section className="quantity-rounds">
+                <div className="quantity-baseline">
+                  <strong>{tr('首次申报', 'Original')}</strong>
+                  <span>{tr('海运', 'Sea')} {fmt(revision.original[0])}</span>
+                  <span>{tr('空运', 'Air')} {fmt(revision.original[1])}</span>
+                  {editable && <button type="button" className="text-button" disabled={busy}
+                    onClick={() => setValues({...values, sea_plan_qty: String(revision.original[0] ?? 0), air_plan_qty: String(revision.original[1] ?? 0)})}>
+                    {tr('恢复原计划', 'Restore original')}
+                  </button>}
+                </div>
+                {revision.history.length > 1 && <details>
+                  <summary>{tr('历次提交量', 'Submission history')}</summary>
+                  {revision.history.map(([seq,sea,air]: [number,string,string]) =>
+                    <div className="quantity-baseline" key={seq}>
+                      <strong>V{seq}</strong><span>{tr('海运', 'Sea')} {fmt(sea)}</span><span>{tr('空运', 'Air')} {fmt(air)}</span>
+                    </div>)}
+                </details>}
+                {editable && canAdopt && <div className="quantity-baseline">
+                  <strong>{tr('复审建议', 'Reviewer suggestion')}</strong>
+                  {prior.adjusted_plan != null && <span>{tr('海运', 'Sea')} {fmt(prior.adjusted_plan)}</span>}
+                  {prior.adjusted_air != null && <span>{tr('空运', 'Air')} {fmt(prior.adjusted_air)}</span>}
+                  <button type="button" className="text-button" disabled={busy} onClick={() => setValues({
+                    ...values, sea_plan_qty: prior.adjusted_plan ?? values.sea_plan_qty,
+                    air_plan_qty: prior.adjusted_air ?? values.air_plan_qty,
+                  })}>{tr('采纳建议', 'Apply suggestion')}</button>
+                </div>}
+                {!editable && <div className="quantity-baseline">
+                  <strong>{tr('本版提交', 'Submitted')}</strong>
+                  <span>{tr('海运', 'Sea')} {fmt(i.sea_plan_qty)}</span>
+                  <span>{tr('空运', 'Air')} {fmt(i.air_plan_qty)}</span>
+                </div>}
+              </section>
+            )}
             {editable ? (
               <form onSubmit={save}>
                 <div className="form-grid">
                   <label>
-                    {systemText('本次海运')}
-                    <input
+                    {returning ? tr('海运调整后数量','Revised sea quantity') : systemText('本次海运')}
+                    <input required={returning}
                       type="number"
                       min="0"
                       step={i.quantity_step || 1}
@@ -369,8 +407,8 @@ export default function ItemDrawer({
                     />
                   </label>
                   <label>
-                    {systemText('本次空运')}
-                    <input
+                    {returning ? tr('空运调整后数量','Revised air quantity') : systemText('本次空运')}
+                    <input required={returning}
                       type="number"
                       min="0"
                       step={i.quantity_step || 1}
@@ -489,11 +527,8 @@ export default function ItemDrawer({
                 }
                 previous={{
                   ...row.decision,
-                  adjusted_plan: row.table_values?.adjusted_plan,
-                  adjusted_air: row.table_values?.adjusted_air,
-                  order_total: row.table_values?.order_total,
+                  order_total: row.quantity_context?.suggested_total,
                   declared_total: row.quantity_context?.declared_total,
-                  adjusted_advice: row.table_values?.adjusted_decision,
                 }}
                 flags={r.manual_flags}
                 exceptionCount={row.approval_status === 'EXCEPTION_APPROVED' ? 1 : 0}
@@ -707,8 +742,8 @@ export default function ItemDrawer({
 function SavedTrial({ decision }: { decision: any }) {
   return decision?.adjusted_plan == null && decision?.adjusted_air == null ? null : (
     <p>
-      {decision.adjusted_plan != null && <>{tr('海运调整后数量', 'Revised sea quantity')} {fmt(decision.adjusted_plan)} · </>}
-      {decision.adjusted_air != null && <>{tr('空运调整后数量', 'Revised air quantity')} {fmt(decision.adjusted_air)} · </>}
+      {decision.adjusted_plan != null && <>{tr('建议海运量', 'Suggested sea quantity')} {fmt(decision.adjusted_plan)} · </>}
+      {decision.adjusted_air != null && <>{tr('建议空运量', 'Suggested air quantity')} {fmt(decision.adjusted_air)} · </>}
       {planMessage(decision.adjusted_advice || '')}
     </p>
   )

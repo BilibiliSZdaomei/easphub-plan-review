@@ -19,6 +19,7 @@ from openpyxl.utils import get_column_letter
 
 from .adapters import FIELDS, PLAN_COLUMNS, REFERENCE_HEADERS, V2_HEADERS, V3_1130_HEADERS, plan_header
 from .governance import effective_input
+from .v4 import amount
 from .periods import period_info, previous_sales_months
 from .template_assets import WORKBOOK_TEMPLATES
 
@@ -273,6 +274,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         computed={'future_qty','on_hand_months','future_days','delay_replenishment','turnover_warning','lower','upper',
                   'maintenance','small','quantity_status','advice','decision','adjusted_plan','adjusted_decision','review_note'}
         display_columns.extend(c for c in standard_layout(kind).columns if c.field in computed-visible)
+    returned = any((row.get("quantity_revision") or {}).get("history") for row in payload["items"])
     if kind == 'v4':
         display_columns = with_adjustments(display_columns)
     if kind == 'plan':
@@ -282,6 +284,13 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         style_source=display_columns[-1]
         for key,title,width in [('advice','审批建议',36),('decision','复审决定',16),('review_note','复审备注',32)]:
             display_columns.append(Column(len(display_columns)+1,key,title,style_source.header_style,(),width,False))
+    if returned and kind != 'v4':
+        # Keep the older decision and note columns at their original offsets.
+        template = {c.field:c for c in standard_layout('v4').columns}
+        adjusted = ('adjusted_plan', 'adjusted_air', 'order_total')
+        display_columns = [template[c.field] if c.field in adjusted else c for c in display_columns]
+        visible = {c.field for c in display_columns}
+        display_columns.extend(template[k] for k in adjusted if k not in visible)
     style_source=display_columns[-1]
     for key,title in outcome_columns:
         width=26 if key=='plan_outcome' or key.startswith('historical_') else 20
@@ -300,7 +309,9 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         if isinstance(title,(date,datetime)): cell.value=title
         else: literal(cell,title)
         cell._style=row_style(main,col.header_style)
-        if kind != 'v4' and key == 'adjusted_plan':
+        if (returned or kind == 'v4') and key in ('adjusted_plan','adjusted_air'):
+            cell.comment = Comment('退回后填写该运输方式的新数量。留空保留上次有效量，填 0 取消，填原计划量恢复。\nAfter return: enter a replacement, 0 to cancel or the original to reset. Blank keeps the last saved amount.', '计划审核')
+        elif kind != 'v4' and key == 'adjusted_plan':
             cell.comment = Comment('调整后的海运数量。计划员重新导入时，选择“采用全部调整量”或逐行勾选后，才会更新正式海运计划。\nRevised sea quantity. Choose the revisions to apply when reimporting the plan.', '计划审核')
         elif key == 'material_tags':
             cell.comment = Comment('本版物料名称下的特殊标签，多个标签用顿号分隔。可用文本筛选中的“包含”查找单个标签。空白表示无标签。','计划审核')
@@ -327,21 +338,47 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
     future_refs = {columns[k]:positions[k] for k in ('on_hand_qty','net_supply_before_plan','sea_plan_qty','air_plan_qty') if k in positions}
     for index,row in enumerate(payload['items'],2):
         inp=effective_input(row)
-        if kind=='v4':
+        revision = row.get("quantity_revision")
+        if revision:
+            from .plans.quantities import planner_values
+            trial_sea, trial_air = planner_values(row)
+        elif kind=='v4':
             from .v4 import recorded_adjustments
             trial_sea, trial_air = recorded_adjustments(row)
+        else:
+            trial_sea = trial_air = None
         if layout.row_height: main.row_dimensions[index].height=layout.row_height
         for j,(col,style) in enumerate(zip(display_columns,styles),1):
             key=col.field
             cell=main.cell(index,j)
             cell._style=style
             audit=ws[f'{columns[key]}{index}'] if key in columns else None
-            if kind=='v4' and key in ('adjusted_plan','adjusted_air'):
+            if revision and key in ('sea_plan_qty', 'air_plan_qty') and 'order_total' in positions:
+                side = 0 if key == 'sea_plan_qty' else 1
+                literal(cell, revision['original'][side], True)
+                if audit is not None:
+                    # Recalculation in Excel must use exactly the same numbers as
+                    # the cached assessment, even when only one mode was changed.
+                    sheet = main.title.replace("'", "''")
+                    adjust = positions[('adjusted_plan', 'adjusted_air')[side]]
+                    ref = f"'{sheet}'!{adjust}{index}"
+                    saved = amount(inp.get(key))
+                    base = str(saved) if revision["history"] and saved is not None else f"'{sheet}'!{cell.coordinate}"
+                    audit.value = f'=IF({ref}="",{base},{ref})'
+                    ws_cache[audit.coordinate] = saved
+            elif (kind=='v4' or returned) and key in ('adjusted_plan','adjusted_air'):
                 literal(cell, trial_sea if key=='adjusted_plan' else trial_air, True)
-            elif kind=='v4' and key=='order_total':
+            elif (kind=='v4' or returned) and key=='order_total':
                 from .v4 import order_total
                 from .v4_excel import order_formula
                 refs={k:f'{pos}{index}' for k,pos in positions.items()}
+                if revision and revision["history"]:
+                    # Clearing an edited cell in a returned Excel file preserves
+                    # the last saved amount, just like the reimport preview.
+                    for field in ('sea_plan_qty', 'air_plan_qty'):
+                        fallback = amount(inp.get(field))
+                        if fallback is not None:
+                            refs[field] = str(fallback)
                 cell.value=order_formula(refs)
                 main_cache[cell.coordinate]=order_total(inp,trial_sea,trial_air)
             elif kind=='v4' and key=='adjusted_decision':
@@ -396,6 +433,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                     if november_30:
                         cell.value=f'=IF({status_ref}="待核实","待核实",{cell.value[1:]})'
                     main_cache[cell.coordinate]=label
+            elif key=='future_qty' and revision and 'order_total' in positions and audit is not None and audit.data_type=='f':
+                link(cell, audit, main_cache, ws_cache.get(audit.coordinate))
             elif key=='future_qty' and november_30 and audit is not None and audit.data_type=='f' and all(
                     field in positions for field in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')):
                 refs=[positions[k]+str(index) for k in ('on_hand_qty','open_order_net_qty','sea_plan_qty','air_plan_qty')]

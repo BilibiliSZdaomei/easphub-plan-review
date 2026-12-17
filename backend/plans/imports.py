@@ -14,6 +14,7 @@ from ..exceptions import demand
 from ..import_adjustments import available_adjustments, selected_adjustments
 from ..plans import calculation as plan_calculation
 from ..rules import is_v3_1130
+from .quantities import apply_reimport, restore_baselines
 
 
 def prepare_plan_import(db, batch, ver, j, result, data):
@@ -41,15 +42,36 @@ def prepare_plan_import(db, batch, ver, j, result, data):
     skipped = len(result["items"]) - len(pending_input)
     demand(pending_input or not skipped, "文件中的物料均已放行，当前修改稿已保留")
     choices = available_adjustments(result, released_codes)
+    returned = ver.seq > 1
     try:
-        by_mode = {transport: selected_adjustments(choices, data.get(f"adjusted_{transport}_rows"), transport)
+        # Returned workbooks are instructions from the planner. Never offer a
+        # second choice which can discard an adjustment in the reviewed file.
+        def selection(transport):
+            selected = data.get(f"adjusted_{transport}_rows")
+            if not returned:
+                return selected
+            field = "adjusted" if transport == "sea" else "adjusted_air"
+            rows = [c["row"] for c in choices if field in c]
+            if selected is not None and (not isinstance(selected, list) or
+                                         any(type(x) is not int for x in selected) or
+                                         sorted(selected) != sorted(rows)):
+                raise ValueError("退回稿自动采用调整后数量，请刷新后重新导入")
+            return rows
+
+        by_mode = {transport: selected_adjustments(choices, selection(transport), transport)
                    for transport in ("sea", "air")}
         adopted = set(by_mode["sea"]) | set(by_mode["air"])
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     previous = {row["input"]["material_code"]: row for row in ver.items}
+    by_code = {k.casefold(): r for k, r in previous.items()}
+    codes = {plan["material_code"].casefold() for plan in pending_input}
+    demand(len(codes) == len(pending_input), "物料号重复，请合并同一物料后再上传")
     for plan in pending_input:
-        old = previous.get(plan["material_code"], {})
+        old = by_code.get(plan["material_code"].casefold(), {})
+        if not old.get("quantity_revision"):
+            demand(any(plan["source_values"].get(k) not in (None, "") for k in PLAN_QUANTITIES),
+                   f"{plan['material_code']} 首次申报须填写海运计划或空运计划")
         imported_formulas = dict(plan.get("source_formulas") or {})
         if full:
             inp = {**deepcopy(plan), "reference_origin": "plan_file"}
@@ -77,14 +99,16 @@ def prepare_plan_import(db, batch, ver, j, result, data):
                         inp[key] = old["input"][key]
         inp["plan_source"] = {**plan["source"], "job_id": j.id, "sha256": result["file_hash"]}
         source_row = plan["source"]["row"]
-        has_adjustments = False
         for transport, title in (("sea", "调整后计划"), ("air", "空运调整后数量")):
             trial_key = f"trial_{transport}_qty"
             supplied = plan["source_values"].get(trial_key)
-            if supplied is not None:
-                has_adjustments = True
-                if not full and rule.package.get("model") == "V4":
-                    inp[trial_key] = supplied
+            if not returned and supplied is not None and source_row not in by_mode[transport]:
+                # A declined revision must never contribute to the displayed order total.
+                inp.pop(trial_key, None)
+            elif supplied is not None and not full and rule.package.get("model") == "V4":
+                inp[trial_key] = supplied
+            elif not full and plan["source_values"].get(f"{transport}_plan_qty") not in (None, ""):
+                inp.pop(trial_key, None)
             if source_row in by_mode[transport]:
                 key = f"{transport}_plan_qty"
                 inp[key] = by_mode[transport][source_row]
@@ -97,6 +121,10 @@ def prepare_plan_import(db, batch, ver, j, result, data):
         inp.pop("plan_source_formulas", None)
         if imported_formulas:
             inp["plan_source_formulas"] = imported_formulas
+        if old:
+            inp["material_code"] = old["input"]["material_code"]
+        if old.get("quantity_revision"):
+            apply_reimport(inp, old, plan, result.get("field_positions", {}))
         row = {
             "id": old.get("id") or uid(),
             "input": inp,
@@ -119,13 +147,12 @@ def prepare_plan_import(db, batch, ver, j, result, data):
                 ),
             ) and not changed_fields(old["result"], row["result"], ("input_hash",)):
                 row["decision"] = deepcopy(old["decision"])
-        if old.get("return_requested") and rule.package.get("model") == "V4":
-            if has_adjustments or (not full and old.get("updated_return_trial")):
-                row["updated_return_trial"] = True
-        for key in ("return_requested", "return_reason", "previous_decision"):
+        for key in ("quantity_revision", "return_requested", "return_reason", "previous_decision"):
             if old.get(key):
                 row[key] = old[key]
         rows.append(row)
+    if returned:
+        restore_baselines(ver, rows)
     if update:
         imported = {row["input"]["material_code"]: row for row in rows}
         rows = [imported.pop(code, old) for code, old in previous.items()] + list(imported.values())

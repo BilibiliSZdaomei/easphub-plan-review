@@ -145,25 +145,25 @@ export default function ReviewForm({
       {flags.length > 0 && <p className="muted">{flags.map((f) => flagLabels[f] || f).join(' · ')}</p>}
       {trialPath && (
         <details className="adjustment transport-adjustment" open={initialSea || initialAir ? true : undefined}>
-          <summary>{tr('调整海运和空运数量', 'Adjust sea and air quantities')}</summary>
+          <summary>{tr('复审建议数量', 'Reviewer suggestions')}</summary>
           <div className="transport-pair">
             <label>
-              {tr('海运调整后数量', 'Revised sea quantity')}
-              <input aria-label={tr('海运调整后数量', 'Revised sea quantity')} type="number" min="0" step="any"
+              {tr('建议海运量', 'Suggested sea quantity')}
+              <input aria-label={tr('建议海运量', 'Suggested sea quantity')} type="number" min="0" step="any"
                 value={sea} placeholder={declaredSea} onChange={(e) => setSea(e.target.value)} />
             </label>
             <label>
-              {tr('空运调整后数量', 'Revised air quantity')}
-              <input aria-label={tr('空运调整后数量', 'Revised air quantity')} type="number" min="0" step="any"
+              {tr('建议空运量', 'Suggested air quantity')}
+              <input aria-label={tr('建议空运量', 'Suggested air quantity')} type="number" min="0" step="any"
                 value={air} placeholder={declaredAir} onChange={(e) => setAir(e.target.value)} />
             </label>
           </div>
           <div className="transport-total" aria-live="polite">
-            <span>{tr('下单总数量', 'Total order quantity')}</span>
+            <span>{tr('建议合计', 'Suggested total')}</span>
             <strong>{total ?? (hasAdjustment && !preview ? '…' : '—')} {unit}</strong>
           </div>
           {hasAdjustment && preview?.message && <output aria-live="polite">{planMessage(preview.message)}</output>}
-          <small>{tr('留空沿用申报量，填 0 取消该项。放行按正式申报量。', 'Blank keeps the declared quantity. Zero cancels that mode. Release uses the declaration.')}</small>
+          <small>{tr('退回后由计划员决定是否采纳。批准时按本版提交量放行。', 'The planner can adopt suggestions after return. Approval releases the submitted quantities.')}</small>
         </details>
       )}
       {mismatch && row && (

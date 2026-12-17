@@ -231,7 +231,12 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
             supplied = {key: canonical((formulas or {}).get(key, {}).get("cached", item.get(key)))
                         for key in PLAN_QUANTITIES}
             normalized["source_values"].update(supplied)
-            if normalized["material_code"] and all(value in (None, "") for value in supplied.values()):
+            has_revision = any(normalized["source_values"].get(k) not in (None, "") for k in TRIAL_HEADERS)
+            # A revision-only sheet may leave both cells blank to keep that row.
+            # The version-aware import still requires a declaration for any new SKU.
+            revision_only = not any(k in indices for k in PLAN_QUANTITIES) and any(k in indices for k in TRIAL_HEADERS)
+            if (normalized["material_code"] and not has_revision and not revision_only
+                    and all(value in (None, "") for value in supplied.values())):
                 issues.append({"row": row, "material_code": normalized["material_code"], "field": "plan_quantities",
                                "message": "海运计划和空运计划至少填写一项", "repair_hint": "填写本期计划数量，明确不补货可填 0"})
         items.append(normalized)
@@ -312,7 +317,11 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 if not plan_upload and kind != "v3" and "备注" in headers:
                     indices["source_note"] = headers.index("备注")
                 month_end = headers.index("当月销量")
-                if month_end - indices["avg_sales_6m"] != 7:
+                month_start = indices["avg_sales_6m"] + 1
+                # V4-1217 puts a trend indicator before the six monthly values.
+                if review_v4 and headers[month_start:month_start + 1] == ["销量趋势"]:
+                    month_start += 1
+                if month_end - month_start != 6:
                     raise ValueError("近半年月均销量与当月销量之间须有六列月销量，并按从早到晚排列")
                 month_labels = headers[month_end-6:month_end]
                 if not all(month_labels) or len(set(month_labels)) != 6:

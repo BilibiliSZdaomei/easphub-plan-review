@@ -132,6 +132,8 @@ def patch_items(db, user, version_id, data, *, access=None):
     demand(isinstance(changes, list) and 0 < len(changes) <= 10000, "请选择要修改的计划行")
     rule = db.get(Rule, ver.rule_id)
     snapshot = db.get(Snapshot, ver.snapshot_id, options=[defer(Snapshot.items)]) if ver.snapshot_id else None
+    from .quantities import edited_values
+
     applied = []
     for change in changes:
         demand(isinstance(change, dict), "计划行修改格式无效")
@@ -141,7 +143,9 @@ def patch_items(db, user, version_id, data, *, access=None):
         demand(index is not None, "计划行不存在", 404)
         row = rows[index]
         values = change.get("values", {})
-        demand(isinstance(values, dict) and set(values) <= set(PLAN_FIELDS), "包含不可编辑的计划字段")
+        demand(isinstance(values, dict), "计划行修改格式无效")
+        values = edited_values(row, values)
+        demand(set(values) <= set(PLAN_FIELDS), "包含不可编辑的计划字段")
         demand(all(len(str(v)) <= 2000 for v in values.values()), "说明文字过长")
         if "reason_code" in values:
             values = {**values, "reason_code": canonical_reason(values["reason_code"])}
@@ -168,6 +172,9 @@ def patch_items(db, user, version_id, data, *, access=None):
             except ValueError:
                 pass  # Keep invalid input visible to the quantity checks.
         candidate = {**row["input"], **different}
+        for mode in ("sea", "air"):
+            if f"{mode}_plan_qty" in different:
+                candidate.pop(f"trial_{mode}_qty", None)
         if different.keys() & refs.keys():
             candidate["reference_origin"] = "planner"
         if refs:
@@ -254,6 +261,9 @@ def add_items(db, user, version_id, data):
             {"id": uid(), "input": inp, "result": plan_result(inp, rule, ver.snapshot_id), "decision": None}
         )
         codes.add(code)
+    from .quantities import restore_baselines
+
+    restore_baselines(ver, rows[len(undo_before.rows):])
     ver.items = rows
     batch.updated_at = now()
     audit(

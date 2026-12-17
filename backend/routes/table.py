@@ -241,6 +241,15 @@ def table_rows(version_id: str, window: RowWindow, ctx=Depends(context, scope="f
             and [r.get("id") if isinstance(r, dict) else None for r in rows] == window.ids,
             "行位置与本版本不符",
         )
+        if version.state != "DRAFT":
+            from ..plans.quantities import project_submitted
+
+            rows = project_submitted(version, rows)
+        elif version.seq > 1 and any("quantity_revision" not in row for row in rows):
+            from ..plans.quantities import restore_baselines
+
+            rows = [dict(row) for row in rows]
+            restore_baselines(version, rows)
     else:
         plan_access.reopen_legacy_rejections(batch, version)
         wanted = set(window.ids)

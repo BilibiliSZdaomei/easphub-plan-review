@@ -56,6 +56,10 @@ def turnover_warning(stock, sales, params):
 def recorded_adjustments(row):
     """Old decisions and imports have only a sea adjustment. Never reuse their cached advice."""
     decision = row.get('decision')
+    if row.get('quantity_revision'):
+        # The previous reviewer's advice is available separately in the drawer.
+        # It is never a new reviewer decision or a planner instruction.
+        return (decision or {}).get('adjusted_plan'), (decision or {}).get('adjusted_air')
     if not decision and row.get('return_requested') and not row.get('updated_return_trial'):
         decision = row.get('previous_decision')
     if decision and ('adjusted_plan' in decision or 'adjusted_air' in decision):

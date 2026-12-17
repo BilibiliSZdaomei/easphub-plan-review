@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { draftOrderTotal, readView, viewColumns, viewPreferenceKey } from './tableViews.ts'
+import { editableQuantityField, draftOrderTotal, readView, viewColumns, viewPreferenceKey } from './tableViews.ts'
 
 const quick = { preset: 'quick', columns: [] }
 const full = { preset: 'all', columns: [] }
@@ -42,17 +42,27 @@ test('only legacy custom layouts showing the prior adjustment receive the two ne
   ])
 })
 
-test('draft order preview follows only unadjusted modes and keeps explicit zero', () => {
+test('draft order preview uses latest edits and keeps explicit zero', () => {
   const base = { sea_plan_qty: '10', air_plan_qty: '2' }
   assert.equal(draftOrderTotal(base, {}, { air_plan_qty: '5' }), 15)
   assert.equal(draftOrderTotal(base, { adjusted_plan: '6' }, { air_plan_qty: '5' }), 11)
   assert.equal(draftOrderTotal(base, { adjusted_air: 0 }, { sea_plan_qty: '7' }), 7)
-  assert.equal(draftOrderTotal(base, { adjusted_plan: '6', adjusted_air: '0' }, { sea_plan_qty: '1' }), 6)
+  assert.equal(draftOrderTotal(base, { adjusted_plan: '6', adjusted_air: '0' }, { sea_plan_qty: '1' }), 1)
   assert.equal(draftOrderTotal(base, {}, { sea_plan_qty: '', air_plan_qty: '0' }), 0)
   assert.equal(draftOrderTotal(base, {}, { sea_plan_qty: '', air_plan_qty: '' }), null)
   for (const bad of ['-2', 'NaN', '1e100', '2%']) {
     assert.equal(draftOrderTotal(base, {}, { air_plan_qty: bad }), null)
   }
+})
+
+test('returned plans lock original quantities and map each editor independently', () => {
+  for (const [field, key] of [['sea_plan_qty', 'adjusted_plan'], ['air_plan_qty', 'adjusted_air']]) {
+    assert.equal(editableQuantityField(field, false), field)
+    assert.equal(editableQuantityField(key, false), undefined)
+    assert.equal(editableQuantityField(field, true), undefined)
+    assert.equal(editableQuantityField(key, true), field)
+  }
+  assert.equal(editableQuantityField('order_total', true), undefined)
 })
 
 test('both roles keep material identity and the relevant quantities in view', () => {
@@ -65,6 +75,9 @@ test('both roles keep material identity and the relevant quantities in view', ()
   )
   assert.deepEqual(viewColumns(quick, columns, '', 'review'), [...common, ...review])
   assert.deepEqual(viewColumns(quick, columns, '', 'plan'), [...common, ...plan])
+  assert.deepEqual(viewColumns(quick, columns, '', 'plan', true),
+    [...common, 'adjusted_plan', 'adjusted_air', 'order_total', ...plan])
+  assert.deepEqual(viewColumns(custom, columns, '', 'plan', true), [...identity, 'vehicle_model', 'on_hand_qty'])
   assert.deepEqual(viewColumns(full, columns, ''), [...identity, 'on_hand_qty', 'vehicle_model'])
   assert.deepEqual(viewColumns(custom, columns, ''), [...identity, 'vehicle_model', 'on_hand_qty'])
 })

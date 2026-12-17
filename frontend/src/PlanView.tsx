@@ -854,14 +854,16 @@ export default function PlanView({
   const scopedColumns = useMemo(
     () =>
       (ver?.columns || []).map((c: any) =>
+        ver.seq > 1 && c.key === 'sea_plan_qty' ? { ...c, label: '原海运计划', english: 'Original sea plan' } :
+        ver.seq > 1 && c.key === 'air_plan_qty' ? { ...c, label: '原空运计划', english: 'Original air plan' } :
         currentOpen && !c.sheet && c.key === 'pipeline_days' ? { ...c, label: '未清周转（天）' } : c,
       ),
-    [ver?.columns, currentOpen],
+    [ver?.columns, currentOpen, ver?.seq],
   )
   const viewKeys = useMemo(
     () =>
-      viewColumns(view, scopedColumns, currentOpen ? 'open_order_net_qty' : 'net_supply_before_plan', stage),
-    [view, scopedColumns, currentOpen, stage],
+      viewColumns(view, scopedColumns, currentOpen ? 'open_order_net_qty' : 'net_supply_before_plan', stage, ver?.seq > 1),
+    [view, scopedColumns, currentOpen, stage, ver?.seq],
   )
   if (!ver || !batch)
     return readError || error ? (
@@ -1119,7 +1121,7 @@ export default function PlanView({
         <ColumnSettings
           columns={scopedColumns}
           visible={viewKeys}
-          essentials={viewColumns({ preset: 'quick', columns: [] }, scopedColumns, '', stage)}
+          essentials={viewColumns({ preset: 'quick', columns: [] }, scopedColumns, '', stage, ver.seq > 1)}
           selectable={editable || reviewing}
           actionRail={reviewing && !!quickActions}
           appearance={appearance}

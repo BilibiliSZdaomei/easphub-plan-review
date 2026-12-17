@@ -193,6 +193,8 @@
 .layout-table .row-detail-link:hover:enabled { background:var(--ea-selection); }
 .column-picker .header-defaults { margin-block-end:6px; }
 .plan-table-panel .layout-table td.numeric-col { padding-inline:5px; }
+.layout-table .review-number.quantity-change { display:flex; align-items:baseline; justify-content:flex-end; gap:4px; }
+.layout-table .quantity-change small { flex:0 1 auto; min-width:0; overflow:hidden; color:var(--ea-secondary); }
 .layout-table .review-number { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .plan-table-panel .layout-table[data-pin-actions="true"] .review-actions {
   position:sticky; right:0; z-index:2;

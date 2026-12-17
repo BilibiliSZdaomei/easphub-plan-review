@@ -136,6 +136,7 @@ def line_context(db,version,row,rule):
     sea, air = v4.recorded_adjustments(row)
     return {'trial':trial_summary(row,sea,volume[0] if volume else None,air),
             'declared_total':serial(v4.order_total(item)),
+            'suggested_total':serial(v4.order_total(item, sea, air)),
             'as_of':day.isoformat(), 'pack_cm3':serial(volume[0]) if volume else None,
             'pack_day':volume[1].isoformat() if volume else None, 'inverted':inverted(row),
             'price_source':state,'lookup_checks':flags,'source_hash':source[:12] if source and state=='matched' else '',

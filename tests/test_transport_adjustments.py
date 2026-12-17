@@ -103,8 +103,12 @@ def test_import_requires_independent_adoption_and_ignores_spoofed_totals(clients
         assert row["input"]["sea_plan_qty"] == ("6" if sea else "10")
         assert row["input"]["air_plan_qty"] == ("0" if air else "2")
         assert row["input"]["reason"] == "核对运输方式"
-        assert row["decision"] is None and row["table_values"]["order_total"]=="6"
-        assert row["table_values"]["adjusted_decision"]=="备货合理"
+        assert row["decision"] is None
+        values = row["table_values"]
+        assert values["order_total"] == str((6 if sea else 10) + (0 if air else 2))
+        assert values["adjusted_plan"] == ("6" if sea else None)
+        assert values["adjusted_air"] == ("0" if air else None)
+        assert bool(values["adjusted_decision"]) == (sea or air)
     malformed=workbook(pkg, AP2=-1)
     assert import_sheet(planner,path,malformed).status_code==422
 
@@ -116,9 +120,9 @@ def test_original_1211_sheet_keeps_sea_and_notes(clients):
     doc=ok(planner.get(P+path))
     row=doc["items"][0]
     assert row["input"]["reason"]=="历史备注"
-    assert row["table_values"]["adjusted_air"] is None and row["table_values"]["order_total"]=="8"
+    assert row["table_values"]["adjusted_air"] is None and row["table_values"]["order_total"]=="12"
     out=load_workbook(BytesIO(export_bytes(planner,doc["id"])),read_only=True,data_only=True)
-    assert [out.active[c+"2"].value for c in ("AO","AP","AQ","AR","AS")]==[6,None,8,"备货合理","历史备注"]
+    assert [out.active[c+"2"].value for c in ("AO","AP","AQ","AR","AS")]==[None,None,12,None,"历史备注"]
     out.close()
 
 
@@ -145,9 +149,9 @@ def test_resubmission_refreshes_advice_without_overwriting_release(clients):
     assert decide(rev,"RESET",adjusted_air=0).status_code==422
     assert ok(post(r,step,{"adjusted_air":0}))["order_total"]=="10"
     both=ok(decide(rev,adjusted_plan=6,adjusted_air=0))
-    assert ok(post(r,path+"/table",{}))["items"][0]["table_values"]["order_total"]=="6"
+    assert ok(post(r,path+"/table",{}))["items"][0]["table_values"]["order_total"]=="12"
     rev=ok(decide(both["revision"],adjusted_air=None))["revision"]
-    assert ok(post(r,path+"/table",{}))["items"][0]["table_values"]["adjusted_decision"]=="备货合理"
+    assert ok(post(r,path+"/table",{}))["items"][0]["decision"]["adjusted_advice"]=="备货合理"
     old=path
     returned=ok(post(r,path+"/return",{"revision":rev}))
     path="/versions/"+returned["version_id"]
@@ -156,13 +160,14 @@ def test_resubmission_refreshes_advice_without_overwriting_release(clients):
     labels=[c["label"] for c in doc["columns"] if c.get("sheet")]
     assert labels[40:45]==["海运调整后数量","空运调整后数量","下单总数量","调整后是否同意","计划备注"]
     row=doc["items"][0]["table_values"]
-    assert (row["sea_plan_qty"],row["air_plan_qty"],row["future_qty"])==("10","5","15")
-    assert row["order_total"]=="11" and "建议减少3pcs" in row["adjusted_decision"]
-    assert ok(post(r,old+"/table",{}))["items"][0]["table_values"]["adjusted_decision"]=="备货合理"
-    assert ok(post(r,path+"/table",{"order_total":{"values":["11"]}}))["total"]==1
+    assert (row["sea_plan_qty"],row["air_plan_qty"],row["future_qty"])==("10","2","15")
+    assert row["adjusted_plan"] is None and row["adjusted_air"]=="5"
+    assert row["order_total"]=="15" and "建议减少7pcs" in row["adjusted_decision"]
+    assert ok(post(r,old+"/table",{}))["items"][0]["decision"]["adjusted_advice"]=="备货合理"
+    assert ok(post(r,path+"/table",{"order_total":{"values":["15"]}}))["total"]==1
     assert ok(post(r,path+"/table",{"order_total":{"values":["8"]}}))["total"]==0
     out=load_workbook(BytesIO(export_bytes(r,returned["version_id"])),read_only=True,data_only=True)
-    assert [out.active[c+"2"].value for c in ("AA","AB","AO","AP","AQ","AR")]==[10,5,6,None,11,row["adjusted_decision"]]
+    assert [out.active[c+"2"].value for c in ("AA","AB","AO","AP","AQ","AR")]==[10,2,None,5,15,row["adjusted_decision"]]
     out.close()
     approved=ok(decide(second["revision"],"APPROVED",adjusted_plan=6,adjusted_air=1,air_confirmed=True))
     ok(post(r,path+"/finalize",{"revision":approved["revision"]}))

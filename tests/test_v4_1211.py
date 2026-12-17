@@ -142,7 +142,8 @@ def test_submitted_plan_review_preview_and_release_use_separate_quantities(clien
     assert ok(reviewer.get(P+path))['revision']==signed['revision']
     rejected=ok(post(reviewer,path+'/reviews',{'revision':signed['revision'],'ids':[row['id']],'decision':'REJECTED','adjusted_plan':6}))
     saved=ok(reviewer.get(P+path+'/items/'+row['id']))
-    assert saved['decision']['status']=='REJECTED' and saved['table_values']['adjusted_plan']=='6'
+    assert saved['decision']['status']=='REJECTED' and saved['decision']['adjusted_plan']=='6'
+    assert saved['table_values']['adjusted_plan'] is None and saved['table_values']['order_total']=='10'
     approved=ok(post(reviewer,path+'/reviews',{'revision':rejected['revision'],'ids':[row['id']],'decision':'APPROVED'}))
     ok(post(reviewer,path+'/finalize',{'revision':approved['revision']}))
     sheet=reviewer.get(P+'/batches/'+batch['id']+'/released.xlsx')
@@ -176,21 +177,21 @@ def test_v4_reimport_after_rejection_recalculates_ap_without_importing_a_decisio
     returned=ok(post(reviewer,path+'/return',{'revision':rejected['revision']}))
     path='/versions/'+returned['version_id']
     book=load_workbook(BytesIO(export_bytes(planner,returned['version_id'])))
-    assert book.active['AO2'].value==6
+    assert book.active['AO2'].value is None
     book.active['AO2']=0
     book.active['AR2']=book.active['AN2']='同意'
     edited=workbook_bytes(book)
-    for selected, expected_sea in [([], '10'), ([2], '0')]:
-        commit(edited, adjusted_sea_rows=selected)
+    for selection in ({}, {'adjusted_sea_rows':[2]}):
+        commit(edited, **selection)
         record=ok(planner.get(P+path+'/items/'+row_id))
-        assert record['input']['sea_plan_qty']==expected_sea and record['table_values']['adjusted_plan']=='0'
+        assert record['input']['sea_plan_qty']=='0' and record['table_values']['adjusted_plan']=='0'
         assert record['decision'] is None and record['previous_decision']['adjusted_plan']=='6'
         content=export_bytes(planner,returned['version_id'])
         formulas=load_workbook(BytesIO(content),read_only=True)
         assert formulas.active['AR1'].value=='调整后是否同意' and formulas.active['AR2'].data_type=='f'
         formulas.close()
         cached=load_workbook(BytesIO(content),data_only=True,read_only=True)
-        assert cached.active['AA2'].value==int(expected_sea) and cached.active['AO2'].value==0
+        assert cached.active['AA2'].value==10 and cached.active['AO2'].value==0
         assert cached.active['AR2'].value==record['table_values']['adjusted_decision']
         assert '建议增加' in cached.active['AR2'].value
         cached.close()

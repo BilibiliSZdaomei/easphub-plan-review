@@ -230,23 +230,32 @@ def import_impact(job_id: str, data: dict, ctx=Depends(context, scope="function"
     rows, full, mode, skipped, choices, adopted = prepare_plan_import(db, batch, ver, j, result, data)
     before = {r["input"]["material_code"]: effective_input(r) for r in ver.items}
     after = {r["input"]["material_code"]: effective_input(r) for r in rows}
-    file_codes = {item["material_code"] for item in result["items"]}
+    by_code = {code.casefold(): code for code in after}
+    file_codes = {by_code.get(item["material_code"].casefold()) for item in result["items"]}
     touched = before.keys() & after.keys() & file_codes
     removed = sorted(before.keys() - after.keys())
     added = sorted(after.keys() - before.keys())
     carried = sorted(before.keys() - file_codes) if mode == "update_quantities" else []
     positions = result.get("field_positions", {})
-    absent = [k for k in PLAN_QUANTITIES if k not in positions] if "field_positions" in result else []
+    adjusted = {"sea_plan_qty": "trial_sea_qty", "air_plan_qty": "trial_air_qty"}
+    absent = [key for key in PLAN_QUANTITIES if key not in positions and
+              (ver.seq == 1 or adjusted[key] not in positions)] if "field_positions" in result else []
     blank = Counter()
     zeros = Counter()
+    effective_preview = []
     for plan in result["items"]:
-        code = plan["material_code"]
-        if code not in after:
+        code = by_code.get(plan["material_code"].casefold())
+        if code is None:
             continue
+        if len(effective_preview) < 8:
+            effective_preview.append({"code": code, "sea": after[code].get("sea_plan_qty"),
+                                      "air": after[code].get("air_plan_qty")})
         for key in PLAN_QUANTITIES:
             if key in absent:
                 continue
             value = plan["source_values"].get(key)
+            if ver.seq > 1 and adjusted[key] in positions:
+                value = plan["source_values"].get(adjusted[key])
             if value in (None, ""):
                 blank[key] += 1
             elif str(value).strip() == "0":
@@ -276,6 +285,7 @@ def import_impact(job_id: str, data: dict, ctx=Depends(context, scope="function"
         "removed": removed,
         "carried": len(carried),
         "adopted": len(adopted),
+        "effective_preview": effective_preview,
         "skipped": skipped,
         "blank": blank,
         "zeros": zeros,

@@ -126,8 +126,12 @@ def return_batch(db, user, version_id, data):
     else:
         old.state = "RETURNED"
         rows = deepcopy(old.items)
+    from .quantities import next_round, restore_baselines
+
+    restore_baselines(old, rows)
     flagged = []
     for row in rows:
+        next_round(row, old.seq)
         previous = row.get("decision")
         row.pop("updated_return_trial", None)
         row["previous_decision"] = deepcopy(previous)

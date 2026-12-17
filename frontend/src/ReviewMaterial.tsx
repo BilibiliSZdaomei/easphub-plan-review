@@ -21,20 +21,22 @@ export function materialMarks(row:any) {
   return {special,size,highlighted}
 }
 
-export function PlanQuantity({value,step,disabled,edited,label,onChange}:{
-  value:string|number;step:string|number;disabled:boolean;edited:boolean;label:string;onChange:(value:string)=>void
+export function PlanQuantity({value,step,disabled,edited,label,onChange,fallback,hint}:{
+  value:string|number;step:string|number;disabled:boolean;edited:boolean;label:string;onChange:(value:string)=>void;fallback?:string;hint?:string
 }) {
   const input=useRef<HTMLInputElement>(null)
   function adjust(up:boolean) {
     if(!input.current) return
+    if(input.current.value==='' && fallback!=null) input.current.value=String(fallback)
     if(up) input.current.stepUp()
     else input.current.stepDown()
     onChange(input.current.value)
   }
   return <div className={'plan-quantity'+(edited?' edited':'')}>
-    <button type="button" aria-label={systemText("减少 ")+label} title={systemText("减少一个订货步长")} disabled={disabled || Number(value)<=0} onClick={()=>adjust(false)}><Minus size={12}/></button>
+    <button type="button" aria-label={systemText("减少 ")+label} title={systemText("减少一个订货步长")} disabled={disabled || Number(value==='' ? fallback??0 : value)<=0} onClick={()=>adjust(false)}><Minus size={12}/></button>
     <input ref={input} className="quantity-input" aria-label={label} disabled={disabled}
-      aria-keyshortcuts="Enter Shift+Enter" title={tr('回车到下一行，Shift + 回车到上一行','Enter for next row, Shift + Enter for previous row')}
+      placeholder={fallback!=null?'—':undefined} aria-keyshortcuts="Enter Shift+Enter" title={hint??tr('回车到下一行，Shift + 回车到上一行','Enter for next row, Shift + Enter for previous row')}
+      onBlur={() => { if (edited && value==='' && fallback!=null) onChange(String(fallback)) }}
       type="number" min="0" step={Number(step)>0?step:1} value={value} onChange={e=>onChange(e.target.value)}/>
     <button type="button" aria-label={systemText("增加 ")+label} title={systemText("增加一个订货步长")} disabled={disabled} onClick={()=>adjust(true)}><Plus size={12}/></button>
   </div>

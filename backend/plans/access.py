@@ -28,13 +28,24 @@ def batch_access(db, user, batch_id):
 
 def reopen_legacy_rejections(batch, version):
     """Older returned drafts carried the previous rejection as a current decision."""
-    if version.state != "DRAFT" or batch.state != "RETURNED" or batch.current_id != version.id:
+    if version.state != "DRAFT":
+        from .quantities import project_submitted
+
+        projected = project_submitted(version, version.items)
+        if projected is not version.items:
+            set_committed_value(version, "items", projected)
+        return
+    if batch.state != "RETURNED" or batch.current_id != version.id:
         return
     if not any(
-        (row.get("decision") or {}).get("status") in ("REJECTED", "RETURNED") for row in version.items
+        ("quantity_revision" not in row and version.seq > 1)
+        or (row.get("decision") or {}).get("status") in ("REJECTED", "RETURNED") for row in version.items
     ):
         return
+    from .quantities import restore_baselines
+
     rows = deepcopy(version.items)
+    restore_baselines(version, rows)
     for row in rows:
         decision = row.get("decision") or {}
         if decision.get("status") in ("REJECTED", "RETURNED"):

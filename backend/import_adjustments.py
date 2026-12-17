@@ -2,7 +2,7 @@
 from .numbers import number, serial
 
 
-QUANTITY_RECEIPT_VERSION = 3  # Includes independent air adjustments in previews.
+QUANTITY_RECEIPT_VERSION = 4  # Returned plans also accept revision-only files.
 SEA_HEADERS = ('海运调整后数量', '调整后计划', 'Revised plan', 'Revised sea quantity')
 AIR_HEADERS = ('空运调整后数量', 'Revised air quantity')
 ADJUSTED_HEADERS = SEA_HEADERS + AIR_HEADERS

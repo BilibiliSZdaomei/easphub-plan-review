@@ -42,6 +42,11 @@
   border-radius: 12px;
 }
 .transport-adjustment summary { font-size: 13px; font-weight: 600; }
+.quantity-rounds { display:grid; gap:8px; padding:12px 14px; margin:12px 0; border-radius:10px; background:var(--ea-subtle); font-size:13px; }
+.quantity-rounds summary { cursor:pointer; color:var(--ea-secondary); }
+.quantity-baseline { display:flex; flex-wrap:wrap; align-items:center; gap:6px 16px; font-variant-numeric:tabular-nums; }
+.quantity-baseline .text-button { margin-inline-start:auto; }
+.quantity-rounds details .quantity-baseline { margin-top:6px; }
 .transport-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(126px,100%),1fr)); gap: 12px; }
 .review-form .transport-pair label { display: grid; gap: 6px; min-width: 0; margin: 12px 0 0; font-size: 12px; }
 .review-form .transport-pair input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }

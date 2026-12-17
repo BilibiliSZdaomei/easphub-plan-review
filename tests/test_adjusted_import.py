@@ -61,11 +61,12 @@ def test_export_adjust_45_returned_rows_then_review_and_release(clients):
     assert len(changes) == 45 and len(job['preview']) == 8
     assert changes[0] == {'row':2,'material_code':changes[0]['material_code'],'sea':'10','adjusted':'0'}
     assert changes[-1]['row'] == 46 and job['issues_total'] == 0
-    response = commit(job)
-    assert response.status_code == 422 and '45' in response.text
+    # The returned workbook applies every revision. A stale partial selection must not silently win.
+    response = commit(job, adjusted_sea_rows=[])
+    assert response.status_code == 422 and '自动采用' in response.text
     assert commit(job, adjusted_sea_rows=[2, 80]).status_code == 422
     assert state()['revision'] == draft['revision']
-    saved = ok(commit(job, adjusted_sea_rows=[c['row'] for c in changes]))
+    saved = ok(commit(job))
     assert saved['adopted_adjustments'] == 45
     expected = {row['input']['material_code']:'10' for row in draft['items']}
     expected.update({c['material_code']:c['adjusted'] for c in changes})
@@ -74,7 +75,10 @@ def test_export_adjust_45_returned_rows_then_review_and_release(clients):
     assert all(r['input']['air_plan_qty']=='2' and not r['decision'] for r in rows)
     assert sum(r['input']['plan_source'].get('sea_column')=='调整后计划' for r in rows)==45
     exported = load_workbook(BytesIO(export_bytes(planner, draft['id'])), data_only=True, read_only=True)
-    assert {r[0]:str(r[23]) for r in list(exported.active.values)[1:]} == expected
+    headers, *details = list(exported.active.values)
+    assert {r[23] for r in details} == {10}
+    assert {r[0]:str(r[40] if r[40] is not None else r[23]) for r in details} == expected
+    assert {r[0]:r[headers.index('下单总数量')] for r in details} == {k:int(v)+2 for k,v in expected.items()}
     exported.close()
     submit()
     assigned = claim(reviewer, path)

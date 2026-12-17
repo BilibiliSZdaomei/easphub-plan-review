@@ -130,14 +130,22 @@ export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewP
     return { preset: 'quick', columns: [] }
   }
 }
+export function editableQuantityField(key: string, returned: boolean) {
+  if (returned) {
+    if (key === 'adjusted_plan') return 'sea_plan_qty'
+    if (key === 'adjusted_air') return 'air_plan_qty'
+  } else if (key === 'sea_plan_qty' || key === 'air_plan_qty') return key
+  return undefined
+}
+
 // Only preview the edited row. The server still owns the saved totals and stock assessment.
 export function draftOrderTotal(
   declared: Record<string, unknown>,
   adjusted: Record<string, unknown>,
   edits: Record<string, string>,
 ) {
-  const sea = adjusted.adjusted_plan ?? edits.sea_plan_qty ?? declared.sea_plan_qty ?? ''
-  const air = adjusted.adjusted_air ?? edits.air_plan_qty ?? declared.air_plan_qty ?? ''
+  const sea = edits.sea_plan_qty ?? adjusted.adjusted_plan ?? declared.sea_plan_qty ?? ''
+  const air = edits.air_plan_qty ?? adjusted.adjusted_air ?? declared.air_plan_qty ?? ''
   if (sea === '' && air === '') return null
   const quantities = [Number(sea), Number(air)]
   if (quantities.some((n) => !Number.isFinite(n) || n < 0 || n > 1e12)) return null
@@ -149,6 +157,7 @@ export function viewColumns(
   catalog: Column[],
   currentBasis: string,
   role: 'review' | 'plan' | '' = '',
+  returned = false,
 ) {
   const quick =
     role === 'review'
@@ -157,7 +166,7 @@ export function viewColumns(
         ? ['status', 'sea_plan_qty', 'air_plan_qty', 'future_qty', 'attention', 'reason']
         : DEFAULT_COLUMNS
   const keys = new Set(catalog.map((c) => c.key))
-  const saved =
+  let saved =
     pref.preset === 'all'
       ? catalog.filter((c) => c.sheet).map((c) => c.key)
       : pref.preset === 'quick'
@@ -167,5 +176,9 @@ export function viewColumns(
           : pref.columns.map((k) =>
               ['net_supply_before_plan', 'open_order_net_qty'].includes(k) ? currentBasis : k,
             )
+  if (returned && pref.preset !== 'custom' && pref.preset !== 'all' && !saved.includes('adjusted_plan')) {
+    const at = saved.indexOf('air_plan_qty') + 1
+    saved = [...saved.slice(0, at), 'adjusted_plan', 'adjusted_air', 'order_total', ...saved.slice(at)]
+  }
   return withMaterialColumns(saved.filter((k) => keys.has(k)))
 }

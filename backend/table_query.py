@@ -109,13 +109,20 @@ def display_row(row, version_state=None, package=None):
     values['review_note'] = d.get('reason') or row.get('return_reason')
     from . import v4
     from .numbers import serial
-    sea, air = v4.recorded_adjustments(row)
+    revision = row.get('quantity_revision')
+    if revision:
+        from .plans.quantities import planner_values
+        sea, air = planner_values(row)
+        values['sea_plan_qty'], values['air_plan_qty'] = revision['original']
+    else:
+        sea, air = v4.recorded_adjustments(row)
     values.update(adjusted_plan=sea, adjusted_air=air, adjusted_decision=None)
-    if r.get('v4_revision') or (package or {}).get('model') == 'V4' or sea is not None or air is not None:
+    if revision or r.get('v4_revision') or (package or {}).get('model') == 'V4' or sea is not None or air is not None:
         from .rules import TURNOVER_DEFAULTS
         params = (package or {}).get('params') or TURNOVER_DEFAULTS
         values['order_total'] = serial(v4.order_total(i, sea, air))
-        values['adjusted_decision'] = v4.adjusted_advice(i, r, sea, params, air)
+        if r.get('v4_revision') or (package or {}).get('model') == 'V4':
+            values['adjusted_decision'] = v4.adjusted_advice(i, r, sea, params, air)
     if r.get('v4_revision') and not r.get('basis_pending') and numeric(r.get('m'))==0:
         values['on_hand_months']=values['future_days']='无销量'
     return values
@@ -131,7 +138,7 @@ def table_item(row, version_state, compact=False, package=None):
     # calculation inputs from the paged table response, especially for 全部.
     input_keys = ('material_code','material_name','material_abc','large_value_flag','quantity_step','sea_plan_qty','air_plan_qty')
     result_keys = ('data_status','review_mode','quantity_status','m','advice','turnover_warning','delay_replenishment','matched_keywords','override')
-    item = {key:row[key] for key in ('id','decision','return_requested','return_reason','return_response') if key in row}
+    item = {key:row[key] for key in ('id','decision','return_requested','return_reason','return_response','quantity_revision') if key in row}
     if row.get('submission_override'):
         item['submission_override'] = {'mode':row['submission_override'].get('mode')}
     return {**item, 'material_tags':tags, 'input':{k:source[k] for k in input_keys if k in source},
@@ -272,7 +279,7 @@ def review_group_progress(items):
 # These columns directly mirror the merged input/result fields in display_row.
 _SOURCE_COLUMNS = frozenset({
     'material_code','material_name','vehicle_model','local_abc','material_abc','material_type',
-    'sea_plan_qty','air_plan_qty','fleet_qty','vehicle_parc','on_hand_qty','in_transit_qty','on_order_qty',
+    'fleet_qty','vehicle_parc','on_hand_qty','in_transit_qty','on_order_qty',
     'net_supply_before_plan','open_order_net_qty','future_qty','lower','upper','avg_sales_3m','avg_sales_6m',
 })
 
