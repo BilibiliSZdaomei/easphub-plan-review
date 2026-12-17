@@ -404,6 +404,7 @@ def work_records(scope:Literal['me','team']='me', role:Literal['planner','review
         visit_ids=[i for i,warehouses in db.execute(select(User.id,User.warehouses)) if set(warehouses)<=set(user.warehouses) and (not person or i==person)]
     visits=db.scalar(select(func.sum(UsageDay.views)).where(UsageDay.user_id.in_(visit_ids),UsageDay.day.between(visits_from,end))) or 0
     result=output.report(metric,q,sku,page,names,{'count':int(visits),'from':visits_from.isoformat(),'to':min(end,today).isoformat()},include_detail,volume_stage,cohort,exact_note)
-    result['can_fill']=has_role(user,'REVIEWER') and shared_access(db,user)[1]
+    from .plan_values import template_volumes
+    result['can_fill']=not template_volumes() and has_role(user,'REVIEWER') and shared_access(db,user)[1]
     result['ready']=ready
     return result

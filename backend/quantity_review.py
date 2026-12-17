@@ -1,7 +1,7 @@
 """Read-only quantities for import, self-review and release. Never authorize a trial."""
 from collections import Counter
 from decimal import Decimal
-from . import v4, releases
+from . import plan_values, v4, releases
 from .governance import effective_input
 from .numbers import serial
 from .part_volumes import material_key, volumes_as_of
@@ -76,20 +76,23 @@ def decision_facts(rows):
 
 
 def stage_quantities(db,version,rows):
+    rows = list(rows)
     items = [effective_input(r) for r in rows]
     data = quantities(items)
     day = valuation_date(version)
-    lookup = volumes_as_of(db, (i['material_code'] for i in items), day)
+    template = plan_values.template_volumes()
+    lookup = plan_values.reference(db) if template else volumes_as_of(db, (i['material_code'] for i in items), day)
     measured = matched = 0
     partial = False
-    for i in items:
-        m = lookup.get(material_key(i['material_code']))
-        matched += bool(m)
+    for row, i in zip(rows, items):
+        cm3 = (plan_values.row_values(row, lookup)[1] if template
+               else lookup.get(material_key(i['material_code']), (None,))[0])
+        matched += cm3 is not None
         for amount in transport_quantities(i):
-            if amount is None or (amount and not m):
+            if amount is None or (amount and cm3 is None):
                 partial = True
-            elif m:
-                measured += amount*m[0]
+            elif cm3 is not None:
+                measured += amount*cm3
     return {**data,'matched':matched, 'partial':partial, 'as_of':day.isoformat(),
             'volume': None if not measured and partial else serial(Decimal(measured)/1_000_000)}
 
@@ -119,14 +122,20 @@ def line_context(db,version,row,rule):
     item = effective_input(row)
     code = item['material_code']
     day = valuation_date(version)
-    volume = volumes_as_of(db, [code], day).get(material_key(code))
-    from .v4_sources import reference, resolved_digest, sku, source_checks
+    from .v4_sources import reference, resolved_digest, sku, source_checks, workbook_fields
     requested = rule.package.get('v4_source')
     table = reference(db, requested)
     source = resolved_digest(db, requested)
     frozen=row['result'].get('v4_basis') or {}
     pair=[frozen.get('fob_usd'),frozen.get('unit_cm3')]
-    if table and sku(code) in table and pair==table[sku(code)][:2]:
+    price, cm3 = plan_values.row_values(row, table or plan_values.reference(db))
+    template = plan_values.template_volumes()
+    pack_day = None
+    if not template:
+        cm3, pack_day = volumes_as_of(db, [code], day).get(material_key(code), (None, None))
+    if workbook_fields(item):
+        state, flags = 'workbook', item.get('lookup_checks')
+    elif table and sku(code) in table and pair==table[sku(code)][:2]:
         state='matched'
         checks=source_checks(db,source)
         flags=checks.get(sku(code),[]) if checks is not None else None
@@ -135,11 +144,13 @@ def line_context(db,version,row,rule):
                   'frozen' if any(x is not None for x in pair) else 'unloaded')
         flags=item.get('lookup_checks')
     sea, air = v4.recorded_adjustments(row)
-    return {'trial':trial_summary(row,sea,volume[0] if volume else None,air),
+    return {'trial':trial_summary(row,sea,cm3,air),
             'declared_total':serial(v4.order_total(item)),
             'suggested_total':serial(v4.order_total(item, sea, air)),
-            'as_of':day.isoformat(), 'pack_cm3':serial(volume[0]) if volume else None,
-            'pack_day':volume[1].isoformat() if volume else None, 'inverted':inverted(row),
+            'as_of':day.isoformat(), 'pack_cm3':serial(cm3), 'fob_usd':serial(price),
+            'fob_eur':serial(plan_values.euro_price(row, price)),
+            'volume_source':'template' if template else 'legacy',
+            'pack_day':pack_day.isoformat() if pack_day else None, 'inverted':inverted(row),
             'price_source':state,'lookup_checks':flags,'source_hash':source[:12] if source and state=='matched' else '',
             'unit':unit(item), 'trial_diff':trial_diff(row)}
 

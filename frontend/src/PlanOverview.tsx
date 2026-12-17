@@ -15,6 +15,9 @@ type Summary = {
   abc:Record<Abc,Record<string,number>>; special:Record<string,number>; invalid_qty_rows:number
   abc_m3:Record<Abc,Record<string,string|null>>; special_m3:Record<string,string|null>
   source_from:string|null; source_to:string|null
+  volume_source:'template'|'legacy'; price_matched:number; missing_prices:Missing[]
+  total_usd:string|null; sea_usd:string|null; air_usd:string|null; partial_price:boolean
+  total_eur:string|null; sea_eur:string|null; air_eur:string|null
 }
 type VersionScope = {version:string; revision:number; state:string}
 type Props = VersionScope & {round:number; onLocate:(row:Missing)=>void}
@@ -24,6 +27,22 @@ function format(value:string|number|null, digits=2) {
   const n=Number(value)
   if(n>0 && n<10**-digits) return '<'+(10**-digits).toFixed(digits)
   return new Intl.NumberFormat(getLanguage(),{maximumFractionDigits:digits}).format(n)
+}
+
+function money(value:string|null) {
+  if(value==null)return '—'
+  if(Number(value)>0&&Number(value)<0.01)return '<0.01'
+  return new Intl.NumberFormat(getLanguage(),{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(value))
+}
+
+function Value({data}:{data:Summary}) {
+  const title=[tr('海运','Sea')+' '+money(data.sea_usd)+' USD / '+money(data.sea_eur)+' EUR',
+    tr('空运','Air')+' '+money(data.air_usd)+' USD / '+money(data.air_eur)+' EUR'].join('\n')
+  return <span className="overview-value" title={title} aria-label={title}>
+    {data.partial_price?tr('已核算货值','Known value'):tr('货值','Value')}
+    <span><b>{money(data.total_usd)}</b> USD</span>
+    <span><b>{money(data.total_eur)}</b> EUR</span>
+  </span>
 }
 
 function freightQuantity(data:Summary, mode:'sea'|'air') {
@@ -80,6 +99,7 @@ export function PlanOverviewSummary({dirty,...version}:VersionScope & {dirty:boo
       <span><Ship size={14}/>{tr('海运','Sea')} <b>{freightQuantity(data,'sea')}</b></span>
       <span><Plane size={14}/>{tr('空运','Air')} <b>{freightQuantity(data,'air')}</b></span>
       <span>{data.partial_volume?tr('已核算申报方量','Known declared volume'):tr('申报方量','Declared volume')} <b>{format(data.total_m3,3)}</b> m³</span>
+      {data.volume_source==='template'&&<Value data={data}/>}
       {dirty&&<small>{tr('按已保存数量','Saved quantities')}</small>}
     </div>:<span className="overview-status" role="status">{tr('正在读取…','Loading…')}</span>}
   </section>
@@ -91,6 +111,15 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
   const [fill,setFill]=useState<Missing|null>(null), [volume,setVolume]=useState('')
   const [saving,setSaving]=useState(false), [saveError,setSaveError]=useState('')
   const {data,loading,error,retry}=useOverview({version,revision,state},scope,missingPage)
+  const [missingKind,setMissingKind]=useState<'volume'|'price'>('volume')
+  const priceOpen=missingKind==='price'
+  const missingCount=data?(priceOpen?data.rows-data.price_matched:data.missing_count):0
+  function toggleMissing(kind:'volume'|'price') {
+    setMissingPage(missingPage && missingKind===kind ? 0 : 1)
+    setMissingKind(kind)
+    setFill(null)
+    setSaveError('')
+  }
   function chooseScope(value:Scope){
     setScope(value);setMissingPage(0);setFill(null);setSaveError('')
   }
@@ -130,6 +159,7 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
         <div className="overview-grid" key={basis}>
           <div className="overview-freight"><strong>{volumeTitle}{data.partial_volume&&tr('（已核算部分）',' (known portion)')}</strong>
             <div className="overview-number">{format(data.total_m3,3)} <small>m³</small></div>
+            {data.volume_source==='template'&&<Value data={data}/>}
             <div><Ship size={14}/>{tr('海运','Sea')} <b>{freightQuantity(data,'sea')}</b><span>{format(data.sea_m3,3)} m³</span></div>
             <div><Plane size={14}/>{tr('空运','Air')} <b>{freightQuantity(data,'air')}</b><span>{format(data.air_m3,3)} m³</span></div>
           </div>
@@ -150,15 +180,24 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
           </div>
         </div>
         <div className="overview-coverage">
+          {data.volume_source==='template'&&<small>{tr('计划模板','Plan workbook')}</small>}
           <span>{tr('已匹配包装体积','Packed volume matched')} <b>{data.matched}/{data.rows}</b> {tr('行','lines')}</span>
           {data.source_from&&<small>{tr('主数据','Master data')} {data.source_from}{data.source_to!==data.source_from?' – '+data.source_to:''}</small>}
-          {data.missing_count>0&&<button type="button" className="text-button" aria-expanded={missingPage>0} disabled={saving}
-            onClick={()=>{setMissingPage(missingPage?0:1);setFill(null)}}>{tr('缺包装体积','Missing packed volume')} {data.missing_count}</button>}
+          {data.missing_count>0&&<button type="button" className="text-button" aria-expanded={!priceOpen&&missingPage>0} disabled={saving}
+            onClick={()=>toggleMissing('volume')}>{tr('缺包装体积','Missing packed volume')} {data.missing_count}</button>}
+          {data.volume_source==='template'&&<>
+            <span>{tr('已匹配价格','Price matched')} <b>{data.price_matched}/{data.rows}</b> {tr('行','lines')}</span>
+            {data.price_matched<data.rows&&<button type="button" className="text-button" aria-expanded={priceOpen&&missingPage>0}
+              onClick={()=>toggleMissing('price')}>{tr('缺价格','Missing price')} {data.rows-data.price_matched}</button>}
+          </>}
           {data.invalid_qty_rows>0&&<small>{tr('数量待核','Check quantities')} {data.invalid_qty_rows} {tr('行','lines')}</small>}
         </div>
         {missingPage>0&&loading&&!error&&<div className="overview-status" role="status">{tr('正在读取明细…','Loading lines…')}</div>}
-        {missingPage>0&&!loading&&data.missing_count>0&&<div className="overview-missing">
-          {data.missing.map(row=><div className="overview-missing-row" key={row.version_id+'/'+row.code}>
+        {missingPage>0&&!loading&&missingCount>0&&<div className="overview-missing">
+          {data.volume_source==='template'&&<small>{priceOpen
+            ?tr('在计划工作簿「价格」表 M 列填写单件 FOB 价格（USD），保存后导入草稿。','Enter unit FOB in USD in column M on the 价格 sheet, then reimport the workbook into a draft.')
+            :tr('在计划工作簿「体积」表 AM 列填写单件体积（cm³），保存后导入草稿。','Enter unit volume in cm³ in column AM on the 体积 sheet, then reimport the workbook into a draft.')}</small>}
+          {(priceOpen?data.missing_prices:data.missing).map(row=><div className="overview-missing-row" key={row.version_id+'/'+row.code}>
             <button type="button" className="text-button" disabled={saving} onClick={()=>onLocate(row)}>{row.code}</button><span>{row.name}</span>
             {data.can_fill&&fill?.code!==row.code&&<button type="button" className="text-button" disabled={saving} onClick={()=>{setFill(row);setVolume('');setSaveError('')}}>{tr('补录','Add volume')}</button>}
             {fill?.code===row.code&&<form onSubmit={e=>{e.preventDefault();void saveVolume(row)}}>
@@ -169,10 +208,10 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
               {saveError&&<span role="alert">{systemMessage(saveError)}</span>}
             </form>}
           </div>)}
-          {data.missing_count>data.missing_page_size&&<div className="overview-missing-pages">
+          {missingCount>data.missing_page_size&&<div className="overview-missing-pages">
             <button type="button" className="icon-button" aria-label={tr('上一页','Previous page')} disabled={saving||missingPage<=1} onClick={()=>{setFill(null);setMissingPage(n=>n-1)}}><ChevronLeft size={15}/></button>
-            {missingPage} / {Math.ceil(data.missing_count/data.missing_page_size)}
-            <button type="button" className="icon-button" aria-label={tr('下一页','Next page')} disabled={saving||missingPage*data.missing_page_size>=data.missing_count} onClick={()=>{setFill(null);setMissingPage(n=>n+1)}}><ChevronRight size={15}/></button>
+            {missingPage} / {Math.ceil(missingCount/data.missing_page_size)}
+            <button type="button" className="icon-button" aria-label={tr('下一页','Next page')} disabled={saving||missingPage*data.missing_page_size>=missingCount} onClick={()=>{setFill(null);setMissingPage(n=>n+1)}}><ChevronRight size={15}/></button>
           </div>}
         </div>}
       </>)}

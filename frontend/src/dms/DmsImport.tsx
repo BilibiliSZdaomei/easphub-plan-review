@@ -127,8 +127,8 @@ export default function DmsImport({onClose, onPublished}: {onClose: () => void; 
           </div>)}
         </details>}
       </>}
-      <p className="dms-note">{tr('发布后更新物料资料和方量统计。仓库审核参数、V4 价格及审核结论保持不变。',
-        'Updates material data and packing volumes. Warehouse parameters, V4 prices and review decisions stay unchanged.')}</p>
+      <p className="dms-note">{tr('发布后更新物料资料。计划价格和体积由计划工作簿维护。',
+        'Updates material data. Plan prices and volumes are maintained in the plan workbook.')}</p>
       <div className="modal-actions">
         <button type="button" className="secondary" disabled={!!work} onClick={onClose}>{tr('取消','Cancel')}</button>
         <button type="button" className="primary" aria-busy={!!work} disabled={!file || !!work || empty || !!review?.conflict_count}

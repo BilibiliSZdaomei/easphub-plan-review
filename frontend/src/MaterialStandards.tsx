@@ -47,6 +47,6 @@ export default function MaterialStandards({rules,warehouses,coverage,create,resu
           </div>)}
         </li>
       })}</ul>}
-    <p className="rule-intro">{tr('补录包装体积请在计划旁点「概览 → 缺包装体积」，需有全部欧洲仓库权限。','To add missing packed volumes, open Overview → Missing packed volume beside a plan. Access to all European warehouses is required.')}</p>
+    <p className="rule-intro">{tr('计划单价和单件体积请在 V4 计划工作簿的「价格」「体积」表维护。','Maintain plan unit prices and volumes on the 价格 and 体积 sheets of the V4 workbook.')}</p>
   </section>
 }

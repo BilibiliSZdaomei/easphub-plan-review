@@ -30,7 +30,8 @@ def test_dms_source_units_dates_and_reimport(clients):
         assert volumes_as_of(db, ['001','qx'], november) == {'001':(Decimal(100),november),'qx':(Decimal(24),october)}
 
 
-def test_dashboard_denominators_coverage_supplement_and_formal_release(clients):
+def test_dashboard_denominators_coverage_supplement_and_formal_release(clients, monkeypatch):
+    monkeypatch.setenv("PLAN_REVIEW_VOLUME_SOURCE", "legacy")
     planner, _, admin, foreign = clients
     batch, view = current(planner)
     path = '/versions/'+view['id']

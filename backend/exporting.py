@@ -286,10 +286,6 @@ def export_workbook(payload, files=None, *, append_activity=None):
             audit_grade=f'IF(OR({grade}="A",{grade}="B",{grade}="C",{grade}="D"),{grade},{local})'
             fixed=f'IF(OR({audit_grade}="A",{audit_grade}="B"),{P("fixed_ab")},{P("fixed_non_ab")})'
             from .v4_excel import label_formula
-            basis4=r.get('v4_basis',{})
-            for loc,key4 in [('AI','fob_usd'),('AJ','unit_cm3')]:
-                calc[loc+'1']=key4
-                literal(calc[f'{loc}{idx}'],basis4.get(key4),True)
             formula(ws,column_letters['large_value_flag']+str(idx),label_formula(f"'计算依据'!AI{idx}",f"'计算依据'!AJ{idx}",
                 P('high_price_usd'),P('medium_price_usd'),P('large_volume_cm3')),r.get('large_value_flag',''))
         ratio_test = f'MAX({x},{y})>{P("target_ratio_threshold")}*MIN({x},{y})' if v2 else f'{x}>{P("target_ratio_threshold")}*{y}'
@@ -457,4 +453,9 @@ def export_workbook(payload, files=None, *, append_activity=None):
     meta.append(['审核主表版式',description])
     if append_activity is not None:
         append_activity(wb)
-    return cached_book(wb,caches)
+    content = cached_book(wb,caches)
+    if (payload.get('rule_package') or {}).get('model') == 'V4':
+        from .plan_reference_excel import finish_reference_sheets
+        numbers = tuple(wb.sheetnames.index(name) + 1 for name in ('价格', '体积'))
+        content = finish_reference_sheets(content, payload, numbers)
+    return content

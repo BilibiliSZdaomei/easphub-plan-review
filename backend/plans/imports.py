@@ -67,6 +67,9 @@ def prepare_plan_import(db, batch, ver, j, result, data):
     by_code = {k.casefold(): r for k, r in previous.items()}
     codes = {plan["material_code"].casefold() for plan in pending_input}
     demand(len(codes) == len(pending_input), "物料号重复，请合并同一物料后再上传")
+    reference_book = next((r["input"]["reference_book"] for r in ver.items if r["input"].get("reference_book")), None)
+    if result.get("full_catalog"):
+        reference_book = {"job_id": j.id, "sha256": result["file_hash"]}
     v4_sources.prepare_air(rule, pending_input)
     for plan in pending_input:
         old = by_code.get(plan["material_code"].casefold(), {})
@@ -125,17 +128,10 @@ def prepare_plan_import(db, batch, ver, j, result, data):
         if old:
             prior = old["input"]
             inp["material_code"] = prior["material_code"]
-            # Review exports omit the private lookup sheets. Keep the same SKU's
-            # evidence on round trips, never trust an edited air eligibility cell.
-            if v4.has_indicators(rule.package) and prior.get("v4_lookup"):
-                previous_basis = prior["v4_lookup"]
-                if "v4_lookup" not in inp:
-                    inp["v4_lookup"] = list(previous_basis)
-                    for key in ("lookup_state", "lookup_checks"):
-                        if key in prior:
-                            inp[key] = deepcopy(prior[key])
-                elif len(previous_basis) > 2 and previous_basis[2] and len(inp["v4_lookup"]) == 2:
-                    inp["v4_lookup"] = [*inp["v4_lookup"], previous_basis[2]]
+            if v4.is_v4(rule.package):
+                v4_sources.carry_plan_references(inp, prior)
+        if reference_book and v4.is_v4(rule.package):
+            inp["reference_book"] = reference_book
         if old.get("quantity_revision"):
             apply_reimport(inp, old, plan, result.get("field_positions", {}))
         row = {

@@ -91,6 +91,10 @@ def run_job(job_id):
         if kind=='import':
             result=validated_upload(payload, validation_package)
         elif kind=='export':
+            if 'catalog' in payload:
+                from .plan_reference_excel import catalog_source
+                with SessionLocal() as db:
+                    payload['_catalog'] = catalog_source(db, payload['catalog'], FILES, payload['items'])
             def append_activity(book):
                 from .material_trail import append_activity_sheets
                 codes={r['input']['material_code'] for r in payload['items']} if payload.get('filtered') else None

@@ -7,7 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from . import releases
+from . import plan_values, releases
 from .db import MaterialEvent, Version
 from .first_release import submission_outcome
 from .governance import effective_input
@@ -117,7 +117,7 @@ def material_line(row, rule, fluids, volumes=None, *, fields=FULL_LINE):
     )
 
 
-def collect_round(context: RoundSource, volumes, previous_codes, historical_notes, out):
+def collect_round(context: RoundSource, volumes, previous_codes, historical_notes, out, catalog=None):
     header, version, events = context.header, context.version, context.events
     rd, submitted, closed = context.rd, context.submitted, context.closed
     returned, returned_draft = context.returned, context.returned_draft
@@ -130,6 +130,10 @@ def collect_round(context: RoundSource, volumes, previous_codes, historical_note
         line = material_line(
             row, context.rule, context.fluids, volumes, fields=TIMING_LINE if out.efficiency else FULL_LINE
         )
+        if catalog is not None:
+            price, line.cm3 = plan_values.row_values(row, catalog)
+            if line.reference_missing is not None:
+                line.reference_missing = price is None or line.cm3 is None
         if submitted and not out.efficiency:
             line.first_submission = (material_key(line.code) or item_id) not in previous_codes
             line.submission_outcome = submission_outcome(
@@ -259,7 +263,10 @@ def read_evidence(db, user, selection, out):
                     ((audit_id, row_id), v) for audit_id, row_id, v in db.execute(saved)
                 )
         lookups = {}
-        if not out.efficiency:
+        catalog = None
+        if not out.efficiency and plan_values.template_volumes():
+            catalog = plan_values.reference(db)
+        elif not out.efficiency:
             days = defaultdict(set)
             for ctx in chunk:
                 v = ctx.version
@@ -289,10 +296,8 @@ def read_evidence(db, user, selection, out):
                     previous_codes.update(
                         material_key(row["input"].get("material_code")) or row["id"] for row in earlier
                     )
-            volumes = (
-                None if out.efficiency else lookups[(ctx.submitted or v.finalized_at or v.created_at)[:10]]
-            )
-            collect_round(ctx, volumes, previous_codes, historical_notes, out)
+            volumes = None if out.efficiency else lookups.get((ctx.submitted or v.finalized_at or v.created_at)[:10], {})
+            collect_round(ctx, volumes, previous_codes, historical_notes, out, catalog)
             if not out.efficiency and v.state != "DRAFT":
                 previous_codes.update(
                     material_key(row["input"].get("material_code")) or row["id"] for row in v.items

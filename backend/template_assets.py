@@ -36,7 +36,14 @@ def dated_v3_template(period, lang="zh", package=None, source=None):
         if current_v4:
             config['minimum_stock'] = minimum_stock(package)
         content = _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
-        return _with_reference(content, source.payload, indicators) if current_v4 and source is not None else content
+        if not current_v4 or source is None:
+            return content
+        if getattr(source, "archive", None):
+            from .reference_archive import embed, template_with_sheets
+            if source.overrides:
+                return embed(content, source.archive, source.overrides)
+            return template_with_sheets(content, source.archive)
+        return populate_reference(content, source.payload, (5, 6))
     render = english_workbook if lang == "en" else _month_headers
     return render(asset,asset.stat().st_mtime_ns,months)
 
@@ -128,37 +135,36 @@ def _configured_rules(data, config):
 
 
 @lru_cache(maxsize=2)
-def _lookup_xml(payload, indicators=False):
+def _lookup_xml(payload):
     from .v4_sources import unpack
     from xml.sax.saxutils import escape
     columns=[[],[]]
     for code,pair in unpack(payload).items():
         for idx,value in enumerate(pair[:2]):
-            air = pair[2] if indicators and idx == 1 and len(pair) > 2 else None
-            if value is None and air is None:
-                continue
+            air = pair[2] if idx == 1 and len(pair) > 2 else None
             row=len(columns[idx])+2
             cells = f'<c r="A{row}" t="inlineStr"><is><t>{escape(code)}</t></is></c>'
             if value is not None:
-                cells += f'<c r="B{row}" t="n"><v>{value}</v></c>'
-            if indicators and idx == 1:
+                key = "AM" if idx else "M"
+                cells += f'<c r="{key}{row}" t="n"><v>{value}</v></c>'
+            if idx == 1:
                 excluded = {"是": "", "否": "AIR"}.get(air, "#无")
-                cells += f'<c r="C{row}" t="inlineStr"><is><t>{excluded}</t></is></c>'
+                cells += f'<c r="AZ{row}" t="inlineStr"><is><t>{excluded}</t></is></c>'
             columns[idx].append(f'<row r="{row}">{cells}</row>')
     return [(len(c)+1,''.join(c).encode()) for c in columns]
 
 
-@lru_cache(maxsize=2)
-def _with_reference(content,payload,indicators=False):
+def populate_reference(content, payload, numbers):
     output=BytesIO()
-    replacements=dict(zip(('xl/worksheets/sheet5.xml','xl/worksheets/sheet6.xml'),_lookup_xml(payload, indicators)))
+    sheets = [f'xl/worksheets/sheet{n}.xml' for n in numbers]
+    replacements=dict(zip(sheets, _lookup_xml(payload)))
     with ZipFile(BytesIO(content)) as source, ZipFile(output,'w') as target:
         for entry in source.infolist():
             data=source.read(entry)
             if entry.filename in replacements:
                 size,rows=replacements[entry.filename]
-                col = 'C' if indicators and entry.filename.endswith('sheet6.xml') else 'B'
-                data=data.replace(f'ref="A1:{col}1"'.encode(),f'ref="A1:{col}{size}"'.encode(),1).replace(b'</sheetData>',rows+b'</sheetData>',1)
+                col = 'BI' if entry.filename == sheets[1] else 'N'
+                data=data.replace(f'ref="A1:{col}1"'.encode(),f'ref="A1:{col}{size}"'.encode()).replace(b'</sheetData>',rows+b'</sheetData>',1)
             target.writestr(entry,data)
     return output.getvalue()
 

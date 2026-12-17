@@ -28,6 +28,21 @@ def adjusted_formula(c, low, high):
             f'IF({stock}/{average}>{high},"；周转过高预警",""))))')
 
 
+def reference_formula(code, price):
+    """Match the original workbook: last price, first volume. Blanks are not zero prices."""
+    if price:
+        value = f"LOOKUP(2,1/('价格'!$A$2:$A$80000={code}),'价格'!$M$2:$M$80000)"
+    else:
+        value = f"VLOOKUP({code},'体积'!$A$2:$AM$80000,39,FALSE)"
+    return f'=IF({code}="",0,IFERROR(0+{value},0))'
+
+
+def air_formula(code):
+    value = f"VLOOKUP({code},'体积'!$A$2:$AZ$80000,52,FALSE)"
+    return (f'=IF({code}="","",IF(IFERROR({value},"#无")="#无","无数据",'
+            f'IF(ISNUMBER(SEARCH("AIR",{value})),"否","是")))')
+
+
 def label_formula(price,vol,high,medium,large):
     tag=f'IF({price}>{high},"大金额",IF({price}>={medium},"中金额",""))'
     return f'{tag}&IF({vol}>{large},IF({price}>={medium},"、","")&"大体积","")'

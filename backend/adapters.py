@@ -174,6 +174,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     adjusted_quantities = []
     indices = {}
     review_1130 = review_v4 = False
+    catalog_info = {}
     schema = None
 
     def add_item(item, row, sheet, formulas=None, percent=()):
@@ -390,26 +391,9 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     item["monthly_sales"] = dict(zip(month_labels, map(canonical,row_values[10:16])))
                     item["month_labels"] = month_labels
                 add_item(item, r, ws.title, provenance, percent)
-            if review_v4 and (reference_lookup is not None or '体积' in wb.sheetnames):
-                from .v4_sources import read_columns, sku, workbook_air
-                diagnostics={}
-                wanted = {sku(i['material_code']) for i in items}
-                lookup = reference_lookup
-                if lookup is None and '价格' in wb.sheetnames:
-                    lookup = read_columns(wb, wanted, diagnostics)
-                    air = {}
-                else:
-                    lookup = lookup or {}
-                    missing = {k for k in wanted if len(lookup.get(k, ())) < 3 or not lookup[k][2]}
-                    air = workbook_air(wb, missing)
-                for item in items:
-                    key=sku(item['material_code'])
-                    item['v4_lookup']=lookup.get(key,[None,None])
-                    if air.get(key):
-                        item['v4_lookup'] = [*item['v4_lookup'][:2], air[key]]
-                    if reference_lookup is None:
-                        item['lookup_state']='workbook' if key in lookup else 'unmatched'
-                        item['lookup_checks']=sorted(diagnostics.get(key,()))
+            if review_v4:
+                from .v4_sources import is_full_book, read_plan_references
+                catalog_info = read_plan_references(wb, items, reference_lookup, full_catalog=is_full_book(wb))
             wb.close()
             formula_book.close()
         except (zipfile.BadZipFile, KeyError, StopIteration) as e:
@@ -456,7 +440,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     issues.sort(key=lambda issue: issue["row"])
     for error in issues:
         error.update({'file':filename,'sheet':by_row[error['row']]['source']['sheet']})
-    return {"items": items, "field_positions": indices, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
+    return {**catalog_info, "items": items, "field_positions": indices, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
             "basis_code": schema.replace("-", "_") + "_OPEN" if schema else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
             "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload,
             **({"quantity_receipt_version": QUANTITY_RECEIPT_VERSION, "plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}

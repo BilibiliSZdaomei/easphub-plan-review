@@ -4,6 +4,7 @@ from .transport import transport_quantities, valuation_date
 from decimal import Decimal
 from itertools import groupby
 
+from . import plan_values
 from .db import Rule
 from .governance import effective_input
 from .numbers import serial
@@ -23,7 +24,7 @@ def overview(db, batch, version, scope, missing_page=0):
         groups = [(version, version.items)]
 
     line_count = missing_count = invalid_count = 0
-    missing = []
+    missing, missing_prices = [], []
     offset = (missing_page - 1) * MISSING_PAGE_SIZE
     abc = {'material_abc': Counter(), 'local_abc': Counter()}
     abc_cm3 = {field: Counter() for field in abc}
@@ -36,20 +37,36 @@ def overview(db, batch, version, scope, missing_page=0):
     unknown_units = [set(), set()]
     volumes = [Decimal(0), Decimal(0)]
     unmeasured = [False, False]
+    template = plan_values.template_volumes()
+    values = [Decimal(0), Decimal(0)]
+    eur_values = [Decimal(0), Decimal(0)]
+    unpriced = [False, False]
+    price_matches = 0
+    known_prices = [False, False]
     for rd, rows in groups:
         if not rows:
             continue
         as_of = valuation_date(rd)
-        lookup = volumes_as_of(db, (r['input'].get('material_code') for r in rows), as_of)
-        package = db.get(Rule, rd.rule_id).package if any(r['result'].get('basis_pending') for r in rows) else None
+        lookup = {} if template else volumes_as_of(db, (r['input'].get('material_code') for r in rows), as_of)
+        package = db.get(Rule, rd.rule_id).package
+        catalog = plan_values.reference(db, package.get('v4_source'))
         for row in rows:
             line_count += 1
             item = effective_input(row)
             code = item.get('material_code') or ''
-            matched = lookup.get(material_key(code))
-            if matched:
-                dates.add(matched[1])
-            else:
+            price, cm3 = plan_values.row_values(row, catalog)
+            euro_price = plan_values.euro_price(row, price)
+            if price is not None:
+                price_matches += 1
+            elif missing_page and offset <= line_count - price_matches - 1 < offset + MISSING_PAGE_SIZE:
+                missing_prices.append({'version_id': rd.id, 'code': code, 'name': item.get('material_name') or '',
+                                       'as_of': as_of.isoformat()})
+            if not template:
+                matched = lookup.get(material_key(code))
+                cm3 = matched[0] if matched else None
+                if matched:
+                    dates.add(matched[1])
+            if cm3 is None:
                 if missing_page and offset <= missing_count < offset + MISSING_PAGE_SIZE:
                     missing.append({'version_id': rd.id, 'code': code, 'name': item.get('material_name') or '',
                                     'as_of': as_of.isoformat()})
@@ -57,18 +74,24 @@ def overview(db, batch, version, scope, missing_page=0):
             amounts = transport_quantities(item)
             unit = str(item.get('uom') or 'PCS').strip().upper()
             unit = 'pcs' if unit in ('', 'PCS', 'EA') else unit
-            incomplete_row = None in amounts or (not matched and any(amounts))
+            incomplete_row = None in amounts or (cm3 is None and any(amounts))
             if None in amounts:
                 invalid_count += 1
             row_cm3 = Decimal(0)
             for i, qty in enumerate(amounts):
                 if qty is None:
                     unknown_units[i].add(unit)
-                    unmeasured[i] = True
+                    unmeasured[i] = unpriced[i] = True
                 else:
                     quantities[i][unit] += qty
-                    if matched:
-                        volume = qty * matched[0]
+                    if price is not None:
+                        values[i] += qty * price
+                        eur_values[i] += qty * euro_price
+                        known_prices[i] |= bool(qty)
+                    elif qty:
+                        unpriced[i] = True
+                    if cm3 is not None:
+                        volume = qty * cm3
                         volumes[i] += volume
                         row_cm3 += volume
                     elif qty:
@@ -95,7 +118,17 @@ def overview(db, batch, version, scope, missing_page=0):
     def quantity_text(amount, incomplete):
         return None if not amount and incomplete else serial(amount)
 
+    def amounts_by_currency(currency, totals):
+        return {
+            'sea_' + currency: None if unpriced[0] and not known_prices[0] else serial(totals[0]),
+            'air_' + currency: None if unpriced[1] and not known_prices[1] else serial(totals[1]),
+            'total_' + currency: None if any(unpriced) and not any(known_prices) else serial(sum(totals)),
+        }
+
     return {
+        'volume_source': 'template' if template else 'legacy',
+        'missing_prices': missing_prices, 'price_matched': price_matches, 'partial_price': any(unpriced),
+        **amounts_by_currency('usd', values), **amounts_by_currency('eur', eur_values),
         'rows': line_count, 'matched': line_count - missing_count, 'missing_count': missing_count,
         'missing': missing, 'missing_page_size': MISSING_PAGE_SIZE, 'invalid_qty_rows': invalid_count,
         'sea_qty': quantity_text(sum(quantities[0].values()), unknown_units[0]),

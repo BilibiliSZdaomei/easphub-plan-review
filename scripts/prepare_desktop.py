@@ -28,7 +28,9 @@ def main():
         bootstrap('admin', '系统管理员', password, warehouse_config())
     else:
         command.upgrade(Config(str(root/'alembic.ini')), 'head')
+        from import_v4_reference import install_desktop_reference
         with transaction() as db:
+            install_desktop_reference(db, root)
             print('READY' if db.query(User.id).first() else 'EMPTY')
 
 

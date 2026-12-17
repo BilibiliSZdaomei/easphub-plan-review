@@ -383,6 +383,13 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
     main_cache={}
     ws_cache=caches['xl/worksheets/sheet1.xml']
     calc_cache=caches['xl/worksheets/sheet4.xml']
+    if kind == 'v4':
+        from .plan_reference_excel import add_reference_sheets
+        from .v4_sources import sku
+        from .v4_excel import reference_formula, air_formula
+        references = add_reference_sheets(wb, payload)
+        calc['AI1'], calc['AJ1'] = 'fob_usd', 'unit_cm3'
+        sheet_title = main.title.replace("'", "''")
     def link(target,origin,cache,value,zero=False):
         title = origin.parent.title.replace("'", "''")
         ref = f"'{title}'!{origin.coordinate}"
@@ -407,6 +414,13 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             trial_sea, trial_air = recorded_adjustments(row)
         else:
             trial_sea = trial_air = None
+        if kind == 'v4':
+            code_ref = f"${positions['material_code']}{index}"
+            ref_values = references[sku(inp['material_code'])]
+            for side, letter in enumerate(('AI', 'AJ')):
+                coord = f'{letter}{index}'
+                calc[coord] = reference_formula(f"'{sheet_title}'!{code_ref}", side == 0)
+                calc_cache[coord] = amount(ref_values[side])
         if layout.row_height: main.row_dimensions[index].height=layout.row_height
         for j,(col,style) in enumerate(zip(display_columns,styles),1):
             key=col.field
@@ -419,8 +433,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 cell.value = trend_formula(positions['avg_sales_3m']+str(index), positions['avg_sales_6m']+str(index), ratio)
                 main_cache[cell.coordinate] = row['result'].get(key)
             elif key == 'air_allowed':
-                # Never expose the private reference tables in an exported plan.
-                literal(cell, row['result'].get(key, '无数据'))
+                cell.value = air_formula(code_ref)
+                main_cache[cell.coordinate] = row['result'].get(key, '无数据')
             elif revision and key in ('sea_plan_qty', 'air_plan_qty') and has_adjustments:
                 side = 0 if key == 'sea_plan_qty' else 1
                 literal(cell, revision['original'][side], True)

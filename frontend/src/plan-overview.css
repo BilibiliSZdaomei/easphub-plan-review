@@ -30,6 +30,10 @@
 .overview-grid>div+div { border-inline-start:1px solid var(--ea-line); }
 .overview-grid strong { display:block; font-size:12px; font-weight:600; color:var(--ea-secondary); }
 .overview-freight .overview-number { display:block; margin:3px 0; font-size:23px; line-height:1.35; font-weight:650; }
+.overview-value, .overview-inline>.overview-value { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; font-variant-numeric:tabular-nums; }
+.overview-value>span { white-space:nowrap; }
+.overview-freight>.overview-value { font-size:12px; color:var(--ea-secondary); margin-bottom:5px; overflow-wrap:anywhere; }
+.overview-value b { color:var(--ea-ink); font-weight:600; }
 .overview-number small { font-weight:500; }
 .overview-freight>div { display:flex; align-items:baseline; gap:5px; font-size:12px; }
 .overview-freight>div span { margin-inline-start:auto; white-space:nowrap; }

@@ -3,7 +3,7 @@ import {fmt} from './api'
 
 type Val=string|number|null
 type Trial={future:Val;volume_delta:Val;gap?:Val}
-type Context={trial?:Trial;as_of:string;pack_cm3:Val;pack_day:string|null;inverted:boolean;price_source:string;lookup_checks?:string[]|null;source_hash:string;unit:string}
+type Context={trial?:Trial;as_of:string;pack_cm3:Val;volume_source?:'template'|'legacy';fob_usd?:Val;fob_eur?:Val;pack_day:string|null;inverted:boolean;price_source:string;lookup_checks?:string[]|null;source_hash:string;unit:string}
 export type RowDetails={
  input:{material_code:string;material_abc?:string;local_abc?:string;sea_plan_qty:Val;air_plan_qty:Val;plan_source?:{sea_column?:string;air_column?:string}}
  result:{lower:Val;upper:Val;future_qty:Val;quantity_gap:Val;sea_feasible?:boolean|null;sea_lower:Val;sea_upper:Val;
@@ -31,7 +31,7 @@ export function RowEvidence({row}:{row:RowDetails}){
  if(!c)return null
  const fallback=!['A','B','C','D'].includes(String(i.material_abc||'').toUpperCase())
  const flags:Record<string,string>={price_conflict:tr('价格冲突，取末条','Conflicting prices, last match used'),volume_conflict:tr('体积冲突，取首条','Conflicting volumes, first match used'),price_invalid:tr('原表有无效价格','Invalid source price'),volume_invalid:tr('原表有无效体积','Invalid source volume')}
- const source:Record<string,string>={frozen:tr('留档值','Frozen values'),matched:tr('标准命中','Rule match'),unmatched:tr('标准未匹配','No match'),workbook:tr('原表数据','Original workbook'),unloaded:tr('无可用来源','Unavailable')}
+ const source:Record<string,string>={frozen:tr('留档值','Frozen values'),matched:tr('标准命中','Rule match'),unmatched:tr('标准未匹配','No match'),workbook:tr('计划工作簿','Plan workbook'),unloaded:tr('无可用来源','Unavailable')}
  const excess=r.quantity_status==='ABOVE'
  const data=(n:Val|undefined)=>n==null?tr('缺失','Missing'):Number(n)<0?tr('无效','Invalid'):n
  return <>
@@ -44,8 +44,12 @@ export function RowEvidence({row}:{row:RowDetails}){
   {(i.plan_source?.sea_column||i.plan_source?.air_column)&&<small>{tr('导入时已采用调整量','Applied at import')} · {[i.plan_source?.sea_column&&tr('海运','Sea'),i.plan_source?.air_column&&tr('空运','Air')].filter(Boolean).join(' / ')}</small>}
   {r.v4_basis&&<details className="qa-impact"><summary>{tr('分类与体积依据','Classification and volume')} · {r.audit_abc||'—'} · {source[c.price_source]}</summary>
     <p>{tr('物料分类','Material ABC')} {i.material_abc||'—'} / {tr('本地','Local ABC')} {i.local_abc||'—'} · {fallback?tr('物料分类缺失或无效，取本地值','Material ABC missing or invalid. Using local ABC.'):tr('取物料分类','Using material ABC')} · {r.rule_id}</p>
-    <p>{tr('审核标记依据','Rule inputs')} · FOB {data(r.v4_basis.fob_usd)} USD · {data(r.v4_basis.unit_cm3)} cm³</p>
-    <p>{tr('包装方量依据','Packing basis')} · {data(c.pack_cm3)} cm³ · {tr('生效','Effective')} {c.pack_day||'—'} · {tr('取值日','As of')} {c.as_of}</p>
+    {c.volume_source==='template'
+      ?<p>{tr('计划单价与体积','Plan unit values')} · {data(c.fob_usd)} USD / {data(c.fob_eur)} EUR · {data(c.pack_cm3)} cm³</p>
+      :<>
+        <p>{tr('审核标记依据','Rule inputs')} · FOB {data(r.v4_basis.fob_usd)} USD · {data(r.v4_basis.unit_cm3)} cm³</p>
+        <p>{tr('包装方量依据','Packing basis')} · {data(c.pack_cm3)} cm³ · {tr('生效','Effective')} {c.pack_day||'—'} · {tr('取值日','As of')} {c.as_of}</p>
+      </>}
     {c.lookup_checks?.map(k=><p key={k} className="qa-attention">{flags[k]||k}</p>)}
     {c.lookup_checks==null&&<p>{tr('尚无重复值核对记录','Duplicate checks unavailable')}</p>}
     {c.source_hash&&<small>{tr('审核来源编号','Reference ID')} {c.source_hash}</small>}

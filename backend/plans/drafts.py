@@ -250,8 +250,9 @@ def add_items(db, user, version_id, data):
     rule = db.get(Rule, ver.rule_id)
     snapshot = db.get(Snapshot, ver.snapshot_id) if ver.snapshot_id else None
     v4_sources.prepare_air(rule, plans)
-    for plan in plans:
-        inp = plan_input(plan, sources)
+    new_inputs = [plan_input(plan, sources) for plan in plans]
+    v4_sources.attach_catalog(db, rows, new_inputs)
+    for plan, inp in zip(plans, new_inputs):
         code = inp["material_code"]
         demand(code not in codes, "同一计划不能重复添加物料：" + code)
         if plan.get("reference"):

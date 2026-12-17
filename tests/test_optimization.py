@@ -394,7 +394,7 @@ def test_offline_choices_fail_closed():
         assert render(row,[])==render(row,None)==fallback
 
 
-def test_volume_sources_are_independent_and_time_bound(clients):
+def test_template_volume_and_explicit_legacy_rollback(clients, monkeypatch):
     from datetime import date
     from types import SimpleNamespace
     from backend.db import PartVolume,SessionLocal
@@ -405,6 +405,9 @@ def test_volume_sources_are_independent_and_time_bound(clients):
     with SessionLocal.begin() as db:
         db.add(PartVolume(material_key='qa-pack',unit_cm3='80000',source='test',effective_on=date(2026,12,10)))
         db.flush()
+        assert stage_quantities(db,version,[row])['volume']=='2.50001'
+        assert line_context(db,version,row,rule)['pack_cm3']=='250001'
+        monkeypatch.setenv('PLAN_REVIEW_VOLUME_SOURCE', 'legacy')
         assert stage_quantities(db,version,[row])['volume'] is None
         db.add(PartVolume(material_key='qa-pack',unit_cm3='20000',source='test',effective_on=date(2026,12,9)))
         db.flush()

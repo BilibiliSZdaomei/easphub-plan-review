@@ -202,17 +202,21 @@ def template(
             rule = plan_calculation.active_rule(db, code, required=False) if code else None
             package = rule.package if rule else upgrade_to_v3_1130(default_package("V3"))
         period = period or date.today().isoformat()[:7]
-        from ..v4_sources import source_record
-
         current = package.get("model") == "V4"
         if kind == "v4" and not current:
             if version_id:
                 raise HTTPException(422, "该计划未绑定 V4 标准，请按计划版本下载")
             package = default_package("V4")
             current = True
-            source = None
-        else:
-            source = source_record(db, package["v4_source"]) if current else None
+        source = None
+        if current:
+            from ..plan_reference_excel import catalog_reference, catalog_source
+            rows = version.items if version_id else []
+            try:
+                ref = catalog_reference(db, rows, batch.warehouse if version_id else warehouse, package)
+                source = catalog_source(db, ref, FILES, rows)
+            except ValueError as exc:
+                raise HTTPException(409, str(exc)) from exc
         content = dated_v3_template(period, lang, package, source)
         label = "V4-" + package["v4_revision"][5:].replace("-", "") if current else "V3"
         filename = quote(
@@ -338,6 +342,11 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
         from ..export_layout import export_layout_reference
 
         job.payload["layout"] = export_layout_reference(db, ver, batch.warehouse, snap)
+        if rule.package.get("model") == "V4":
+            from ..plan_values import export_reference, reference
+            from ..plan_reference_excel import catalog_reference
+            job.payload["catalog"] = catalog_reference(db, ver.items, batch.warehouse, rule.package)
+            job.payload["plan_reference"] = export_reference(rows, reference(db, rule.package.get("v4_source")))
         if ver.state == "RETURNED":
             returned = db.scalar(
                 select(Audit)

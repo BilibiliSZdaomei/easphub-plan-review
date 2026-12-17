@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased, defer, load_only
 from .. import (
     orders,
     part_volumes,
+    plan_values,
     plan_bin,
     plan_overview,
     plan_undo,
@@ -225,7 +226,7 @@ def version_overview(
     batch, version = plan_access.version_access(db, user, version_id, lock=False, reuse_rows=True)
     result = plan_overview.overview(db, batch, version, scope, missing_page)
     result["can_fill"] = bool(
-        missing_page and has_role(user, "REVIEWER") and snapshot_scope.shared_access(db, user)[1]
+        not plan_values.template_volumes() and missing_page and has_role(user, "REVIEWER") and snapshot_scope.shared_access(db, user)[1]
     )
     return result
 
@@ -243,6 +244,7 @@ def fill_volume(
     role(user, "REVIEWER")
     snapshot_scope.authorize(db, user, EUROPE, write=True)
     batch, version = plan_access.version_access(db, user, version_id, lock=False)
+    demand(not plan_values.template_volumes(), "请在计划 Excel 的「体积」表维护单件体积后重新导入", 409)
     key = part_volumes.material_key(data.code)
     demand(
         any(part_volumes.material_key(r["input"].get("material_code")) == key for r in version.items),

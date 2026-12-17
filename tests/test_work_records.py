@@ -114,7 +114,8 @@ def test_first_round_entirely_exception_approved_counts_when_released(clients):
         assert {r['status'] for r in released['detail']['rows']}=={'EXCEPTION_APPROVED'}
 
 
-def test_dates_dimensions_historic_volumes_and_permissions(clients):
+def test_dates_dimensions_historic_volumes_and_permissions(clients, monkeypatch):
+    monkeypatch.setenv("PLAN_REVIEW_VOLUME_SOURCE", "legacy")
     planner,reviewer,admin,foreign=clients
     b,v=current(planner);base='/versions/'+v['id']
     today=datetime.now(timezone.utc).date()

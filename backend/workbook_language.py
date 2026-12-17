@@ -123,6 +123,10 @@ def english_workbook(asset, revision, months=()):
                         'Blank keeps the current air quantity. Zero cancels air.',
                         'Calculated advice for the revised quantities. The review decision is recorded separately.', 'Optional planner notes.']
         guide = {**guide, 'A1':'V4-1211 plan review guide', 'A17':'Adjusted advice',
+                 'A18':'Offline unit values',
+                 'B18':'Use column M on 价格 for unit FOB in USD and column AM on 体积 for unit volume in cm³. Enter part numbers as text in A. The last matching price and first matching volume apply.',
+                 'A19':'Update this plan',
+                 'B19':'Save and reimport the entire workbook to update only this plan. A blank value means missing. Unit volume must be positive.',
                  'B5':'Leave K:M, AC:AM and AQ untouched. AQ shows advice for the revised quantities. The system recalculates the plan on import.',
                  'B6':'AN records the decision. AO and AP are for revisions after return. AR is for notes. These fields can be blank on first import.',
                  'B15':'AN records the decision. After return, keep AA and AB unchanged and edit AO and AP.',
