@@ -43,6 +43,9 @@
 .planner-nudged { padding: 4px 8px; }
 .plan-name-fields { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
 .plan-name-fields > label { flex: 1 1 140px; min-width: 0; }
+.plan-name-fields > .plan-custom-type { flex-basis: 280px; margin-bottom: 0; }
+.plan-custom-type small { font-size: 12px; letter-spacing: -0.02em; text-wrap: balance; }
+.modal-body > .plan-name-fields:has(.plan-custom-type) { margin-bottom: 16px; }
 .plan-name-preview { flex: 2 1 245px; display: grid; gap: 6px; font-size: 13px; color: var(--ea-secondary); }
 .plan-name-preview output {
   display: flex;

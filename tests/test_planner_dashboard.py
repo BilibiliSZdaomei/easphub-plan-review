@@ -33,7 +33,7 @@ def check_rate(planner, batch, released, known):
     assert (totals["released"], totals["released"] + totals["not_released"]) == (released, known)
 
 
-def test_queue_follows_progress_then_first_releases_after_split(clients):
+def test_queue_follows_progress_then_first_releases_after_split(clients, monkeypatch):
     planner, reviewer, _, _ = clients
     b, draft = ready(planner)
     path = "/versions/" + draft["id"]
@@ -47,10 +47,22 @@ def test_queue_follows_progress_then_first_releases_after_split(clients):
     assert current["summary"]["reviewed"] == len(ids) - 1 and "first_release" not in current
     reviewed = apply(reviewer, path + "/reviews", {"revision": progress["revision"], "ids": ids[-1:],
                                                 "decision": "REJECTED"})
+    pending = batch_for(planner, b)
+    assert pending["summary"]["reviewed"] == len(ids) and "first_release" not in pending
     back = apply(reviewer, path + "/return", {"revision": reviewed["revision"], "mode": "release_approved"})
     revised = "/versions/" + back["version_id"]
-    submitted = apply(planner, revised + "/submit", {"revision": planner.get(P + revised).json()["revision"]})
-    claimed = apply(reviewer, revised + "/claim", {"revision": submitted["revision"]})
+    with monkeypatch.context() as patch:
+        # A returned V2 should only need the frozen V1 counts, not the full plan rows.
+        patch.setattr("backend.first_release._tally", lambda *_: 1 / 0)
+        check_rate(planner, b, len(ids) - 1, len(ids))
+        assert batch_for(reviewer, b)["first_release"] == {"released": len(ids) - 1, "known": len(ids)}
+        submitted = apply(planner, revised + "/submit", {"revision": planner.get(P + revised).json()["revision"]})
+        check_rate(planner, b, len(ids) - 1, len(ids))
+        claimed = apply(reviewer, revised + "/claim", {"revision": submitted["revision"]})
+        current = batch_for(planner, b)
+        assert current["summary"]["total"] == 1 and current["summary"]["reviewed"] == 0
+        assert current["review_nudge"]["at"] is None
+        check_rate(planner, b, len(ids) - 1, len(ids))
     apply(reviewer, revised + "/finalize", {"revision": claimed["revision"]})
     check_rate(planner, b, len(ids) - 1, len(ids))
 
@@ -62,6 +74,7 @@ def test_return_then_new_material_is_first_in_its_own_round(clients):
     sent = apply(planner, path + "/submit", {"revision": draft["revision"]})
     claimed = apply(reviewer, path + "/claim", {"revision": sent["revision"]})
     back = apply(reviewer, path + "/return", {"revision": claimed["revision"]})
+    check_rate(planner, b, 0, len(draft["items"]))
     vid = back["version_id"]
     path = "/versions/" + vid
     with SessionLocal.begin() as db:
@@ -73,9 +86,31 @@ def test_return_then_new_material_is_first_in_its_own_round(clients):
         items[0]["id"] = "reimported"
         revised.items = [*items, new]
     sent = apply(planner, path + "/submit", {"revision": planner.get(P + path).json()["revision"]})
+    check_rate(planner, b, 0, len(draft["items"]))
     claimed = apply(reviewer, path + "/claim", {"revision": sent["revision"]})
     apply(reviewer, path + "/finalize", {"revision": claimed["revision"]})
     check_rate(planner, b, 1, len(draft["items"]) + 1)
+
+
+def test_queue_keeps_first_outcome_after_multiple_returns(clients):
+    planner, reviewer, _, _ = clients
+    b, draft = ready(planner)
+    assert "first_release" not in batch_for(planner, b)
+    path = "/versions/" + draft["id"]
+    total = len(draft["items"])
+    for i in range(2):
+        state = planner.get(P + path).json()
+        sent = apply(planner, path + "/submit", {"revision": state["revision"]})
+        claimed = apply(reviewer, path + "/claim", {"revision": sent["revision"]})
+        ids = [row["id"] for row in state["items"]]
+        one = apply(reviewer, path + "/reviews", {"revision": claimed["revision"],
+                    "ids": ids[:1], "decision": "APPROVED"})
+        rest = apply(reviewer, path + "/reviews", {"revision": one["revision"],
+                     "ids": ids[1:], "decision": "REJECTED"})
+        back = apply(reviewer, path + "/return", {"revision": rest["revision"], "mode": "release_approved"})
+        path = "/versions/" + back["version_id"]
+        check_rate(planner, b, 1, total)
+        assert batch_for(planner, b)["summary"]["total"] == total - i - 1
 
 
 def test_declining_entire_plan_releases_no_lines(clients):

@@ -8,6 +8,7 @@ from backend.rules import default_package, upgrade_to_v3_1130
 from backend.template_assets import dated_v3_template
 from test_api import P, clients
 from test_plan_reference import check_sheets, install_reference
+from test_template_1217 import TABS
 from test_v4_1211 import create_v4_draft
 
 
@@ -23,11 +24,20 @@ def test_template_sizes_preserve_formulas_and_full_reference_sheets(clients):
         book = check_sheets(response.content, original)
         last = rows + 1
         sheet = book['审核表']
-        assert sheet.max_row == book['分类计算'].max_row == last
+        assert book.sheetnames == TABS and all(s.sheet_state == 'visible' for s in book)
+        assert sheet.max_row == last
         assert sheet.auto_filter.ref == f'A1:AT{last}'
-        assert sheet[f'AS{last}'].data_type == book['分类计算'][f'C{last}'].data_type == 'f'
-        assert f'{rows:,}' in book['填写说明']['B16'].value
-        assert '10,000' in book['填写说明']['B16'].value
+        assert sheet[f'AS{last}'].data_type == sheet[f'AI{last}'].data_type == 'f'
+        assert 'COUNTBLANK' in sheet[f'AI{last}'].value
+        assert '分类计算' not in ''.join(str(c.value) for c in sheet[last])
+        assert book['说明']['A5'].value == '原版说明最后一行'
+        assert book['Review Logic']['J37'].value is None and book['Review Logic']['J72'].value
+        assert '$J$72' in sheet[f'AN{last}'].value
+        assert [s.dimensions for s in book.worksheets[1:6]] == ['A1:A5','A1:J72','A1:E21','A1:N18','A1:O1099']
+        assert 'B2:B9' in book['保养件清单'].merged_cells
+        assert book['油液清单'].column_dimensions['A'].width == 28
+        assert book['用品精品清单'].row_dimensions[2].height == 33
+        assert book['用品精品清单']['O1099'].value == '末行-2'
         with ZipFile(BytesIO(response.content)) as archive:
             assert f'$AT${last}</definedName>'.encode() in archive.read('xl/workbook.xml')
         book.close()

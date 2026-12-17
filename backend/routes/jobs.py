@@ -211,9 +211,16 @@ def template(
                 raise HTTPException(422, "该计划未绑定 V4 标准，请按计划版本下载")
             package = default_package("V4")
             current = True
-        source = None
+        source = layout = None
         if current:
             from ..plan_reference_excel import catalog_reference, catalog_source
+            from ..v4 import has_indicators
+            if has_indicators(package):
+                from ..template_1217 import LAYOUT_ID, MISSING
+                from ..models import V4Source
+                companion = db.get(V4Source, LAYOUT_ID)
+                demand(companion is not None, MISSING, 409)
+                layout = companion.payload
             plan_items = version.items if version_id else []
             try:
                 ref = catalog_reference(db, plan_items, batch.warehouse if version_id else warehouse, package)
@@ -221,7 +228,10 @@ def template(
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
         # Existing direct download links keep their original workbook size and name.
-        content = dated_v3_template(period, lang, package, source, rows=rows or 2000)
+        try:
+            content = dated_v3_template(period, lang, package, source, rows=rows or 2000, layout=layout)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
         label = "V4-" + package["v4_revision"][5:].replace("-", "") if current else "V3"
         size = (f"-{rows}rows" if lang == "en" else f"_{rows}行") if rows else ""
         filename = quote(

@@ -39,6 +39,7 @@ def main():
     os.environ.update(APP_DATA_DIR=str(args.data.resolve()), PLAN_REVIEW_DATA=str(args.data.resolve()),
                       PLAN_REVIEW_DEMO='0', PLAN_REVIEW_WORKER='1', PLAN_REVIEW_DESKTOP_LOOPBACK='1',
                       DEPLOY_ENV='local', APP_BASE_PATH='/plan-review', PLAN_REVIEW_UI_DIR=str(root/'frontend'/'dist'))
+    os.environ.setdefault('PLAN_REVIEW_FULFILLMENT_URL', 'http://127.0.0.1:18086/apps/fulfillment')
     config = uvicorn.Config('backend.api:app', host='127.0.0.1', port=args.port, access_log=False)
     with config.bind_socket() as listener:
         if not args.no_browser:

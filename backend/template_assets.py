@@ -56,7 +56,29 @@ def sized_template(content, rows, *, quantity_only=False):
     return output.getvalue()
 
 
-def dated_v3_template(period, lang="zh", package=None, source=None, *, rows=2000):
+def dated_v3_template(period, lang="zh", package=None, source=None, *, rows=2000, layout=None):
+    """Render a download. Never substitute a partial workbook for the 1217 template."""
+    from .v4 import is_v4, has_indicators
+    indicators = has_indicators(package or {})
+    if indicators and not (layout and getattr(source, "archive", None)):
+        from .template_1217 import MISSING
+        raise ValueError(MISSING)
+    content = template_grid(period, lang, package, rows=rows)
+    if not is_v4(package or {}) or source is None:
+        return content
+    if indicators:
+        from .template_1217 import assemble
+        content = assemble(content, layout, tuple(package.get("overrides", {}).items()))
+    if getattr(source, "archive", None):
+        from .reference_archive import embed, template_with_sheets
+        if source.overrides:
+            return embed(content, source.archive, source.overrides)
+        return template_with_sheets(content, source.archive)
+    return populate_reference(content, source.payload, (5, 6))
+
+
+def template_grid(period, lang="zh", package=None, *, rows=2000):
+    """Internal calculation grid, before private material sheets are attached."""
     from .v4 import is_v4, minimum_stock, has_indicators
     current_v4 = is_v4(package or {})
     new_layout = package is not None and package.get('v3_revision') == '2026-11-30'
@@ -71,15 +93,7 @@ def dated_v3_template(period, lang="zh", package=None, source=None, *, rows=2000
         if current_v4:
             config['minimum_stock'] = minimum_stock(package)
         content = _configured_1130(asset, asset.stat().st_mtime_ns, months, lang, json.dumps(config, sort_keys=True))
-        content = sized_template(content, rows)
-        if not current_v4 or source is None:
-            return content
-        if getattr(source, "archive", None):
-            from .reference_archive import embed, template_with_sheets
-            if source.overrides:
-                return embed(content, source.archive, source.overrides)
-            return template_with_sheets(content, source.archive)
-        return populate_reference(content, source.payload, (5, 6))
+        return sized_template(content, rows)
     render = english_workbook if lang == "en" else _month_headers
     return sized_template(render(asset,asset.stat().st_mtime_ns,months), rows)
 

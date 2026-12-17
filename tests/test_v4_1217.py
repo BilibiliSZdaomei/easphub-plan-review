@@ -6,7 +6,7 @@ from openpyxl import Workbook, load_workbook
 from backend import v4
 from backend.db import SessionLocal, Version
 from backend.rules import calculate, default_package, validate_package
-from backend.template_assets import dated_v3_template
+from test_template_1217 import download_1217
 from test_api import P, clients, post
 from test_dms import publish
 from test_export_layout import export_bytes, workbook_bytes
@@ -39,7 +39,7 @@ def test_sales_trend_breakpoints_and_old_versions():
     rule.package['params'][v4.TREND_RATIO] = 0.25
     assert not validate_package(rule.package)
     assert calculate(row['input'], rule.package)['sales_trend'] == '增加25%以上'
-    blob = dated_v3_template('2026-12', 'zh', rule.package)
+    blob = download_1217('2026-12', 'zh', rule.package)
     book = load_workbook(BytesIO(blob), read_only=True)
     assert book['Review Logic']['H27'].value == 0.25
     assert '25%' in book.active['N2'].value
@@ -92,7 +92,7 @@ def test_upgrade_preserves_pinned_rules_and_legacy_lookup():
 
 
 def example_book():
-    raw = dated_v3_template('2026-12', 'zh', default_package('V4'))
+    raw = download_1217('2026-12', 'zh', default_package('V4'), rows=100)
     template = load_workbook(BytesIO(raw), read_only=True)
     header = next(template.active.values)
     template.close()

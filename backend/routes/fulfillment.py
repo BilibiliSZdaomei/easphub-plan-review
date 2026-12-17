@@ -18,6 +18,7 @@ def part_evidence(
     row_id: str,
     snapshot: str | None = Query(None, max_length=80, pattern=r"^[0-9TZ_-]+[a-f0-9]{12}$"),
     offset: int = Query(0, ge=0, le=2_147_483_647),
+    summary: bool = False,
 ):
     demand(not offset or snapshot, "翻页需要原快照")
     # Release the report transaction and connection before contacting another service.
@@ -34,4 +35,7 @@ def part_evidence(
         reason = str(error)
         return JSONResponse({"detail": {"code": reason}}, status_code=503 if reason == "offline" else 424,
                             headers={"Cache-Control": "no-store"})
+    if summary:
+        # Passive previews never send order identifiers or export links to the browser.
+        result = {k: result[k] for k in ("country", "scope", "cutoff", "preview", "periods")}
     return JSONResponse(result, headers={"Cache-Control": "no-store"})

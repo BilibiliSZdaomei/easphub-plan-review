@@ -7,6 +7,7 @@ from openpyxl import load_workbook
 from backend import v4
 from backend.jobs import run_job
 from backend.template_assets import dated_v3_template
+from test_template_1217 import download_1217
 from backend.exporting import export_workbook
 from backend.rules import calculate
 from test_api import clients, claim, post, P
@@ -22,7 +23,8 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
     rule.package['v4_revision']=revision
     row['result']=calculate(row['input'],rule.package)
     assert row['result']['lower']==str(floor)
-    content = dated_v3_template('2026-12', lang, rule.package)
+    render = download_1217 if revision == v4.REVISION else dated_v3_template
+    content = render('2026-12', lang, rule.package)
     book = load_workbook(BytesIO(content), read_only=True)
     try:
         labels, first = book['审核表'].iter_rows(max_row=2)
@@ -32,18 +34,20 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
             assert (title.fill.fgColor.value == 'FF245D89') == (cell.data_type == 'f'), title.coordinate
             if cell.data_type == 'f':
                 assert cell.fill.patternType == 'solid' and cell.fill.fgColor.value == 'FFE2F1FF'
-        guide_text = book['填写说明']['B5'].value
         if revision == v4.REVISION:
             assert all(key in automated for key in ('K', 'N', 'AD', 'AS'))
-            assert all(key in guide_text for key in ('AD', 'AO', 'AS'))
+            assert book['说明']['A5'].value == '原版说明最后一行'
         else:
-            assert 'AQ' in automated and 'AQ' in guide_text
+            assert 'AQ' in automated and 'AQ' in book['填写说明']['B5'].value
     finally:
         book.close()
     with ZipFile(BytesIO(content)) as archive:
         xml=archive.read('xl/worksheets/sheet1.xml').decode()
         guide=archive.read('xl/worksheets/sheet2.xml').decode()
-        assert ('V4-' + revision[5:].replace('-', '')) in guide and 'V4-1130' not in guide
+        if revision != v4.REVISION:
+            assert ('V4-' + revision[5:].replace('-', '')) in guide and 'V4-1130' not in guide
+        else:
+            assert '分类计算' not in xml and '#REF!' not in xml
         assert xml.count(f'MAX({floor},ROUND(')>=2000
         assert all(title in xml for title in ('海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注'))
         for obsolete in ('下单总数量', 'Total order quantity', 'is the total'):

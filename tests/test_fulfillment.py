@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from backend import fulfillment
-from test_api import clients, current, P  # noqa: F401
+from test_api import claim, clients, current, post, ready, P  # noqa: F401
 
 
 def result(params):
@@ -50,6 +50,37 @@ def test_scoped_read_and_outage(clients, monkeypatch):
     unavailable = planner.get(path)
     assert unavailable.status_code == 503 and unavailable.json()["detail"]["code"] == "offline"
     assert current(planner)[1]["revision"] == version["revision"]
+
+
+def test_hover_summary_uses_plan_identity_for_both_roles(clients, monkeypatch):
+    planner, reviewer, _, other = clients
+    _, version = ready(planner)
+    row = version["items"][0]
+    route = "/versions/" + version["id"]
+    path = P + route + "/items/" + row["id"] + "/fulfillment"
+    hover = path + "?summary=1&country=other&sku=other"
+    calls = []
+
+    def remote(params):
+        calls.append(params)
+        return result(params)
+
+    monkeypatch.setattr(fulfillment, "_fetch", remote)
+    assert other.get(hover).status_code == 403
+    assert planner.get(hover.replace(row["id"], "unknown")).status_code == 404
+    assert not calls
+    draft = planner.get(hover)
+    assert draft.status_code == 200 and draft.headers["cache-control"] == "no-store"
+    summary = draft.json()
+    assert set(summary) == {"country", "scope", "cutoff", "preview", "periods"}
+    assert summary["preview"] and set(summary["periods"]) == {"30", "90"}
+    assert post(planner, route + "/submit", {"revision": version["revision"]}).status_code == 200
+    claimed = claim(reviewer, route)
+    assert reviewer.get(hover).json() == planner.get(hover).json() == summary
+    assert calls == [{"country": "英国", "sku": row["input"]["material_code"], "offset": 0}] * 3
+    details = reviewer.get(path).json()
+    assert details["periods"] == summary["periods"] and details["misses"][0]["order"] == "ref"
+    assert reviewer.get(P + route).json()["revision"] == claimed["revision"]
 
 
 def test_contract_and_export(monkeypatch):

@@ -105,7 +105,7 @@ def _append(target, node):
     return len(target) - 1
 
 
-def _styles(platform, reference):
+def merge_styles(platform, reference):
     """Keep the original worksheet style ids. Shift only the smaller generated sheets."""
     dest = ET.fromstring(platform)
     source = ET.fromstring(reference)
@@ -151,10 +151,18 @@ def _styles(platform, reference):
         signature = ET.tostring(style)
         if signature not in known:
             known[signature] = _append(original, style)
-        mapping[str(i).encode()] = str(known[signature]).encode()
+        # Preserve the source index when equivalent formats occur more than
+        # once, e.g. rows in 保养件清单 use styles 29/30, identical to 84/85.
+        index = i if i < len(original) and ET.tostring(original[i]) == signature else known[signature]
+        mapping[str(i).encode()] = str(index).encode()
     generated[:] = original[:]
     generated.set("count", str(len(generated)))
     return ET.tostring(dest, encoding="utf-8"), mapping
+
+
+def remap_styles(data, mapping):
+    return re.sub(rb'(<(?:[\w.-]+:)?(?:c|row|col) [^<>]*?\b(?:s|style)=")([0-9]+)"',
+                  lambda m: m[1] + mapping[m[2]] + b'"', data)
 
 
 def _string_link(name, data):
@@ -174,7 +182,7 @@ def embed(content, archive, overrides=None):
         names = {path: title for title, path in sheet_paths(book).items()}
         if len(names) != 2 or STRINGS in book.namelist():
             raise ValueError("请检查平台模板中的价格、体积工作表")
-        styles, mapping = _styles(book.read(STYLES), ref.read(STYLES))
+        styles, mapping = merge_styles(book.read(STYLES), ref.read(STYLES))
         shared = STRINGS in ref.namelist()
         texts = []
         if shared:
@@ -201,8 +209,7 @@ def embed(content, archive, overrides=None):
             if name == STYLES:
                 data = styles
             elif name.startswith("xl/worksheets/") and name.endswith(".xml"):
-                data = re.sub(rb'(<(?:c|row|col) [^<>]*?\b(?:s|style)=")([0-9]+)"',
-                              lambda m: m[1] + mapping[m[2]] + b'"', data)
+                data = remap_styles(data, mapping)
             elif shared:
                 data = _string_link(name, data)
             target.writestr(entry, data)
