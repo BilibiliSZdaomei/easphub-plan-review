@@ -4,6 +4,7 @@ import {tr, systemText} from './i18n'
 import {planMessage} from './planMessages'
 import {Modal,Notice,useFormExit} from './ui'
 import {api,waitJob,BASE,fmt} from './api'
+import {uploadPlan} from './planUpload'
 import V3TemplateDownload from './V3TemplateDownload'
 import FileDownloadLink from './FileDownloadLink'
 import ImportQuantityChoice, {type AdjustedQuantity} from './ImportQuantityChoice'
@@ -49,13 +50,17 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
    },240)
    return ()=>{window.clearTimeout(timer);controller.abort()}
  },[key,job?.id,payload])
+ const [progress,setProgress]=useState('')
  const close=useFormExit(false,busy,onClose)
  async function check(){
   if(!file||busy)return
-  const form=new FormData();form.append('file',file);form.append('warehouse',warehouse);form.append('kind','plan');form.append('version_id',ver.id)
   setBusy(true);setError('')
-  try{const created=await api('/imports',form);setJob(await waitJob(created.id))}
-  catch(e:any){setError(e.message)}finally{setBusy(false)}
+  try{
+   const created=await uploadPlan(file,warehouse,ver.id,setProgress)
+   setProgress(systemText('正在检查…'))
+   setJob(await waitJob(created.id,state=>setProgress(state.state==='QUEUED'
+     ?tr('排队中…','Queued…'):systemText('正在检查…'))))
+  } catch(e:any){setError(e.message)}finally{setBusy(false);setProgress('')}
  }
  async function commit(){
   if(!ready||busy)return
@@ -86,7 +91,7 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
     : <table><thead><tr><th>{systemText("物料号")}</th>{full&&<th>{systemText("在库")}</th>}{openSource&&<th>{systemText('未清数量')}</th>}<th>{systemText("海运")}</th><th>{systemText("空运")}</th></tr></thead><tbody>{job.preview?.map((i:any,n:number)=><tr key={n}><td>{i.material_code}</td>{full&&<td>{i.on_hand_qty??'—'}</td>}{openSource&&<td>{fmt(i.open_order_net_qty)}</td>}<td>{adoptedByRow.get(i.source.row)??((i.source_values??i).sea_plan_qty||'—')}</td><td>{airByRow.get(i.source.row)??((i.source_values??i).air_plan_qty||'—')}</td></tr>)}</tbody></table>}
   </div>}
   <div className="modal-actions"><button className="secondary" disabled={busy} onClick={close}>{systemText("取消")}</button>
-   {job?<button className="primary" disabled={busy||!ready} data-usage-target="import" onClick={commit}>{busy?systemText("正在导入…"):systemText("确认导入")}</button>:<button className="primary" disabled={!file||busy} data-usage-target="import" onClick={check}>{busy?systemText("正在检查…"):systemText("检查文件")}<ArrowRight size={15}/></button>}
+   {job?<button className="primary" disabled={busy||!ready} data-usage-target="import" onClick={commit}>{busy?systemText("正在导入…"):systemText("确认导入")}</button>:<button className="primary" disabled={!file||busy} data-usage-target="import" onClick={check}>{busy?progress||systemText("正在检查…"):systemText("检查文件")}<ArrowRight size={15}/></button>}
   </div>
  </div></Modal>
 }

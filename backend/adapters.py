@@ -251,8 +251,12 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     raise ValueError("工作簿解压后过大")
                 if any("vbaproject" in i.filename.lower() or "externallinks/" in i.filename.lower() for i in infos):
                     raise ValueError("不接受宏或外部链接工作簿")
-            wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
-            formula_book=load_workbook(BytesIO(data),read_only=True,data_only=False)
+            if plan_upload and len(data) >= 1024 * 1024:
+                from .import_excel import plan_books
+                wb, formula_book = plan_books(data)
+            else:
+                wb = load_workbook(BytesIO(data), read_only=True, data_only=True)
+                formula_book = load_workbook(BytesIO(data), read_only=True, data_only=False)
             if len(wb.sheetnames) > 20:
                 raise ValueError("工作表数量超过20")
             if kind == "legacy" and "Sheet1" not in wb.sheetnames:

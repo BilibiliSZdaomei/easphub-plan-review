@@ -14,6 +14,33 @@ export async function api<T=any>(path:string,body?:unknown,method?:string,operat
       if(signal?.aborted||!(cause instanceof TypeError))throw cause
       throw new Error(tr('网络连接中断，请恢复连接后核对操作结果。','Connection lost. Check the result when back online.'))
     })
+  return readResponse<T>(response,signal)
+}
+
+export async function postImport(body:FormData, progress:(percent:number)=>void){
+  const response = await new Promise<Response>((resolve,reject)=>{
+    const upload = new XMLHttpRequest()
+    upload.open('POST',BASE+'/imports')
+    upload.setRequestHeader('X-CSRF-Token',csrf)
+    upload.setRequestHeader('Idempotency-Key',crypto.randomUUID())
+    upload.upload.onprogress = event => {
+      if(event.lengthComputable && event.total)progress(Math.floor(event.loaded*100/event.total))
+    }
+    upload.onerror = upload.onabort = upload.ontimeout = () => reject(new Error(
+      tr('上传中断，请刷新后重试。','Upload interrupted. Refresh and retry.')))
+    upload.onload = () => {
+      if(upload.status < 200 || upload.status > 599){
+        reject(new Error(tr('上传中断，请刷新后重试。','Upload interrupted. Refresh and retry.')))
+        return
+      }
+      resolve(new Response([204,205,304].includes(upload.status)?null:upload.responseText,{status:upload.status}))
+    }
+    upload.send(body)
+  })
+  return readResponse<{id:string}>(response)
+}
+
+async function readResponse<T>(response:Response,signal?:AbortSignal):Promise<T>{
   let data
   try{
     data=await response.json()

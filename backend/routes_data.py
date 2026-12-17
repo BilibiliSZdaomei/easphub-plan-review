@@ -182,6 +182,16 @@ async def upload(
             if kind in ("v3", "v2", "legacy", "standard", "plan")
             else None
         )
+    from .import_transfer import MEDIA, restore_upload
+    original_hash = None
+    if file.content_type == MEDIA:
+        from starlette.concurrency import run_in_threadpool
+        demand(kind == "plan" and version_id and (file.filename or "").lower().endswith(".xlsx"),
+               "压缩上传仅适用于计划工作簿", 415)
+        try:
+            blob, original_hash = await run_in_threadpool(restore_upload, blob)
+        except ValueError as exc:
+            raise HTTPException(415, "请使用普通方式重新上传") from exc
     if validation_rule:
         # A queued import needs this exact version after the upload transaction commits.
         available = db.scalar(select(Rule.id).where(Rule.id == validation_rule.id).with_for_update(read=True))
@@ -203,6 +213,7 @@ async def upload(
             "sheet_name": sheet_name or None,
             "validation_rule_id": validation_rule.id if validation_rule else None,
             "version_id": version_id or None,
+            **({"client_file_sha256": original_hash} if original_hash else {}),
         },
     )
     db.add(job)
