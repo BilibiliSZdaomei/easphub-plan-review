@@ -122,6 +122,12 @@ def smoke(archive, workdir, reference=None):
                 assert len(json.loads(fetch('api/v1/warehouses'))) == 10
                 assert json.loads(fetch('api/v1/snapshots')) == []
                 assert json.loads(fetch('api/v1/batches')) == []
+                if initialized:
+                    rules = json.loads(fetch('api/v1/rules'))['items']
+                    active = next(r for r in rules if r['active'] and r['scope'] == 'DEFAULT'
+                                  and r['scope_code'] == 'EUROPE')
+                    catalogs = json.loads(fetch('api/v1/catalogs/' + active['id']))
+                    assert catalogs['counts'] == {'maintenance': 20, 'fluids': 17, 'accessories': 1098}
                 for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx'),('v4','plan-review-v4-1217.xlsx')]:
                     if kind == 'v4' and not initialized:
                         for endpoint in ('v4', 'v3&period=2026-02', 'v3&period=2026-02&lang=en'):

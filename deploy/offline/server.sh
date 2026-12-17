@@ -32,7 +32,21 @@ command -v docker >/dev/null && docker compose version >/dev/null || die '请先
 case "$(docker info --format '{{.OSType}}/{{.Architecture}}')" in linux/x86_64|linux/amd64) ;; *) die '需要 Linux x86_64 Docker Engine。';; esac
 marker="$state_dir/.plan-review-offline"
 config="$state_dir/app.env"
+supplement="$release_dir/v4-1217-sheets.zip"
+original=''
 if [ "$action" = install ]; then
+    for candidate in "$state_dir/计划审核逻辑V4-1217.xlsx" "$release_dir/计划审核逻辑V4-1217.xlsx"; do
+        if [ -f "$candidate" ] && [ ! -L "$candidate" ]; then
+            actual=$(sha256sum "$candidate" | cut -d' ' -f1)
+            [ "$actual" = 49a4c29b5eec172370860641e0011ed485090619f47798aa5dbcf3ff329d7c38 ] || die '原表校验失败，未更改运行中的版本。'
+            original=$candidate
+            break
+        fi
+    done
+    if [ -e "$supplement" ]; then
+        [ -f "$supplement" ] && [ ! -L "$supplement" ] && [ -s "$supplement" ] || die '补充资料异常。'
+        [ -s "$config" ] || [ -n "$original" ] || die '此包用于升级。找不到旧配置，请核对原 STATE_DIR。'
+    fi
     mkdir -p -- "$state_dir"
     [ "$(realpath "$state_dir")" = "$state_dir" ] || die 'STATE_DIR 请使用实际路径。'
     if [ ! -f "$marker" ]; then
@@ -179,6 +193,12 @@ ENV
     proxy_network=$(sed -n 's/^PROXY_NETWORK=//p' "$config")
     docker network inspect "$proxy_network" >/dev/null 2>&1 || docker network create "$proxy_network" >/dev/null
     compose config --quiet
+    if [ -f "$supplement" ] && [ -z "$original" ]; then
+        # The old image can lack --supplement. Run only the check in the new image before the cold backup.
+        compose up -d --no-recreate --wait --wait-timeout 300 database
+        (export APP_IMAGE="$app_image"
+         compose run --rm --no-deps -T migrate python scripts/import_v4_reference.py --supplement --check /dev/stdin < "$supplement")
+    fi
     if ! grep -Fxq "APP_IMAGE=$app_image" "$config"; then
         grep -q '^APP_IMAGE=' "$config" || die '现有配置缺少 APP_IMAGE。'
         backup_before_upgrade
@@ -204,6 +224,11 @@ if not existing:
     bootstrap("admin", "系统管理员", sys.stdin.readline().strip(), warehouse_config())
     print("初始管理员已建立。")
 ' < "$admin_input"
+    fi
+    if [ -n "$original" ]; then
+        compose run --rm --no-deps -T migrate python scripts/import_v4_reference.py /dev/stdin < "$original"
+    elif [ -f "$supplement" ]; then
+        compose run --rm --no-deps -T migrate python scripts/import_v4_reference.py --supplement /dev/stdin < "$supplement"
     fi
     compose up -d --wait --wait-timeout 300 database web worker
     printf '%s\n' '服务已就绪。'
