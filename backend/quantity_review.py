@@ -44,11 +44,11 @@ def quantity_change(before, after):
 
 
 def trial_diff(row):
-    trial, _ = v4.recorded_trial(row)
-    if trial in (None,''):
+    trials = v4.recorded_adjustments(row)
+    if not any(t not in (None, '') for t in trials):
         return False
-    sea = transport_quantities(effective_input(row))[0]
-    return sea is None or v4.amount(trial) != sea
+    declared = transport_quantities(effective_input(row))
+    return any(t not in (None, '') and v4.amount(t) != d for t, d in zip(trials, declared))
 
 
 def inverted(row):
@@ -61,11 +61,12 @@ def decision_facts(rows):
     for r in rows:
         i = effective_input(r)
         if trial_diff(r):
-            trials.append({'code':i['material_code'], 'sea':i.get('sea_plan_qty'),
-                           'trial':v4.recorded_trial(r)[0], 'unit':unit(i)})
+            sea, air = v4.recorded_adjustments(r)
+            trials.append({'code':i['material_code'], 'sea':i.get('sea_plan_qty'), 'air':i.get('air_plan_qty'),
+                           'trial':sea, 'trial_air':air, 'unit':unit(i)})
         if inverted(r):
             conflicts.append(i['material_code'])
-        if (i.get('plan_source') or {}).get('sea_column')=='调整后计划':
+        if any((i.get('plan_source') or {}).get(k) for k in ('sea_column', 'air_column')):
             adopted += 1
         decision = r.get('decision') or {}
         if decision.get('status')=='EXCEPTION_APPROVED' and not (decision.get('reason') or decision.get('reason_code')):
@@ -93,14 +94,15 @@ def stage_quantities(db,version,rows):
             'volume': None if not measured and partial else serial(Decimal(measured)/1_000_000)}
 
 
-def trial_summary(row, amount, pack_cm3):
-    # Only sea changes. Preserve the server's frozen stock basis and rounding.
-    i, result = effective_input(row), row['result']
-    sea = transport_quantities(i)[0]
-    trial = v4.amount(amount)
-    if trial is None or sea is None:
+def trial_summary(row, amount, pack_cm3, air=None):
+    if amount in (None, '') and air in (None, ''):
         return None
-    delta = trial - sea
+    i, result = effective_input(row), row['result']
+    declared = v4.order_total(i)
+    total = v4.order_total(i, amount, air)
+    if declared is None or total is None:
+        return None
+    delta = total - declared
     future = v4.amount(result.get('future_qty'))
     pack = v4.amount(pack_cm3)
     projected = future + delta if future is not None else None
@@ -131,7 +133,9 @@ def line_context(db,version,row,rule):
         state=item.get('lookup_state') or ('unmatched' if table and sku(code) not in table else
                   'frozen' if any(x is not None for x in pair) else 'unloaded')
         flags=item.get('lookup_checks')
-    return {'trial':trial_summary(row,v4.recorded_trial(row)[0],volume[0] if volume else None),
+    sea, air = v4.recorded_adjustments(row)
+    return {'trial':trial_summary(row,sea,volume[0] if volume else None,air),
+            'declared_total':serial(v4.order_total(item)),
             'as_of':day.isoformat(), 'pack_cm3':serial(volume[0]) if volume else None,
             'pack_day':volume[1].isoformat() if volume else None, 'inverted':inverted(row),
             'price_source':state,'lookup_checks':flags,'source_hash':source[:12] if source and state=='matched' else '',

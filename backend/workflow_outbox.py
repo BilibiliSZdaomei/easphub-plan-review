@@ -7,8 +7,11 @@ from sqlalchemy import case, func, select, update
 from .account_email import notification_email
 from .db import Audit, User, Warehouse, WorkflowMail
 from .governance import effective_input
+from .mail_relevance import REMINDERS, supersede_tasks
+from .quantity_review import quantities
+from .rules import REASON_LABELS
 from .markets import market_key
-from .releases import REJECTED
+from .releases import APPROVED, REJECTED, status
 from .review_ledger import progress
 
 _scan_lock = Lock()
@@ -74,7 +77,10 @@ def _returned_preview(rows):
             continue
         previous = row.get('previous_decision') or {}
         # A legacy caller could mark any row for return, including a row with an approval note.
-        reason = (previous.get('reason') or '') if previous.get('status') in REJECTED else ''
+        reason = ''
+        if previous.get('status') in REJECTED:
+            reason = ((previous.get('reason') or '').strip()
+                      or REASON_LABELS.get(previous.get('reason_code'), ''))
         if reason and reason not in distinct:
             distinct[reason] = (row, reason)
             if len(distinct) == PREVIEW_ROWS:
@@ -95,11 +101,12 @@ def _returned_preview(rows):
 def enqueue(db,event,kind,batch,version,actor,*,reviewed_version=None,approved_count=0,rejected_count=0,
             flagged_count=0,reason='',attention_count=None,reminder_revision=None):
     audience = event.payload['audience']
+    reviewed = version if reviewed_version is None else reviewed_version
+    supersede_tasks(db, kind, batch.id, reviewed.id, audience)
     if not audience:
         return
     owner = db.get(User,batch.owner)
     warehouse = db.get(Warehouse,batch.warehouse)
-    reviewed = version if reviewed_version is None else reviewed_version
     counts = progress(reviewed.items)
     # Previous split authorizations remain valid if a later round is returned or declined.
     previously_released = 0
@@ -114,8 +121,21 @@ def enqueue(db,event,kind,batch,version,actor,*,reviewed_version=None,approved_c
                 'row_count':counts['total'],'reviewed_count':counts['reviewed'],'pending_count':counts['pending'],
                 'approved_count':approved_count,'rejected_count':rejected_count,'flagged_count':flagged_count,
                 'released_total':int(previously_released) + approved_count}
+    if kind in ('APPROVED', 'RELEASE_RETURN') and approved_count:
+        # Use the same frozen inputs as the packing list. Keep different units separate.
+        amounts = quantities(effective_input(row) for row in reviewed.items if status(row) in APPROVED)
+        if amounts['rows'] == approved_count:
+            snapshot['release_quantities'] = amounts
+    if kind in ('RESUBMITTED', *REMINDERS) and version.seq > 1:
+        # Reuse the submission diff computed by the plan workflow. Count only lines in this version.
+        from collections import Counter
+        changes = Counter(row.get('return_response') for row in version.items)
+        if None not in changes:
+            snapshot['changes'] = {key: changes[key] for key in ('quantity', 'added', 'basis', 'note')}
     if reminder_revision is not None:
         snapshot['reminder_revision'] = reminder_revision
+        snapshot['waiting_since'] = (version.submitted_at if version.state == 'SUBMITTED' else batch.updated_at)
+        snapshot['declined_count'] = counts['rejected'] + counts['returned']
     if attention_count is not None:
         snapshot['attention_count'] = attention_count
     submitter_details = {'reason': reason}

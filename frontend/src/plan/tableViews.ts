@@ -83,21 +83,32 @@ export type Density = 'compact' | 'standard'
 export function sameColumns(a: string[], b: string[]) {
   return a.length === b.length && a.every((key, index) => key === b[index])
 }
-export const viewPreferenceKey = (owner: string) => 'plan-columns-v4-' + owner
+export const viewPreferenceKey = (owner: string) => 'plan-columns-v5-' + owner
+
+function expandAdjustment(columns: string[]) {
+  // Expand the former single column once. Keep an intentionally hidden column hidden.
+  if (columns.some((k) => k === 'adjusted_air' || k === 'order_total')) return columns
+  return columns.flatMap((k) => (k === 'adjusted_plan' ? [k, 'adjusted_air', 'order_total'] : [k]))
+}
 
 export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewPreference {
   try {
     const storage = store ?? localStorage
     const preference = storage.getItem(viewPreferenceKey(owner))
-    const current = JSON.parse(preference || storage.getItem('plan-columns-v3-' + owner) || 'null')
+    const previous = preference || storage.getItem('plan-columns-v4-' + owner)
+    const current = JSON.parse(previous || storage.getItem('plan-columns-v3-' + owner) || 'null')
     // Start legacy sheet users on essentials once, preserving inventory and custom layouts.
-    if (!preference && ['all', 'sheet'].includes(current?.preset)) return { preset: 'quick', columns: [] }
+    if (!previous && ['all', 'sheet'].includes(current?.preset)) return { preset: 'quick', columns: [] }
     if (
       current &&
       ['quick', 'inventory', 'all', 'custom'].includes(current.preset) &&
       Array.isArray(current.columns)
-    )
+    ) {
+      if (!preference && current.preset === 'custom') {
+        return { ...current, columns: expandAdjustment(current.columns) }
+      }
       return current
+    }
     const old = withMaterialColumns(JSON.parse(storage.getItem('plan-columns-v2-' + owner) || 'null'))
     for (const [preset, keys] of [
       ['quick', DEFAULT_COLUMNS],
@@ -114,11 +125,25 @@ export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewP
       )
         return { preset: preset === 'all' ? 'quick' : preset, columns: [] }
     }
-    return { preset: 'custom', columns: old }
+    return { preset: 'custom', columns: expandAdjustment(old) }
   } catch {
     return { preset: 'quick', columns: [] }
   }
 }
+// Only preview the edited row. The server still owns the saved totals and stock assessment.
+export function draftOrderTotal(
+  declared: Record<string, unknown>,
+  adjusted: Record<string, unknown>,
+  edits: Record<string, string>,
+) {
+  const sea = adjusted.adjusted_plan ?? edits.sea_plan_qty ?? declared.sea_plan_qty ?? ''
+  const air = adjusted.adjusted_air ?? edits.air_plan_qty ?? declared.air_plan_qty ?? ''
+  if (sea === '' && air === '') return null
+  const quantities = [Number(sea), Number(air)]
+  if (quantities.some((n) => !Number.isFinite(n) || n < 0 || n > 1e12)) return null
+  return quantities[0] + quantities[1]
+}
+
 export function viewColumns(
   pref: ViewPreference,
   catalog: Column[],
@@ -127,7 +152,7 @@ export function viewColumns(
 ) {
   const quick =
     role === 'review'
-      ? ['status', 'sea_plan_qty', 'air_plan_qty', 'lower', 'upper', 'adjusted_plan', 'decision']
+      ? ['status', 'sea_plan_qty', 'air_plan_qty', 'lower', 'upper', 'adjusted_plan', 'adjusted_air', 'order_total', 'decision']
       : role === 'plan'
         ? ['status', 'sea_plan_qty', 'air_plan_qty', 'future_qty', 'attention', 'reason']
         : DEFAULT_COLUMNS

@@ -19,6 +19,9 @@ export function installControlFeedback() {
     const control = event.target.closest<HTMLElement>('button, a[href], summary, [role="button"], input[type="submit"], input[type="button"]')
     if (!control || control.closest(':disabled, [aria-disabled="true"], [inert], [hidden], .ea-nav-backdrop')) return
     clear()
+    // Selection and quick decisions have their own feedback. A repeated click
+    // on a newly exposed row may be ignored and should never flash as a save.
+    if (control.matches('.stats-strip > button, .review-category button, .quick-row-actions button')) return
     if (instant.matches || !control.animate) {
       marked = control
       control.setAttribute('data-control-activated', '')

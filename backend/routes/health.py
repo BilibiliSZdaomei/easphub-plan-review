@@ -15,12 +15,13 @@ PREFIX = API_PREFIX
 
 @router.get(PREFIX + "/health")
 def health(request: Request):
-    ready = readiness()
+    ready, revision = readiness(request.app.version)
     return JSONResponse(
         {
             "status": "ok" if ready else "not_ready",
             "app": "plan-review",
             "version": request.app.version,
+            "ui_revision": revision,
             "demo": DEMO,
             "database": engine.dialect.name,
         },
@@ -34,8 +35,8 @@ def health_live():
 
 
 @router.get("/health/ready")
-def health_ready():
-    ready = readiness()
+def health_ready(request: Request):
+    ready, _ = readiness(request.app.version)
     return JSONResponse(
         {"status": "ok" if ready else "not_ready", "app": "plan-review"}, status_code=200 if ready else 503
     )

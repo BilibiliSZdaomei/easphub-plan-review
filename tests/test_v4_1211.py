@@ -48,9 +48,11 @@ def test_adjustment_is_optional_and_only_substitutes_sea_quantity(monkeypatch):
                               'execution':execution_basis('APPROVED',[row],True)})
     for cached in (True,False):
         book=load_workbook(BytesIO(exported),read_only=True,data_only=cached);s=book.active
-        assert [s[key].value for key in ('AM1','AN1','AO1','AP1')]==['审批建议','首次审批是否同意','调整后计划','调整后是否同意']
+        assert [s[key].value for key in ('AM1','AN1','AO1','AP1','AQ1','AR1')]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','下单总数量','调整后是否同意']
         assert s['AO2'].value==6
-        ap=s['AP2'].value
+        ap=s['AR2'].value
+        assert s['AP2'].value is None
+        if cached: assert s['AQ2'].value==6
         if cached: assert ap=='备货合理'
         else: assert '$AO' in ap or 'AO2' in ap
         book.close()
@@ -82,14 +84,14 @@ def test_v4_template_and_unsigned_import():
     for lang in ('zh','en'):
         book=load_workbook(BytesIO(dated_v3_template('2026-12',lang,rule)),read_only=True)
         headers=next(book.active.values)
-        assert [headers[i].splitlines()[-1] for i in range(38,43)]==['审批建议','首次审批是否同意','调整后计划','调整后是否同意','计划备注']
-        assert all(book.active[ref].data_type=='f' for ref in ('K2','AH2','AI2','AP2','AP2001'))
+        assert [headers[i].splitlines()[-1] for i in range(38,45)]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','下单总数量','调整后是否同意','计划备注']
+        assert all(book.active[ref].data_type=='f' for ref in ('K2','AH2','AI2','AQ2','AQ2001','AR2','AR2001'))
         assert book.active['AO2'].data_type!='f'
         book.close()
     wb=Workbook();ws=wb.active;ws.title='审核表'
     ws.append(headers)
     for ref,value in {'A2':'SKU-1','B2':'部件','H2':1200,'T2':0,'U2':0,'V2':2,'W2':1,'AA2':10,'AO2':0,
-                      'AN2':'同意','AP2':'同意','K2':'假的标识','AQ2':'下一轮测试'}.items():
+                      'AN2':'同意','AR2':'同意','K2':'假的标识','AS2':'下一轮测试'}.items():
         ws[ref]=value
     for name,values in [('价格',[99,201]),('体积',[250001,0])]:
         tab=wb.create_sheet(name);tab.append(['物料编码',name])
@@ -126,7 +128,7 @@ def test_submitted_plan_review_preview_and_release_use_separate_quantities(clien
     assert draft['rule']['model']=='V4'
     source=load_workbook(BytesIO(input_book(pkg)))
     sheet=source.active
-    for ref,value in {'AA2':10,'V2':0,'W2':0,'Y2':6,'Z2':8,'AN2':'同意','AQ2':'test'}.items():
+    for ref,value in {'AA2':10,'V2':0,'W2':0,'Y2':6,'Z2':8,'AN2':'同意','AS2':'test'}.items():
         sheet[ref]=value
     out=BytesIO();source.save(out);source.close()
     job=upload(planner,'plan',out.getvalue(),'v4.xlsx')
@@ -176,7 +178,7 @@ def test_v4_reimport_after_rejection_recalculates_ap_without_importing_a_decisio
     book=load_workbook(BytesIO(export_bytes(planner,returned['version_id'])))
     assert book.active['AO2'].value==6
     book.active['AO2']=0
-    book.active['AP2']=book.active['AN2']='同意'
+    book.active['AR2']=book.active['AN2']='同意'
     edited=workbook_bytes(book)
     for selected, expected_sea in [([], '10'), ([2], '0')]:
         commit(edited, adjusted_sea_rows=selected)
@@ -185,10 +187,10 @@ def test_v4_reimport_after_rejection_recalculates_ap_without_importing_a_decisio
         assert record['decision'] is None and record['previous_decision']['adjusted_plan']=='6'
         content=export_bytes(planner,returned['version_id'])
         formulas=load_workbook(BytesIO(content),read_only=True)
-        assert formulas.active['AP1'].value=='调整后是否同意' and formulas.active['AP2'].data_type=='f'
+        assert formulas.active['AR1'].value=='调整后是否同意' and formulas.active['AR2'].data_type=='f'
         formulas.close()
         cached=load_workbook(BytesIO(content),data_only=True,read_only=True)
         assert cached.active['AA2'].value==int(expected_sea) and cached.active['AO2'].value==0
-        assert cached.active['AP2'].value==record['table_values']['adjusted_decision']
-        assert '建议增加' in cached.active['AP2'].value
+        assert cached.active['AR2'].value==record['table_values']['adjusted_decision']
+        assert '建议增加' in cached.active['AR2'].value
         cached.close()

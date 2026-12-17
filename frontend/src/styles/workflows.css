@@ -183,9 +183,6 @@
   min-width: 0;
   container: plan-queue / inline-size;
 }
-.batch-table .attention-count {
-  color: var(--ea-warning);
-}
 .stats-strip .stat-icon.coral {
   color: var(--ea-warning);
   background: var(--ea-warning-soft);

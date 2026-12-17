@@ -31,7 +31,7 @@ export function ReviewProgress({ reviewed, total }: Progress) {
         />
         <span aria-hidden="true" style={{ transform: 'scaleX(' + (total ? reviewed / total : 0) + ')' }} />
       </span>
-      <strong key={reviewed}>{percentage}</strong>
+      <strong>{percentage}</strong>
     </div>
   )
 }

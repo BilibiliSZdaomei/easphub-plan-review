@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from sqlalchemy import inspect, text
 from .db import engine, Base, ROOT, DATA, SCHEMA_REVISION
-from .settings import BASE_PATH, DEPLOY_ENV
+from .settings import BASE_PATH
 from .template_assets import WORKBOOK_TEMPLATES
 
 UI_DIR = Path(os.environ.get('PLAN_REVIEW_UI_DIR', str(ROOT/'frontend'/'dist')))
@@ -34,14 +34,15 @@ def check_files():
             raise RuntimeError('storage unavailable')
 
 
-def check_ui():
+def check_ui(build, version):
     html = (UI_DIR/'index.html').read_text(encoding='utf-8')
-    manifest = UI_DIR/'app-build.json'
-    if manifest.exists():
-        if json.loads(manifest.read_text(encoding='utf-8'))['base_path'] != BASE_PATH:
-            raise RuntimeError('frontend prefix mismatch; rebuild image')
-    elif DEPLOY_ENV in ('home', 'company'):
-        raise RuntimeError('frontend build manifest missing')
+    package = json.loads((ROOT/'frontend'/'package.json').read_text(encoding='utf-8-sig'))
+    if build.get('base_path') != BASE_PATH:
+        raise RuntimeError('frontend prefix mismatch; rebuild image')
+    if build.get('version') != version or version != package['version']:
+        raise RuntimeError('application and frontend versions differ')
+    if build['ui_revision'] != package['planReview']['ui_revision']:
+        raise RuntimeError('frontend revision mismatch; rebuild interface')
     assets = re.findall(r'(?:src|href)=["\']([^"\']+/assets/[^"\']+)["\']', html)
     if not assets:
         raise RuntimeError('frontend assets missing')
@@ -50,9 +51,18 @@ def check_ui():
             raise RuntimeError('frontend asset unavailable')
 
 
-def readiness():
+def readiness(version: str) -> tuple[bool, int | None]:
+    # Report the installed UI revision even when it differs from the source.
+    revision = None
     try:
-        check_database(); check_files(); check_ui()
-        return True
+        manifest = UI_DIR/'app-build.json'
+        build = json.loads(manifest.read_text(encoding='utf-8-sig'))
+        if not isinstance(build, dict) or type(build.get('ui_revision')) is not int:
+            return False, None
+        revision = build['ui_revision']
+        check_ui(build, version)
+        check_database()
+        check_files()
+        return True, revision
     except Exception:
-        return False
+        return False, revision

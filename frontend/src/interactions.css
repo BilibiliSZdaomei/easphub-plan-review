@@ -131,7 +131,7 @@
  .drawer .drawer-tabs::before { transition:transform .23s var(--ea-glide); }
  .drawer .drawer-tabs button,.draft-issues .issue-counts button,.draft-issues .issue-groups button,
  .overview-switch button,.plan-shortcuts button,.plan-tool-trigger,.list-toolbar .query-field,
- .stats-strip>button,.quick-row-actions button,.layout-table .plan-quantity,.query-clear,
+ .layout-table .plan-quantity,.query-clear,
  .scope-controls :is(input,select),.list-toolbar select,.material-copy button {
   transition:background-color .14s ease-out,border-color .14s ease-out,color .14s ease-out,box-shadow .15s ease-out;
  }
@@ -144,7 +144,7 @@
  .drawer-tabs button.active,.issue-counts button[aria-expanded=true] { outline:2px solid Highlight; outline-offset:-2px; }
 }
 @media (prefers-reduced-motion:reduce) {
- .stats-strip > button:hover :is(.stat-icon,svg),.queue-open:hover svg,.sign-in__submit:enabled:hover>svg { transform:none; translate:none; }
+ .queue-open:hover svg,.sign-in__submit:enabled:hover>svg { transform:none; translate:none; }
 }
 
 /* Enter on mount, including lazy screens. Never animate a scrolling table or
@@ -161,10 +161,6 @@
  .plan-view.is-focused .plan-table-header,.inbox-controls,.work-records .eff-tabs {
   animation:ea-soft-in .22s var(--ea-glide);
  }
- .stats-strip .stat-icon { animation:ea-heading-in .24s var(--ea-glide) backwards; }
- .stats-strip > :nth-child(2) .stat-icon { animation-delay:35ms; }
- .stats-strip > :nth-child(3) .stat-icon { animation-delay:70ms; }
- .stats-strip > :nth-child(4) .stat-icon { animation-delay:105ms; }
  .inbox-bell b, .query-clear svg, .review-progress-done svg, .save-bar .unsaved-dot {
   animation:ea-settle .25s var(--ea-glide);
  }

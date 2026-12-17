@@ -5,6 +5,8 @@ import re
 from typing import NamedTuple
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
+from .mail_overview import fact_strip, line_count, progress_label, release_totals, revision_summary, summary_facts
+
 
 SENDER_NAME = 'EASPhub 计划审核'
 
@@ -24,7 +26,7 @@ EVENT_COPY = {
         '待领取复审', 'Ready for review',
         '{actor} 提交了补货计划，请领取后开始复审。',
         '{actor} submitted the plan. Claim it to start reviewing.',
-        '领取复审 / Open for review',
+        '打开计划领取 / Open for review',
     ),
     'RESUBMITTED': EventCopy(
         '已重新提交', 'Revised plan ready',
@@ -40,13 +42,13 @@ EVENT_COPY = {
     ),
     'UNCLAIMED_24H': EventCopy(
         '待领取已满 24 小时', 'Unclaimed for 24 hours',
-        '本轮计划提交已满 24 小时，尚未领取。请本仓一位复审员领取处理。',
-        'This submission has been waiting for 24 hours. One warehouse reviewer should claim it.',
-        '领取复审 / Claim review',
+        '本轮提交已满 24 小时，仍待领取。请本仓一位复审员领取，其余同事无需重复处理。',
+        'Unclaimed for at least 24 hours. Only one warehouse reviewer needs to claim it.',
+        '打开计划领取 / Claim review',
     ),
     'IDLE_48H': EventCopy(
-        '复审停留已满 48 小时', 'Review idle for 48 hours',
-        '你负责的计划已连续 48 小时没有复审操作，请继续处理。',
+        '复审已停留 48 小时', 'Idle for 48 hours',
+        '本轮已有 48 小时没有复审操作，请继续处理剩余物料。',
         'Your plan has had no review activity for 48 hours. Please resume the review.',
         '继续复审 / Continue review',
     ),
@@ -58,7 +60,7 @@ EVENT_COPY = {
     ),
     'TRANSFERRED': EventCopy(
         '复审已转交给你', 'Review handed over',
-        '{actor} 已将复审转交给你。已有决定已保留，可在计划中查看交接明细。',
+        '{actor} 将这份计划转交给你，之前的复审决定已保留。',
         '{actor} handed the review to you. Previous decisions are saved in the handover record.',
         '继续复审 / Continue review',
     ),
@@ -104,7 +106,8 @@ def _plan_link(url):
         return None
     try:
         parsed = urlsplit(url)
-        if parsed.scheme in ('http', 'https') and parsed.hostname and parsed.username is None and parsed.password is None:
+        if (parsed.scheme in ('http', 'https') and parsed.hostname and parsed.port != 0
+                and parsed.username is None and parsed.password is None):
             return url
     except ValueError:
         pass
@@ -187,7 +190,7 @@ def _button(action):
 
 
 def _html(copy, title, number, summary, chinese, english, cards, previews, preview_label, note,
-          details, action, link, fallback):
+          details, action, link, fallback, facts, progress, preheader):
     card_rows = []
     for card in cards:
         read_more = ''
@@ -224,19 +227,19 @@ def _html(copy, title, number, summary, chinese, english, cards, previews, previ
     return f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(summary)} · {escape(title)}</title></head>
 <body style="margin:0;padding:0;background:#f4f5f8;color:#20242c;font-family:Arial,'Microsoft YaHei',sans-serif">
-<div style="display:none;font-size:1px;line-height:1px;max-height:0;overflow:hidden;mso-hide:all">{escape(summary)} · {escape(title)} · {escape(chinese)}</div>
+<div style="display:none;font-size:1px;line-height:1px;max-height:0;overflow:hidden;mso-hide:all">{escape(preheader)}</div>
 <table role="presentation" cellpadding="0" cellspacing="0" width="100%" bgcolor="#f4f5f8"><tr><td align="center" style="padding:18px 10px">
 <!--[if mso]><table role="presentation" width="580" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
-<table role="presentation" cellpadding="0" cellspacing="0" width="100%" bgcolor="#ffffff" style="max-width:580px;border:1px solid #dde1e8;border-radius:12px">
+<table role="presentation" cellpadding="0" cellspacing="0" width="100%" bgcolor="#ffffff" style="max-width:580px;border:1px solid #dde1e8;border-radius:12px;table-layout:fixed">
 <tr><td style="padding:16px 22px;border-bottom:1px solid #e6e9ef"><table width="100%" role="presentation"><tr>
 <td style="font-size:23px;color:#24272d;letter-spacing:-1px"><strong>EASP</strong>hub</td>
 <td align="right" style="font-size:12px;color:#586272">计划审核 / Plan review</td></tr></table></td></tr>
-<tr><td style="padding:20px 22px"><p style="margin:0;color:{copy.color};font-size:13px;font-weight:bold">{escape(copy.status)} · <span lang="en">{escape(copy.english_status)}</span></p>
+<tr><td style="padding:20px 22px;overflow-wrap:anywhere;word-break:break-word"><p style="margin:0;color:{copy.color};font-size:13px;font-weight:bold">{escape(copy.status)} · <span lang="en">{escape(copy.english_status)}</span></p>
 <h1 style="margin:8px 0 3px;font-size:22px;line-height:29px;word-break:break-word">{escape(title)}</h1>
 <p style="margin:0;font-size:13px;color:#616a78">{escape(number)}</p>
 <p style="margin:15px 0 3px;line-height:22px;font-size:15px">{escape(chinese)}</p>
 <p lang="en" style="margin:0 0 15px;line-height:20px;font-size:13px;color:#525967">{escape(english)}</p>
-{cards_html}{_button(action) if action else ''}{note_html}{preview_html}
+{fact_strip(facts, copy.color, copy.tint, progress)}{cards_html}{_button(action) if action else ''}{note_html}{preview_html}
 <table width="100%" cellpadding="0" cellspacing="0" style="border-top:1px solid #e6e9ef;margin-top:16px;border-collapse:collapse">{rows}</table>
 </td></tr><tr><td bgcolor="#fafbfc" style="padding:12px 22px;border-top:1px solid #e6e9ef">{footer}</td></tr>
 </table><!--[if mso]></td></tr></table><![endif]--></td></tr></table></body></html>'''
@@ -263,6 +266,8 @@ def render_payload(payload, plan_url=None):
         warehouse = f'{warehouse} ({code})'
     period = _one_line(payload['period'])
     details = [('仓库 / Warehouse', warehouse), ('国家 / Country', country), ('计划周期 / Period', period)]
+    if payload.get('owner_name'):
+        details.append(('计划员 / Planner', _one_line(payload['owner_name'])))
     version = _version_label(payload.get('version_no'))
     reviewed_version = _version_label(payload.get('reviewed_version_no'))
     if version and reviewed_version and reviewed_version != version:
@@ -284,8 +289,23 @@ def render_payload(payload, plan_url=None):
     pending = _count(payload.get('pending_count'), total)
     supervisor = payload.get('recipient_policy') == 'reviewer'
     planner_result = payload.get('recipient_policy') == 'submitter' and event in ('RETURNED', 'RELEASE_RETURN')
+    historical = bool(payload.get('already_resubmitted')) and event in ('RETURNED', 'RELEASE_RETURN')
+    attention = _count(payload.get('attention_count'), total)
+    facts = summary_facts(event, total, reviewed, pending, attention, approved, flagged, excluded)
+    progress = progress_label(reviewed, pending, total) if event in (
+        'IDLE_48H', 'TRANSFERRED', 'REVIEW_NUDGE', 'RESUBMITTED'
+    ) else ''
+    if event in ('APPROVED', 'RELEASE_RETURN'):
+        quantities = release_totals(payload.get('release_quantities'), approved)
+        facts.extend(quantities)
+        if payload.get('release_quantities') and not quantities:
+            details.append(('核准数量 / Quantities', '请核对本轮备料清单 / Check the release list'))
+    if event in ('REVIEW_NUDGE', 'UNCLAIMED_24H', 'IDLE_48H'):
+        since = _event_time(payload.get('waiting_since'))
+        if since:
+            details.append(('等待起点 / Waiting since', since))
     previews = _previews(payload, flagged) if planner_result else []
-    preview_label = f'退回行摘要（{len(previews)}/{flagged}） / Returned line preview'
+    preview_label = f'退回行摘要（{len(previews)}/{flagged}） / Returned line preview' if previews else ''
     # Historical 'reason' could contain private internal text. Only the explicitly shared field is eligible.
     note = _excerpt(payload.get('round_note'), 240) if planner_result else ''
     if event == 'RELEASE_RETURN':
@@ -303,6 +323,13 @@ def render_payload(payload, plan_url=None):
                                if supervisor else '可按本轮备料清单的核准数量下单。 / Order the approved quantities on this round’s release list.')
         revise_instruction = ('计划员修改后重新提交。 / The planner revises and resubmits these lines.'
                               if supervisor else '这些行暂缓下单，修改后重新提交。 / Hold these lines, revise and resubmit.')
+        if historical:
+            return_heading = f'已重新提交 {version} / Resubmitted'
+            revise_instruction = '这次退回已处理，无需根据旧邮件再次修改。 / This revision was submitted. No further edits are needed for this notice.'
+            return_label = '查看最新进度 / View current status'
+            return_link = link
+            summary = (f'放行 {approved} 行 · 退回已处理 / {approved} released · Revision submitted'
+                       if known_split else '放行并退回 · 已重提 / Revision submitted')
         cards = [
             ReleaseCard(release_heading, release_instruction,
                         Action('查看本轮备料清单 / View release list', release_link) if split_links else None, '#216444', '#edf6ef'),
@@ -314,7 +341,13 @@ def render_payload(payload, plan_url=None):
     elif event == 'RETURNED':
         if flagged is not None:
             details.append(('标记需修改 / Flagged for revision', flagged))
-        if reviewed_version and link:
+        if historical:
+            summary = '退回已处理 · 已重新提交 / Revision submitted'
+            copy = copy._replace(status='退回已处理', english_status='Revision submitted')
+            chinese = f'{actor} 曾退回本轮计划。{version} 已重新提交，无需根据旧邮件再次修改。'
+            english = f'{version} has already been resubmitted. No further edits are needed for this notice.'
+            action = Action('查看最新进度 / View current status', link) if link else None
+        elif reviewed_version and link:
             action = Action(copy.action, _section_link(link, 'returned', payload.get('version_id')) or link)
     elif event == 'APPROVED':
         if approved is not None:
@@ -323,40 +356,59 @@ def render_payload(payload, plan_url=None):
             action = Action(copy.action, _section_link(link, 'released', payload.get('version_id')) or link)
     elif event == 'REJECTED' and excluded is not None:
         details.append(('不执行行数 / Lines excluded', excluded))
-    if event == 'REVIEW_NUDGE' and payload.get('state') == 'SUBMITTED':
-        chinese = f'{actor} 提醒你领取这份补货计划。'
-        english = f'{actor} asks you to claim this plan for review.'
-    if event in ('REVIEW_NUDGE', 'IDLE_48H') and payload.get('state') == 'IN_REVIEW' and pending == 0:
-        chinese += ' 全部行已审，请确认终审结果。'
-        english += ' All lines are reviewed. Please finalize the plan.'
-    if event in ('TRANSFERRED', 'RESUBMITTED', 'RETURNED', 'IDLE_48H', 'REVIEW_NUDGE') and reviewed is not None and pending is not None and reviewed + pending == total:
-        details.extend([('已审 / Reviewed', reviewed), ('待审 / Pending review', pending)])
-        if event == 'TRANSFERRED':
-            summary = f'{copy.status} · 待审 {pending} 行 / Handover · {pending} pending'
-            if pending:
+    if event in ('RESUBMITTED', 'UNCLAIMED_24H', 'REVIEW_NUDGE', 'IDLE_48H'):
+        changes = revision_summary(payload.get('changes'), total)
+        if changes:
+            zh, en = changes.split(' / ', 1)
+            chinese += f' 本版{zh}。'
+            english += f' This version has {en}.'
+    if event == 'REVIEW_NUDGE' and (payload.get('state') == 'SUBMITTED'
+                                     or payload.get('recipient_policy') == 'review_pool'):
+        summary = '计划员催单 · 待领取 / Please claim'
+        chinese = f'{actor} 提醒你领取这份补货计划。请先确认当前负责人。'
+        english = f'{actor} asks you to claim this plan. Please check the current assignment first.'
+        action = Action('打开计划领取 / Open for review', link) if link else None
+    elif event in ('REVIEW_NUDGE', 'IDLE_48H', 'TRANSFERRED') and progress:
+        if pending:
+            summary = f'{copy.status} · 待审 {pending} 行 / {copy.english_status} · {pending} pending'
+            if event == 'TRANSFERRED':
                 chinese += f' 请继续处理余下 {pending} 行。'
-                english += f' Review the remaining {pending} lines.'
-            else:
-                chinese += ' 全部行已审，请确认本轮处理结果。'
-                english += ' All lines have a decision. Confirm the outcome of this round.'
+                english += f' Review the remaining {line_count(pending)}.'
+        else:
+            summary = f'待终审 · {copy.status} / Final decision needed'
+            copy = copy._replace(status='待终审', english_status='Final decision needed')
+            prefix = {'TRANSFERRED': f'{actor} 已将本轮转交给你。', 'IDLE_48H': '本轮已停留 48 小时。',
+                      'REVIEW_NUDGE': f'{actor} 提醒你完成本轮处理。'}[event]
+            chinese = prefix + '全部行已审，请确认终审结果。'
+            context = {'TRANSFERRED': f'{actor} transferred this review to you.',
+                       'IDLE_48H': 'There has been no review activity for 48 hours.',
+                       'REVIEW_NUDGE': f'{actor} asks you to complete this review.'}[event]
+            english = context + ' All lines have a decision. Confirm the final outcome in the plan.'
+            action = Action('核对终审结果 / Check final decision', link) if link else None
+            declined = _count(payload.get('declined_count'), total)
+            if declined:
+                chinese += f' 其中 {declined} 行不批准，请核对退回范围。'
+                english += f" Check the {line_count(declined, 'declined ')} before closing this round."
     cumulative = _count(payload.get('released_total'))
     if event in ('APPROVED', 'REJECTED', 'RELEASE_RETURN', 'RETURNED', 'RESUBMITTED') and cumulative:
         details.append(('历次累计已放行 / Released across rounds', cumulative))
         if event in ('RETURNED', 'REJECTED', 'RESUBMITTED'):
             chinese += f' 此前已放行的 {cumulative} 行仍可按原清单备料。'
-            english += f' The {cumulative} previously released lines can still be ordered.'
+            english += f" The {line_count(cumulative, 'previously released ')} can still be ordered."
         if event == 'REJECTED':
-            summary = f'本轮 {total} 行不执行 / {total} lines declined this round'
+            summary = f'本轮 {total} 行不执行 / {line_count(total)} declined this round'
             copy = copy._replace(status='本轮未通过', english_status='Round declined')
         if event == 'APPROVED' and approved is not None and cumulative > approved:
             summary = f'本轮放行 {approved} 行 / {approved} newly released'
             chinese = f'{actor} 已核准本轮 {approved} 行。本次下单请使用本版备料清单，此前放行的 {cumulative - approved} 行已在前次清单中。'
-            english = f'{actor} approved {approved} lines this round. Use this version’s release list for ordering. The other {cumulative - approved} lines were on earlier lists.'
+            english = (f'{actor} approved {line_count(approved)} this round. Use this version’s release list for ordering. '
+                       f'Earlier lists already cover the other {line_count(cumulative - approved)}.')
     if event in ('SUBMITTED', 'RESUBMITTED'):
-        summary = f'{copy.status} · {total} 行 / {copy.english_status} · {total} lines'
-        attention = _count(payload.get('attention_count'), total)
-        if attention is not None:
+        summary = f'{copy.status} · {total} 行 / {copy.english_status} · {line_count(total)}'
+        if attention is not None and event == 'RESUBMITTED':
             details.append(('提交时有提醒 / Flagged at submission', attention))
+    if event == 'CLAIMED':
+        summary = '复审已领取 · 无需操作 / No action needed'
     if event in ('APPROVED', 'REJECTED') and supervisor:
         chinese += ' 此邮件供主管跟进。'
         english += ' This is the supervisor’s copy.'
@@ -364,8 +416,19 @@ def render_payload(payload, plan_url=None):
     if occurred:
         details.append(('操作时间 / Event time', occurred))
 
-    subject = f'{summary} · {market} {period} · {title[:60]} · {number[:64]}'
+    # Keep the action, market and version visible in a narrow inbox. Include the
+    # stable plan number for search even when the plan title is long.
+    zh, _, en = summary.partition(' / ')
+    rounds = (f'{reviewed_version} → {version}' if reviewed_version and version and reviewed_version != version
+              else version or reviewed_version)
+    location = ' '.join(x for x in (market, rounds) if x)
+    subject = ' | '.join((f"{zh} / {en.split(' · ')[0]}", location, _excerpt(title, 32), number[:64]))
+    preheader = ' · '.join([_one_line(payload.get('warehouse_name') or code),
+                            *[f"{k.split(' / ')[0]} {v}" for k, v in facts], chinese])
+
     plain = [f'EASPhub · {copy.status} / {copy.english_status}', f'{title} | {number}', '', chinese, english]
+    if facts:
+        plain.extend(('', '  |  '.join(f'{name} {value}' for name, value in facts)))
     for card in cards:
         plain.extend(('', card.title, card.explanation))
         if card.action:
@@ -383,7 +446,7 @@ def render_payload(payload, plan_url=None):
     plain.extend(('', f'在平台查看计划 / View plan in EASPhub: {link}' if link else fallback))
     return {'sender_name': SENDER_NAME, 'subject': subject, 'text': '\n'.join(plain),
             'html': _html(copy, title, number, summary, chinese, english, cards, previews, preview_label,
-                          note, details, action, link, fallback)}
+                          note, details, action, link, fallback, facts, progress, preheader)}
 
 
 def render_workflow_mail(event, *, plan_number, plan_title, market, warehouse_name,

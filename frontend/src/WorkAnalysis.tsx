@@ -257,8 +257,8 @@ export default function AnalysisPanel({
       )
     : rules
       ? t(
-          '直接批准指有提醒、只保存一次即批准，含例外。以首次留存的海运建议和提交量比较。原建议与初始量相同的行不参与。调整指改量后仍与建议不同。试算采纳按退回后下一版海运量与已保存试算相同计算。',
-          'First-save approval includes exceptions on flagged lines. Compare the first actionable sea suggestion with the submitted quantity. Trial uptake compares saved trials with the next submission.',
+          '直接批准指有提醒、只保存一次即批准，含例外。以首次留存的海运建议和提交量比较。原建议与初始量相同的行不参与。调整指改量后仍与建议不同。重提时所有填写过的运输方式均与调整量一致，才计为采纳。',
+          'First-save approval includes exceptions on flagged lines. Compare the first actionable sea suggestion with the submitted quantity. Trial uptake compares all revised modes with the next submission.',
         )
       : cooperation
         ? t(

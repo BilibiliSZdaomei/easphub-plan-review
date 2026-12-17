@@ -2,7 +2,7 @@ import {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {CheckCircle2, Info, X} from 'lucide-react'
 import {systemMessage, tr} from './i18n'
-import {allowMotion} from './motion'
+import {playMotion} from './motion'
 import {playApprovalConfetti,type ApprovalSide} from './approvalConfetti'
 import './action-feedback.css'
 
@@ -49,10 +49,10 @@ export default function ActionFeedback({message, onDismiss}:{
     const node=track.current
     const ms=remaining.current
     const start='scaleX('+(ms/dwell)+')'
-    node.style.transform=start
+    node.style.transform=paused?start:'scaleX(0)'
     if(paused)return
     const shown=performance.now()
-    const progress=allowMotion()?node.animate([{transform:start},{transform:'scaleX(0)'}],{duration:ms,fill:'forwards'}):null
+    const progress=playMotion(node,[{transform:start},{transform:'scaleX(0)'}],{duration:ms})
     const timer=window.setTimeout(onDismiss,ms)
     return ()=>{
       remaining.current=Math.max(0,ms-performance.now()+shown)

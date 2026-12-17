@@ -6,7 +6,7 @@ from copy import deepcopy
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from .. import releases
+from .. import orders, releases
 from ..db import User, Version, audit, now, uid
 from ..exceptions import approval_status, confirmation, demand, warning_record
 from ..ledger_query import status_groups
@@ -51,6 +51,8 @@ def finalize(db, user, version_id, data):
     message = f"已通过终审，核准 {approved} 行" if approved else f"已整单不批准，{report['total']} 行均不执行"
     ver.state = batch.state = outcome
     ver.finalized_at = at
+    if approved:
+        orders.start_round(db, ver)
     batch.updated_at = at
     audit(
         db,
@@ -119,6 +121,7 @@ def return_batch(db, user, version_id, data):
         releases.ensure_new_materials(db, batch, (r["input"]["material_code"] for r in old.items))
         old.state = releases.SPLIT
         old.finalized_at = now()
+        orders.start_round(db, old)
         rows = deepcopy([r for r in old.items if releases.status(r) in releases.REJECTED])
     else:
         old.state = "RETURNED"

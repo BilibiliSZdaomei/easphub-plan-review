@@ -117,6 +117,9 @@
   background: var(--ea-border);
 }
 .review-category[data-active] { background: var(--ea-selection); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .review-category, .review-stages button { transition: background-color 120ms ease-out; }
+}
 .review-category[data-active]::before, .review-category[data-active] + .review-category::before { background: transparent; }
 .review-filters button {
   display: inline-flex;

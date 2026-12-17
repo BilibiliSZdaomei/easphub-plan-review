@@ -13,14 +13,21 @@ $url = 'http://127.0.0.1:3350/plan-review/'
 New-Item -ItemType Directory -Path $dataPath -Force | Out-Null
 $existing = Get-NetTCPConnection -State Listen -LocalPort 3350 -ErrorAction SilentlyContinue
 if ($existing) {
-    try { $health = Invoke-RestMethod ($url + 'api/v1/health') -TimeoutSec 3 } catch { throw '3350 端口正在被其他程序使用，请先处理端口冲突。' }
+    try { $health = Invoke-RestMethod ($url + 'api/v1/health') -TimeoutSec 3 }
+    catch {
+        if ($_.Exception.Response.StatusCode -eq 503) { throw '服务尚未就绪，请检查界面版本、数据库及启动日志。' }
+        throw '无法识别 3350 端口上的服务，请检查运行状态。'
+    }
     if ($health.app -ne 'plan-review') { throw '3350 端口正在被其他程序使用。' }
     if ($health.demo) {
         throw '旧版演示服务正在运行。请先停止计划审核，再启动账号工作区。'
     } else {
-        $expectedVersion = (Get-Content -LiteralPath (Join-Path $projectPath 'frontend\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version
-        if ($health.version -ne $expectedVersion) { Write-Warning "当前运行 $($health.version)，此目录为 $expectedVersion。切换前请先备份并核对数据。" }
-        Write-Host "计划审核 $($health.version) 已运行  $url"
+        $expected = Get-Content -LiteralPath (Join-Path $projectPath 'frontend\package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+        $runningUI = if ($null -eq $health.ui_revision) { '未知' } else { $health.ui_revision }
+        if ($health.version -ne $expected.version -or $health.ui_revision -ne $expected.planReview.ui_revision) {
+            Write-Warning "当前运行 $($health.version) · UI $runningUI，此目录为 $($expected.version) · UI $($expected.planReview.ui_revision)。请保存工作，核对数据后再重启本机服务。"
+        }
+        Write-Host "计划审核 $($health.version) · UI $runningUI 已运行  $url"
         if (-not $NoBrowser) { Start-Process $url }
         exit 0
     }
@@ -90,7 +97,7 @@ for ($i=0; $i -lt 40; $i++) {
         if ($health.app -eq 'plan-review') {
             $listener = Get-NetTCPConnection -State Listen -LocalPort 3350 | Select-Object -First 1
             @{pid=$listener.OwningProcess;launcher=$created.Id;project=$projectPath;port=3350;url=$url} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dataPath 'server.json') -Encoding UTF8
-            Write-Host "计划审核 $($health.version) 已启动  $url"
+            Write-Host "计划审核 $($health.version) · UI $($health.ui_revision) 已启动  $url"
             if (-not $NoBrowser) { Start-Process $url }
             exit 0
         }

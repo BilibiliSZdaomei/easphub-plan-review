@@ -49,43 +49,55 @@ export default function ReviewForm({
   )
   const reason = decision === 'REJECTED' ? rejectReason : approvalReason
   const [acks, setAcks] = useState<string[]>(previous?.ack_flags || []),
-    [air, setAir] = useState(!!previous?.air_confirmed),
+    [airConfirmed, setAirConfirmed] = useState(!!previous?.air_confirmed),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const initialSea = String(previous?.adjusted_plan ?? '')
-  const [adjusted, setAdjusted] = useState(initialSea),
-    [trial, setTrial] = useState({
-      value: initialSea,
-      message: previous?.adjusted_advice || '',
-      impact: row?.quantity_context?.trial,
-    })
+  const initialAir = String(previous?.adjusted_air ?? '')
+  const [sea, setSea] = useState(initialSea)
+  const [air, setAir] = useState(initialAir)
+  const changed = sea !== initialSea || air !== initialAir
+  const hasAdjustment = sea !== '' || air !== ''
+  const pair = JSON.stringify([trialPath, sea, air])
+  const [trial, setTrial] = useState<{
+    key: string
+    message: string
+    total?: string
+    impact?: NonNullable<RowDetails['quantity_context']>['trial']
+  }>()
+  const payload = { adjusted_plan: sea || null, adjusted_air: air || null }
   useEffect(() => {
-    if (!trialPath || !adjusted || adjusted === initialSea) return
+    if (!trialPath || !hasAdjustment || !changed) return
     const controller = new AbortController()
     const timer = window.setTimeout(async () => {
       try {
-        const result = await api(trialPath, { adjusted_plan: adjusted }, 'POST', undefined, controller.signal)
+        const result = await api(trialPath, { adjusted_plan: sea || null, adjusted_air: air || null }, 'POST', undefined, controller.signal)
         if (!controller.signal.aborted) {
           window.dispatchEvent(new Event('review-trial'))
-          setTrial({ value: adjusted, message: result.advice || '', impact: result.impact })
+          setTrial({ key: pair, message: result.advice || '', total: result.order_total, impact: result.impact })
         }
       } catch (err: any) {
-        if (!controller.signal.aborted) setTrial({ value: adjusted, message: err.message, impact: undefined })
+        if (!controller.signal.aborted) setTrial({ key: pair, message: err.message })
       }
     }, 180)
     return () => {
-      window.clearTimeout(timer)
+      clearTimeout(timer)
       controller.abort()
     }
-  }, [trialPath, adjusted, initialSea])
-  const trialMessage =
-    adjusted === initialSea ? previous?.adjusted_advice : trial.value === adjusted ? trial.message : ''
+  }, [trialPath, changed, hasAdjustment, sea, air, pair])
+  const preview = !changed
+    ? { message: previous?.adjusted_advice, total: previous?.order_total, impact: row?.quantity_context?.trial }
+    : trial?.key === pair ? trial : undefined
+  const declaredSea = String(row?.input.sea_plan_qty ?? 0)
+  const declaredAir = String(row?.input.air_plan_qty ?? 0)
+  const total = hasAdjustment ? preview?.total : previous?.declared_total
+  const unit = row?.quantity_context?.unit || 'pcs'
   const dirty =
-    adjusted !== initialSea ||
+    changed ||
     decision !== initialDecision ||
     reasonCode !== (previous?.reason_code || '') ||
     reason !== (previous?.reason || '') ||
-    air !== !!previous?.air_confirmed ||
+    airConfirmed !== !!previous?.air_confirmed ||
     acks.length !== (previous?.ack_flags?.length || 0) ||
     acks.some((f) => !previous?.ack_flags?.includes(f))
   useEffect(() => {
@@ -93,17 +105,11 @@ export default function ReviewForm({
     return () => onDirty?.(false)
   }, [dirty, onDirty])
   const rejected = decision === 'REJECTED'
-  const mismatch =
-    !!row && !!trialPath && adjusted !== '' && Number(adjusted) !== Number(row.input.sea_plan_qty)
-  const releaseHint =
-    mismatch && !rejected && row
-      ? ' · ' +
-        tr('批准', 'Approve') +
-        ' ' +
-        (row.input.sea_plan_qty ?? '—') +
-        ' ' +
-        (row.quantity_context?.unit || '')
-      : ''
+  const mismatch = !!row && !!trialPath && (
+    (sea !== '' && Number(sea) !== Number(declaredSea)) ||
+    (air !== '' && Number(air) !== Number(declaredAir))
+  )
+  const releaseHint = mismatch && !rejected ? tr(' · 按申报量', ' · As filed') : ''
   const saving = useRef(false)
   const [savingNext, setSavingNext] = useState(false)
   async function confirm(e: FormEvent) {
@@ -117,12 +123,12 @@ export default function ReviewForm({
     try {
       await onConfirm(
         {
-          ...(trialPath && adjusted !== initialSea ? { adjusted_plan: adjusted || null } : {}),
+          ...(trialPath && changed ? payload : {}),
           decision,
           reason: reason.trim(),
           reason_code: !rejected && exceptionCount ? reasonCode : '',
           ack_flags: rejected ? [] : acks,
-          air_confirmed: !rejected && air,
+          air_confirmed: !rejected && airConfirmed,
         },
         next,
       )
@@ -138,36 +144,30 @@ export default function ReviewForm({
       {error && <Notice message={error} tone="error" />}
       {flags.length > 0 && <p className="muted">{flags.map((f) => flagLabels[f] || f).join(' · ')}</p>}
       {trialPath && (
-        <details className="adjustment" open={initialSea ? true : undefined}>
-          <summary>{tr('试算海运数量', 'Try a different sea quantity')}</summary>
-          <label>
-            {tr('调整后海运量', 'Trial sea quantity')} ({row?.quantity_context?.unit || 'pcs'})
-            <input
-              aria-label={tr('调整后海运量', 'Trial sea quantity')}
-              type="number"
-              min="0"
-              step="any"
-              value={adjusted}
-              onChange={(e) => setAdjusted(e.target.value)}
-            />
-          </label>
-          {adjusted !== '' && <output aria-live="polite">{planMessage(trialMessage || '')}</output>}
-          <small>{tr('放行按本次申报数量。', 'Release uses the submitted quantities.')}</small>
+        <details className="adjustment transport-adjustment" open={initialSea || initialAir ? true : undefined}>
+          <summary>{tr('调整海运和空运数量', 'Adjust sea and air quantities')}</summary>
+          <div className="transport-pair">
+            <label>
+              {tr('海运调整后数量', 'Revised sea quantity')}
+              <input aria-label={tr('海运调整后数量', 'Revised sea quantity')} type="number" min="0" step="any"
+                value={sea} placeholder={declaredSea} onChange={(e) => setSea(e.target.value)} />
+            </label>
+            <label>
+              {tr('空运调整后数量', 'Revised air quantity')}
+              <input aria-label={tr('空运调整后数量', 'Revised air quantity')} type="number" min="0" step="any"
+                value={air} placeholder={declaredAir} onChange={(e) => setAir(e.target.value)} />
+            </label>
+          </div>
+          <div className="transport-total" aria-live="polite">
+            <span>{tr('下单总数量', 'Total order quantity')}</span>
+            <strong>{total ?? (hasAdjustment && !preview ? '…' : '—')} {unit}</strong>
+          </div>
+          {hasAdjustment && preview?.message && <output aria-live="polite">{planMessage(preview.message)}</output>}
+          <small>{tr('留空沿用申报量，填 0 取消该项。放行按正式申报量。', 'Blank keeps the declared quantity. Zero cancels that mode. Release uses the declaration.')}</small>
         </details>
       )}
       {mismatch && row && (
-        <TrialComparison
-          row={row}
-          adjusted={adjusted}
-          rejected={rejected}
-          impact={
-            adjusted === initialSea
-              ? row.quantity_context?.trial
-              : trial.value === adjusted
-                ? trial.impact
-                : undefined
-          }
-        />
+        <TrialComparison row={row} sea={sea || declaredSea} air={air || declaredAir} rejected={rejected} impact={preview?.impact} />
       )}
       <fieldset className="review-outcomes">
         <legend>{systemText('本次决定')}</legend>
@@ -241,10 +241,10 @@ export default function ReviewForm({
                           '. ',
                       )
                 const quantity =
-                  mismatch && Number(adjusted) >= 0 && Number.isFinite(Number(adjusted))
+                  mismatch && [sea, air].every((v) => Number(v) >= 0 && Number.isFinite(Number(v)))
                     ? tr(
-                        '请复核试算海运 ' + adjusted + ' ' + u + '，确认后修改申报。',
-                        'Please check trial sea quantity ' + adjusted + ' ' + u + ' and revise if confirmed.',
+                        '请核对海运 ' + (sea || declaredSea) + '、空运 ' + (air || declaredAir) + ' ' + u + '，确认后修改申报。',
+                        'Please check sea ' + (sea || declaredSea) + ' and air ' + (air || declaredAir) + ' ' + u + ' and revise if confirmed.',
                       )
                     : tr('请核对本次申报并补充依据。', 'Please check the request and provide your basis.')
                 setRejectReason(stock + quantity)
@@ -283,7 +283,7 @@ export default function ReviewForm({
             ))}
           {flags.includes('AIR') && (
             <label className="check-row">
-              <input type="checkbox" checked={air} onChange={(e) => setAir(e.target.checked)} />
+              <input type="checkbox" checked={airConfirmed} onChange={(e) => setAirConfirmed(e.target.checked)} />
               <span>{systemText('已单独确认空运必要性')}</span>
             </label>
           )}

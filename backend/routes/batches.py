@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased, defer, load_only
 
 from .. import (
+    orders,
     part_volumes,
     plan_bin,
     plan_overview,
@@ -74,7 +75,9 @@ def batches(ctx=Depends(context, scope="function")):
         for b, v, owner, warehouse, assigned in db.execute(plans)
     ]
     review_reminders.add_nudge_status(db, user, rows)
-    return review_workflow.queue(db, user, rows)
+    review_workflow.queue(db, user, rows)
+    orders.attach(db, rows)
+    return rows
 
 
 @router.get("/plan-management")

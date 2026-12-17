@@ -93,17 +93,31 @@ def transfer(db, user, version_id, data):
     return {"revision": ver.revision, "reviewer_id": target.id, "reviewer_name": target.name}
 
 
-def trial_quantity(row, rule, raw):
-    demand(v4.is_v4(rule.package), "调整后试算仅适用于 V4")
+def _adjustment(raw, mode):
+    if raw in (None, ""):
+        return None
     try:
         quantity = number(raw)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    demand(raw in (None, "") or quantity is not None and quantity >= 0, "调整后海运量须为非负数")
-    value = serial(quantity)
+    demand(quantity is not None and quantity >= 0 and "%" not in str(raw), f"调整后{mode}量须为非负数")
+    return serial(quantity)
+
+
+def preview_adjustments(row, rule, raw_sea, raw_air):
     from ..governance import effective_input
 
-    return value, v4.adjusted_advice(effective_input(row), row["result"], value, rule.package["params"])
+    demand(v4.is_v4(rule.package), "调整后试算仅适用于 V4")
+    sea = _adjustment(raw_sea, "海运")
+    air = _adjustment(raw_air, "空运")
+    item = effective_input(row)
+    advice = v4.adjusted_advice(item, row["result"], sea, rule.package["params"], air)
+    return sea, air, advice, serial(v4.order_total(item, sea, air))
+
+
+def trial_quantity(row, rule, raw):
+    sea, _, advice, _ = preview_adjustments(row, rule, raw, None)
+    return sea, advice
 
 
 def review_interaction(data, selected):
@@ -133,14 +147,15 @@ def review(db, user, version_id, data, *, access=None):
     action = data.get("decision", "APPROVED")
     reset = action == "RESET"
     demand(reset or action in ("APPROVED", "EXCEPTION_APPROVED", "REJECTED", "RETURNED"), "无效审批动作")
+    adjusting = "adjusted_plan" in data or "adjusted_air" in data
     if reset:
-        demand(not data.get("only_pending") and "adjusted_plan" not in data, "取消复审只能用于已审行")
+        demand(not data.get("only_pending") and not adjusting, "取消复审只能用于已审行")
     reason = str(data.get("reason") or "").strip()
     demand(len(reason) <= 2000, "复审备注最多2000字")
     approve = action in ("APPROVED", "EXCEPTION_APPROVED")
     trial_rule = None
-    if "adjusted_plan" in data:
-        demand(len(ids) == 1, "请逐行试算调整后海运量")
+    if adjusting:
+        demand(len(ids) == 1, "请逐行调整海运或空运数量")
         trial_rule = db.get(Rule, ver.rule_id)
     flags_input = data.get("ack_flags", [])
     demand(isinstance(flags_input, list) and all(isinstance(f, str) for f in flags_input), "关注项格式无效")
@@ -183,13 +198,15 @@ def review(db, user, version_id, data, *, access=None):
         }
         previous = {k: v for k, v in (row.get("decision") or {}).items() if k != "reviewed_at"}
         if trial_rule:
-            value, advice = trial_quantity(row, trial_rule, data["adjusted_plan"])
-            if value is not None or row["input"].get("trial_sea_qty") not in (None, ""):
-                decision.update(adjusted_plan=value, adjusted_advice=advice)
-        elif "adjusted_plan" in previous:
-            decision.update(
-                adjusted_plan=previous["adjusted_plan"], adjusted_advice=previous.get("adjusted_advice")
+            prior_sea, prior_air = v4.recorded_adjustments(row)
+            sea, air, advice, _ = preview_adjustments(
+                row, trial_rule, data.get("adjusted_plan", prior_sea), data.get("adjusted_air", prior_air)
             )
+            # Explicit nulls clear imported and returned suggestions, including zero.
+            decision.update(adjusted_plan=sea, adjusted_air=air, adjusted_advice=advice)
+        elif "adjusted_plan" in previous or "adjusted_air" in previous:
+            decision.update({key: previous[key] for key in ("adjusted_plan", "adjusted_air", "adjusted_advice")
+                             if key in previous})
         if previous == decision:
             preserved += 1
             continue

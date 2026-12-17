@@ -42,6 +42,15 @@ def _connection_settings():
     return host, port, mode, sender, user, password
 
 
+def configuration_valid():
+    """Validate local settings only, without contacting the company relay."""
+    try:
+        _connection_settings()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _failure(error, *, after_checkpoint):
     if isinstance(error, smtplib.SMTPAuthenticationError):
         return 'retry', 'SMTP_AUTH'

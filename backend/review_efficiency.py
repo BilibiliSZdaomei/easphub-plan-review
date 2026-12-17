@@ -213,7 +213,7 @@ class ReviewEfficiency:
                         status=current[2] if current else '', mode=current[3] if current else '',
                         edits=len(manual), lag=between(start, manual[0][1]) if manual else None,
                         sample=round(sum(durations),3) if durations else None,
-                        trial=d.get('adjusted_plan') is not None and bool(current and current[0]==d.get('reviewer_id')))
+                        trial=(d.get('adjusted_plan') is not None or d.get('adjusted_air') is not None) and bool(current and current[0]==d.get('reviewer_id')))
             self.total.include(item, timings)
             signals = flags(row)
             if self.focus:

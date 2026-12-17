@@ -12,6 +12,7 @@ from .db import (
     Version,
 )
 from .exceptions import demand
+from .import_adjustments import QUANTITY_RECEIPT_VERSION
 from .jobs import validated_upload
 from .plans import access as plan_access
 from .roles import has_role
@@ -58,7 +59,7 @@ def checked_import_result(db, job):
         and not (
             result.get("plan_quantities_checked")
             and result.get("plan_adjustments_checked")
-            and result.get("quantity_receipt_version") == 2
+            and result.get("quantity_receipt_version") == QUANTITY_RECEIPT_VERSION
         )
     ):
         # Re-read the archived upload; old previews did not retain the user's adjustment cells.

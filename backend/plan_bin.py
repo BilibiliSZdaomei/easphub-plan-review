@@ -7,7 +7,7 @@ from .db import (
     Audit, Batch, Job, MaterialEvent, Notification, NotificationEvent, PlanRedo, PlanUndo,
     User, Version, Warehouse, WorkflowMail, audit, begin_report_snapshot,
 )
-from .models import ReleaseObservation, ReviewVisit
+from .models import OrderEntry, OrderRound, ReleaseObservation, ReviewVisit
 from .exceptions import demand
 from .plan_visibility import TRASHED
 from .roles import has_role
@@ -134,7 +134,7 @@ def purge(db, batches):
         busy = db.scalar(select(model.id).where(predicate, model.state == "RUNNING").limit(1).with_for_update())
         demand(not busy, "相关任务正在处理，请稍后再清空", 409)
         db.execute(delete(model).where(predicate).execution_options(synchronize_session=False))
-    for model in (ReviewVisit, ReleaseObservation, PlanUndo, PlanRedo):
+    for model in (OrderEntry, OrderRound, ReviewVisit, ReleaseObservation, PlanUndo, PlanRedo):
         db.execute(delete(model).where(model.version_id.in_(versions)).execution_options(synchronize_session=False))
     for model in (Notification, WorkflowMail, MaterialEvent, Audit, Version):
         db.execute(delete(model).where(model.batch_id.in_(ids)))

@@ -268,6 +268,13 @@ def test_intervention_denominators_and_return_matching():
     )
     assert observed["missing"] == 1 and observed["covered"] == 2
     assert observed["trialPairs"] == observed["trialAdopted"] == 1
+    uptake = issues([
+        row(returned=True, trial=(None, 0), next=row(qty=(7, 0))),
+        row(returned=True, trial=(5, 2), next=row(qty=(5, 1))),
+        row(returned=True, trial=(5, 2), next=row(qty=(5, 2))),
+        row(returned=True, trial=(5, 0), next=row(qty=(5, None))),
+    ])
+    assert (uptake["trialPairs"], uptake["trialAdopted"]) == (3, 2)
     assert observed["repeated"] == observed["rechecked"] == 1
 
 

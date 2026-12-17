@@ -1,6 +1,6 @@
 # EASPhub 计划审核
 
-[下载正式版 v2.8.0](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.8.0) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
+[下载正式版 v2.9.0](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.0) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
 
@@ -9,6 +9,19 @@
 [下载 64 秒演示视频](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.0/EASPhub-Plan-Review.mp4) · [在线阅读图文手册](docs/guide/v2.7.0/README.md) · [下载手册合集](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.7.0/EASPhub-Guide-v2.7.0-kit.zip)
 
 跟着英国中心仓的 50 行模拟计划，查看[为什么要改量](docs/guide/v2.7.0/README.md#p11)、[如何复审](docs/guide/v2.7.0/README.md#p17)和[放行后按哪一版备料](docs/guide/v2.7.0/README.md#p24)。手册含 29 张界面截图和 6 道练习。
+
+## 核对运行版本
+
+v2.9.0 正式版使用 **UI 106、数据库 0026**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+
+## v2.9.0 · UI 106
+
+**下单管理**　工作台可按放行版本导出未下单余量、批量登记实际海空运数量和撤销误登记。历史放行默认待核对。平台不向 ERP 发单。详见[放行后先下单，再修改退回行](操作手册.md#放行后先下单再修改退回行)。此版本使用数据库 0026，需同步更新应用和数据库。
+
+- 放行并退回后，计划员能同时查看累计放行、待修改和待下单行数。导出待下单清单只列剩余量，下载不登记下单。历史放行先按 ERP 核对。
+- V4 明细分列显示海运调整后数量、空运调整后数量和下单总数量。邮件提醒、重复通知处理和投递状态已更新。
+- 工作台、计划列表和历史记录已移除「需关注」列，物料明细仍可按「需关注」筛选。仓库选择器显示国旗。可在「个人账户 → 系统版本」核对实际加载的 UI 编号。
+- 从 v2.8.0 升级时，保留原业务数据目录，使用相同版本的应用和迁移脚本。升级前请让用户保存改动并暂停操作，升级后核对在审行数和待下单状态。
 
 ## v2.8.0 · UI 98
 
@@ -27,7 +40,7 @@
 
 普通模式和专注模式都恢复了展开的复审工具栏。勾选物料后，「批量复审」、分类卡片和搜索框仍可用。也可从蓝色选择栏点「复审所选」。[查看操作示例](操作手册.md#复审)
 
-从 v2.7.x 升级时，数据库由 0024 迁到 0025，新增 DMS 版本和物料表，保留已有计划。启用邮件时请提前核对收件人，已超时的在审计划也可能触发提醒。Linux 离线安装会停服冷备。请先让复审员保存决定、核对已审行数并暂停操作，升级后刷新页面，再核对计划版本和已审行数。
+从 v2.7.x 升级时，数据库由 0024 经 0025 迁到 0026，保留已有计划。启用邮件时请提前核对收件人，已超时的在审计划也可能触发提醒。Linux 离线安装会停服冷备。请先让复审员保存决定、核对已审行数并暂停操作，升级后刷新页面，再核对计划版本和已审行数。
 
 ### v2.7 系列功能
 
@@ -45,11 +58,11 @@
 
 服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和五份空白 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
 
-下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.8.0/EASPhub-Plan-Review-v2.8.0-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.8.0/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
+下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.0/EASPhub-Plan-Review-v2.9.0-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.0/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.8.0-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.9.0-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh install
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
@@ -64,7 +77,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 
 ## Windows 工作电脑
 
-下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.8.0/PlanReview-v2.8.0-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.8.0`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
+下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.0/PlanReview-v2.9.0-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.0`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
 
 Windows 便携版同一 Windows 用户的数据目录为 `%LOCALAPPDATA%\EASPhubPlanReview\workspace`。更新时先关闭旧版，再启动新版；建议先备份该工作区。要处理公司服务器上的同一份计划，请使用公司的 HTTPS 入口。
 
@@ -94,3 +107,7 @@ ADAPTATION_UI_DIR="$PWD/frontend/dist" python -m pytest -p no:cacheprovider -q t
 ```
 
 [Windows 构建说明](release/windows/BUILD.md) · [Linux 构建脚本](deploy/offline/build-server-release.sh)
+
+## 发布核验
+
+在干净的公开源码检出中，使用 Python 3.12 运行 `python release/verify_sync.py <发布文件目录> --local`，目录中放入 Linux 离线包、Windows 安装包和 SHA256SUMS.txt。发布后去掉 `--local` 再运行一次。脚本调用已登录的 GitHub CLI，核对远端 main、标签、最新正式版及三个附件的大小和 SHA-256。公司服务器的实际运行版本需另外核对。

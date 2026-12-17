@@ -1,10 +1,17 @@
 """Excel formulas shared by the dated template and business-sheet export."""
 
+def order_formula(c):
+    sea, air = c['sea_plan_qty'], c['air_plan_qty']
+    sea_adj, air_adj = c['adjusted_plan'], c['adjusted_air']
+    return (f'=IF(AND({sea}="",{air}="",{sea_adj}="",{air_adj}=""),"",'
+            f'IF({sea_adj}="",{sea},{sea_adj})+IF({air_adj}="",{air},{air_adj}))')
+
+
 def adjusted_formula(c, low, high):
-    stock='('+ '+'.join(c[k] for k in ('on_hand_qty','open_order_net_qty','adjusted_plan','air_plan_qty')) +')'
+    stock='('+ '+'.join(c[k] for k in ('on_hand_qty','open_order_net_qty','order_total')) +')'
     average=f'MAX({c["avg_sales_3m"]},{c["avg_sales_6m"]})'
     status,lo,hi=c['quantity_status'],c['lower'],c['upper']
-    return (f'=IF({c["adjusted_plan"]}="","",IF({status}="免审核","小件免审核",IF({status}="人工审核","用品精品，按市场需求人工判断",'
+    return (f'=IF(AND({c["adjusted_plan"]}="",{c["adjusted_air"]}=""),"",IF({status}="免审核","小件免审核",IF({status}="人工审核","用品精品，按市场需求人工判断",'
             f'IF({status}="待核实","没有装车量，建议核实后备货",IF({status}="数据异常","计划数据异常，请核实",'
             f'IF({stock}<{lo},"备货少，建议增加"&TEXT({lo}-{stock},"#,##0")&"pcs",'
             f'IF({stock}>{hi},"备货多，建议减少"&TEXT({stock}-{hi},"#,##0")&"pcs","备货合理"))))))'

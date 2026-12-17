@@ -9,7 +9,8 @@ from zipfile import ZipFile
 
 COPY = json.loads((Path(__file__).parent / "templates" / "workbook-en.json").read_text("utf-8"))
 HEADERS = COPY["headers"]
-HEADERS.update({'首次审批是否同意':'Initial review decision','计划备注':'Planner notes','未清（在途+在订-缺货）':'Net outstanding quantity',
+HEADERS.update({'海运调整后数量':'Revised sea quantity', '空运调整后数量':'Revised air quantity', '下单总数量':'Total order quantity',
+                '首次审批是否同意':'Initial review decision','计划备注':'Planner notes','未清（在途+在订-缺货）':'Net outstanding quantity',
                 '目标库存---稳态更换率':'Replacement-based stock target','目标库存---销量':'Sales-based stock target'})
 REASONS = {en: zh for zh, en in COPY["reasons"].items()}
 
@@ -116,9 +117,13 @@ def english_workbook(asset, revision, months=()):
                  'B7':'Enter sea in AA and air in AB. Fill at least one; 0 means no order. Net outstanding in W excludes on-hand stock.'}
     if asset.name == 'plan-review-v4-1211.xlsx':
         notes[10] = 'Calculated from FOB USD and unit volume for this material.'
-        notes[39:43] = ['Recorded review decision.', 'Optional trial sea quantity. Air stays as submitted.',
-                        'Calculated advice for the trial quantity. Final approval is recorded separately.', 'Optional notes from the planner.']
-        guide = {**guide,'A1':'V4-1211 plan review guide','A17':'Adjusted advice','B17':'AO previews a different sea quantity. AP shows system advice. Release uses the submitted plan.'}
+        notes[39:43] = ['Recorded review decision.', 'Blank keeps declared sea quantity. Zero cancels sea.',
+                        'Blank keeps declared air quantity. Zero cancels air.', 'Revised sea plus air, before stock.',
+                        'Calculated advice only. Approval uses declared quantities.', 'Optional planner notes.']
+        guide = {**guide, 'A1':'V4-1211 plan review guide', 'A17':'Adjusted advice',
+                 'B6':'K is reference data. AN to AS are optional when importing a plan.',
+                 'B15':'AN records the decision. After return, revise the declaration in AA and AB before submitting again.',
+                 'B17':'AO changes sea and AP changes air. Blank keeps the declaration. AQ is the total, AR the advice. Release uses AA and AB.'}
     output = BytesIO()
     with ZipFile(asset) as source, ZipFile(output, "w") as result:
         for entry in source.infolist():

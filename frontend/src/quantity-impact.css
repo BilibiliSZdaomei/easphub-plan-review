@@ -34,3 +34,18 @@
 .qa-impact{min-width:0;overflow-wrap:anywhere}
 .review-form .modal-actions button{height:auto;white-space:normal;min-height:34px}
 @media(max-width:640px){.qa-impact,.qa-attention{padding:9px}.qa-amounts{gap:4px 10px}}
+.review-form .transport-adjustment {
+  background: var(--ea-base);
+  border: 1px solid var(--ea-border);
+  color: var(--ea-ink);
+  padding: 11px 13px;
+  border-radius: 12px;
+}
+.transport-adjustment summary { font-size: 13px; font-weight: 600; }
+.transport-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(126px,100%),1fr)); gap: 12px; }
+.review-form .transport-pair label { display: grid; gap: 6px; min-width: 0; margin: 12px 0 0; font-size: 12px; }
+.review-form .transport-pair input { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.transport-total { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-top: 12px; padding-top: 9px; border-top: 1px solid var(--ea-border); }
+.transport-total strong { font-size: 16px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.transport-adjustment output, .transport-adjustment small { display: block; margin-top: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+.transport-adjustment small { font-size: 12px; color: var(--soft); }

@@ -53,6 +53,10 @@
   transition: transform 160ms var(--ea-ease);
 }
 .scope-controls .tool-dates[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
+.scope-controls .scope-choice select:open + svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .scope-controls .scope-choice select + svg { transition: transform 160ms var(--ea-ease); }
+}
 .main-content .scope-choice select:hover, .scope-controls .tool-dates:hover:enabled {
   border-color: var(--ea-border-strong);
   background-color: var(--ea-base);
@@ -70,6 +74,76 @@
 .scope-choice option {
   color: var(--ea-ink);
   background: var(--ea-base);
+}
+/* Keep native selection, type-ahead and form semantics. The flag is decorative. */
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  .main-content .scope-choice select.warehouse-picker,
+  .warehouse-picker::picker(select) {
+    appearance: base-select;
+  }
+  /* Size for the longest name so that the period and date filters stay put. */
+  .main-content .scope-controls .scope-choice:has(> .warehouse-picker) {
+    flex-basis: 176px;
+    flex-shrink: 0;
+  }
+  .main-content .scope-controls .scope-choice:has(> .warehouse-picker):lang(en) {
+    flex-basis: 274px;
+  }
+  .main-content .scope-choice select.warehouse-picker { width: 100%; }
+  .warehouse-picker::picker-icon { display: none; }
+  .warehouse-picker::picker(select) {
+    margin-block: 5px;
+    padding: 5px;
+    border-radius: 12px;
+    border: 1px solid var(--ea-border);
+    background: var(--ea-base);
+    box-shadow: 0 10px 34px rgb(22 35 55 / 15%), 0 2px 4px rgb(22 35 55 / 6%);
+    max-block-size: min(460px, 70dvh);
+    max-inline-size: calc(100vw - 16px);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .warehouse-picker option {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 34px;
+    padding: 6px 10px;
+    font: 500 13px/1.4 var(--ea-font);
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .warehouse-picker option[data-flag]::before {
+    content: "";
+    flex: none;
+    width: 20px;
+    height: 15px;
+    border-radius: 2px;
+    background: var(--warehouse-flag) center / contain no-repeat;
+    box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
+  }
+  .warehouse-picker option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--ea-action);
+  }
+  .warehouse-picker option:hover { background-color: var(--ea-hover); }
+  .warehouse-picker option:checked {
+    background-color: var(--ea-action-soft);
+    color: var(--ea-action-hover);
+    font-weight: 600;
+  }
+  .warehouse-picker option:focus-visible {
+    outline: 2px solid var(--ea-action);
+    outline-offset: -2px;
+  }
+  @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+    .warehouse-picker:open::picker(select) { animation: warehouse-open 110ms ease-out; }
+    @keyframes warehouse-open { from { opacity: .48; } }
+  }
+  @media (pointer: coarse) {
+    .warehouse-picker option { min-height: 44px; }
+  }
 }
 .main-content .queue-status { margin-inline-start:auto; }
 .main-content .queue-status select {

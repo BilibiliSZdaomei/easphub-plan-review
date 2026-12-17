@@ -24,7 +24,12 @@ const tabs:[Tab,string][]=[['all','全部'],['unread','未读'],['action','待�
 function historical(n:InboxItem) {
  return !!n.version_seq && !!n.current_seq && n.version_seq < n.current_seq
 }
+function releaseCounts(n:InboxItem) {
+ const text=n.text.startsWith(n.title+' ')?n.text.slice(n.title.length+1):n.text
+ return n.kind==='RETURNED' ? /^已放行 (\d+) 行备料，(\d+) 行退回修改$/.exec(text) : null
+}
 function noticeLabel(n:InboxItem) {
+ if(releaseCounts(n))return tr('放行并退回','Released with returns')
  const label=n.kind==='SUBMITTED' && (n.version_seq??0)>1 ? tr('计划重提','Resubmitted') : systemText(kinds[n.kind])
  return n.version_seq && (n.current_seq??0)>1 ? 'V'+n.version_seq+' · '+label : label
 }
@@ -33,6 +38,12 @@ function detail(n:InboxItem){
  if(historical(n) && n.kind==='SUBMITTED')return tr('本次提交已结束，当前为第 '+n.current_seq+' 版。','This submission is closed. The current version is V'+n.current_seq+'.')
  const text=n.text.startsWith(n.title+' ')?n.text.slice(n.title.length+1):n.text
  if(n.kind==='FINALIZED' && n.state==='PARTIALLY_APPROVED')return tr('历史结案（旧规则），逐行意见可在计划明细中查看。','Closed under previous rules. See plan details for each line decision.')
+ const release=releaseCounts(n)
+ if(release)return tr('本轮新增放行 '+release[1]+' 行，退回修改 '+release[2]+' 行。请在工作台「待下单」核对剩余量。',
+   'Newly released '+release[1]+' lines and returned '+release[2]+' for revision. Check the To order list for balances.')
+ const approved=/^已通过终审，核准 (\d+) 行$/.exec(text)
+ if(approved&&(n.version_seq??0)>1)return tr('本轮新增放行 '+approved[1]+' 行。下单前请在工作台「待下单」核对剩余量。',
+   'Newly released '+approved[1]+' lines this round. Check the To order list for balances before ordering.')
  if(getLanguage()==='en'){
   if(n.kind==='REMINDER'){
    if(text.endsWith(' 提醒你处理「'+n.title+'」的复审'))return 'The planner asks you to follow up on this review.'
@@ -42,11 +53,8 @@ function detail(n:InboxItem){
   if(n.kind==='SUBMITTED' && text==='已提交，等待复审')return 'Submitted and awaiting review.'
   if(n.kind==='CLAIMED' && text.endsWith(' 已领取「'+n.title+'」的复审'))return text.slice(0,-(' 已领取「'+n.title+'」的复审').length)+' claimed this plan for review.'
   if(n.kind==='TRANSFERRED' && text.endsWith(' 将「'+n.title+'」转交给你复审'))return text.slice(0,-(' 将「'+n.title+'」转交给你复审').length)+' transferred this review to you.'
-  const release=/^已放行 (\d+) 行备料，(\d+) 行退回修改$/.exec(text)
-  if(release)return `${release[1]} lines released for ordering, ${release[2]} returned for revision.`
   const returned=/^已整单退回(?:，(\d+) 行需修改)?$/.exec(text)
   if(returned)return returned[1]?'Plan returned. Lines to revise: '+returned[1]+'.':'Plan returned for changes.'
-  const approved=/^已通过终审，核准 (\d+) 行$/.exec(text)
   if(approved)return 'Plan approved. Lines approved: '+approved[1]+'.'
   const rejected=/^已整单不批准，(\d+) 行均不执行$/.exec(text)
   if(rejected)return 'Plan rejected. No lines will be executed ('+rejected[1]+' lines).'

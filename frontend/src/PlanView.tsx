@@ -1292,6 +1292,7 @@ export default function PlanView({
       )}
       {batch.released_count > 0 && (
         <ReleasedLines
+          onOrdersChanged={onUpdate}
           key={'ReleasedLines:' + ver.id}
           batch={batch}
           revise={

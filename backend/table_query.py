@@ -25,7 +25,8 @@ COLUMNS = [
  ('local_abc','本地ABC','enum'),('material_type','物料类型','text'),('large_value_flag','高单价大体积识别','text'),
  *((f'month{i}',f'第{i+1}月销量','number') for i in range(6)),
  ('current_sales','当月销量','number'),('shortage_qty','缺货','number'),('maintenance','保养件','enum'),('small','小件','enum'),
- ('quantity_status','计划是否合理','enum'),('adjusted_plan','调整后计划','number'),
+ ('quantity_status','计划是否合理','enum'),('adjusted_plan','海运调整后数量','number'),
+ ('adjusted_air','空运调整后数量','number'),('order_total','下单总数量','number'),
  ('adjusted_decision','调整后是否同意','enum'),('review_note','备注','text')]
 TYPES={k:t for k,_,t in COLUMNS}
 STATUS={'WITHIN':'合理','BELOW':'偏少','ABOVE':'偏多','ERROR':'数据错误','PENDING':'待补数据','MANUAL':'人工判断','EXEMPT':'免数量审核','UNAVAILABLE':'无法计算','NOT_APPLICABLE':'不适用'}
@@ -86,7 +87,7 @@ def decision_label(decision, version_state=None, return_requested=False):
     return '待复审'
 
 
-def display_row(row, version_state=None):
+def display_row(row, version_state=None, package=None):
     i=effective_input(row);r=row['result'];d=row.get('decision') or {}
     status=r['data_status'] if r['data_status'] in ('ERROR','PENDING') else r['review_mode'] if r['review_mode']!='AUTO' else r['quantity_status']
     values={**i,**r,'status':STATUS.get(status,status),'attention':'；'.join(FLAG_LABELS.get(f,f) for f in r['manual_flags']),
@@ -106,8 +107,15 @@ def display_row(row, version_state=None):
     modes = {'EXEMPT':'免审核','MANUAL':'人工审核'}
     values['quantity_status'] = '待补资料' if r.get('basis_pending') else assessments.get(r['quantity_status'], modes.get(r['review_mode'],'待补资料'))
     values['review_note'] = d.get('reason') or row.get('return_reason')
-    from .v4 import recorded_trial
-    values['adjusted_plan'],values['adjusted_decision']=recorded_trial(row)
+    from . import v4
+    from .numbers import serial
+    sea, air = v4.recorded_adjustments(row)
+    values.update(adjusted_plan=sea, adjusted_air=air, adjusted_decision=None)
+    if r.get('v4_revision') or (package or {}).get('model') == 'V4' or sea is not None or air is not None:
+        from .rules import TURNOVER_DEFAULTS
+        params = (package or {}).get('params') or TURNOVER_DEFAULTS
+        values['order_total'] = serial(v4.order_total(i, sea, air))
+        values['adjusted_decision'] = v4.adjusted_advice(i, r, sea, params, air)
     if r.get('v4_revision') and not r.get('basis_pending') and numeric(r.get('m'))==0:
         values['on_hand_months']=values['future_days']='无销量'
     return values
@@ -115,7 +123,7 @@ def display_row(row, version_state=None):
 def table_item(row, version_state, compact=False, package=None):
     row = with_material_matches(row, package)
     source = effective_input(row)
-    values = display_row(row, version_state)
+    values = display_row(row, version_state, package)
     tags = material_tags(row, source=source)
     if not compact:
         return {**row, 'material_tags':tags, 'input':source, 'table_values':values, 'approval_status':approval_status(row['result'])}
@@ -346,7 +354,7 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
         if not fields:
             rows.append(row)
             continue
-        values={k:r.get(k,i.get(k)) for k in fields} if direct else display_row(row,version_state)
+        values={k:r.get(k,i.get(k)) for k in fields} if direct else display_row(row,version_state,package)
         # The system conclusion cell can show a primary decision and two warnings.
         # Selecting several displayed labels is a union, as for other checklists.
         status_labels=tuple(dict.fromkeys(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v)) if 'status' in fields else ()

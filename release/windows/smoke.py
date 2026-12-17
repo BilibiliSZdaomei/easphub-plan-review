@@ -92,6 +92,7 @@ def smoke(archive, workdir):
                     raise TimeoutError('Desktop health endpoint did not become ready')
                 assert health['version'] == versions['version'] and not health['demo'] and health['database']=='sqlite'
                 ui_manifest = json.loads((app/'frontend'/'dist'/'app-build.json').read_text(encoding='utf-8'))
+                assert health['ui_revision'] == versions['ui_revision']
                 assert ui_manifest['version'] == versions['version'] and ui_manifest['ui_revision'] == versions['ui_revision']
                 page = fetch('').decode()
                 assets = re.findall(r'(?:src|href)="(/plan-review/[^"]+)"',page)
@@ -139,7 +140,13 @@ def smoke(archive, workdir):
                     header_text = {cell.get('r'): ''.join(cell.itertext()) for cell in header}
                     months = ('2025-08','2025-09','2025-10','2025-11','2025-12','2026-01')
                     assert [header_text[column+'1'] for column in 'NOPQRS'] == [month+' 销量' for month in months]
-                    assert len(ElementTree.fromstring(xlsx.read('xl/comments/comment1.xml')).findall('.//{*}comment')) == 43
+                    # The compatibility URL follows the warehouse's active rule (V4 on a fresh install).
+                    assert [header_text[key] for key in ('AO1', 'AP1', 'AQ1', 'AR1', 'AS1')] == [
+                        '海运调整后数量', '空运调整后数量', '下单总数量', '调整后是否同意', '计划备注',
+                    ]
+                    comments = ElementTree.fromstring(xlsx.read('xl/comments/comment1.xml')).findall('.//{*}comment')
+                    assert len(comments) == len(header_text) == 45
+                    assert {c.attrib['ref'] for c in comments} == set(header_text)
                 assert '物料号' in fetch('api/v1/template?kind=standard').decode('utf-8-sig')
                 with zipfile.ZipFile(BytesIO(fetch('api/v1/template?kind=v3&period=2026-02&lang=en'))) as english:
                     assert english.testzip() is None
@@ -153,7 +160,7 @@ def smoke(archive, workdir):
                 fetch('api/v1/sessions/current',headers={'X-CSRF-Token':session['csrf']},method='DELETE')
                 with sqlite3.connect((data/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
                     assert db.execute('SELECT count(*) FROM users').fetchone()[0] == 1
-                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0025',)
+                    assert db.execute('SELECT version_num FROM alembic_version').fetchone() == ('0026',)
                     assert db.execute('SELECT count(*) FROM workflow_mail').fetchone() == (0,)
                     assert db.execute("SELECT json_extract(package,'$.model'), json_extract(package,'$.v4_revision') FROM rules WHERE active=1").fetchall() == [('V4', '2026-12-12')]
             finally:
@@ -189,7 +196,7 @@ def smoke(archive, workdir):
     assert account_rows(data) == account_rows(recovered)
     print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
-                      'template_and_assets':'plan,v2,v3-1130,v4-1211,standard,en','schema':'0025','fresh_rule':'V4-1212',
+                      'template_and_assets':'plan,v2,v3-1130,v4-1211,standard,en','schema':'0026','fresh_rule':'V4-1212',
                       'admin_usage': True,'smtp_status': True,'account_restore':'two imports matched original',
                       'port':port,'size':archive.stat().st_size,
                       'sha256':sha256(archive.read_bytes()).hexdigest()}))

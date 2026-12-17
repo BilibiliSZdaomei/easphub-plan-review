@@ -1,6 +1,7 @@
 import {useContext,useEffect,useRef,useState,type FormEvent} from 'react'
 import {ChevronDown,KeyRound,LogOut,Pencil,UserRound,ChartColumn} from 'lucide-react'
 import {api,APP_BASE} from './api'
+import {planReview, version} from '../package.json'
 import {tr,systemText} from './i18n'
 import {roleNames} from './roles'
 import {Modal,Notice} from './ui'
@@ -97,6 +98,7 @@ function Profile({user,onSaved,onClose,onPassword,onUsage}:{
         </dd></div>
         {supportsTouchFeedback()&&<div><dt><label htmlFor="workflow-haptics">{tr('关键操作振动','Workflow vibration')}</label></dt>
           <dd><input id="workflow-haptics" type="checkbox" checked={haptics} onChange={event=>setHaptics(setTouchFeedback(user.id,event.target.checked))}/></dd></div>}
+        <div><dt>{tr('系统版本','Version')}</dt><dd>v{version} · UI {planReview.ui_revision}</dd></div>
       </dl>
       {codes.length?<details className="profile-access">
         <summary><span>{tr('授权仓库','Warehouse access')}</span><span>{tr(codes.length+' 个仓库',codes.length+(codes.length===1?' warehouse':' warehouses'))}<ChevronDown size={15} aria-hidden="true"/></span></summary>

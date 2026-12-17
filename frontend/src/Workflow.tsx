@@ -231,6 +231,7 @@ type Line = {
   unit: string
   old_unit: string
   trial: string | null
+  trial_air: string | null
   status: string
   reason: string | null
   note: string | null
@@ -344,7 +345,7 @@ export function ReturnChanges({
                     {[
                       tr('物料', 'Part'),
                       tr('上版海 / 空', 'Old sea / air'),
-                      tr('试算海运', 'Trial sea'),
+                      tr('上版调整海 / 空', 'Revised sea / air'),
                       tr('复审意见', 'Feedback'),
                       tr('本版海 / 空', 'New sea / air'),
                       tr('修改结果', 'Response'),
@@ -367,7 +368,7 @@ export function ReturnChanges({
                         )}
                       </td>
                       <td>{qty(i.before, i.old_unit)}</td>
-                      <td>{i.trial ?? '—'}</td>
+                      <td>{i.trial ?? '—'} / {i.trial_air ?? '—'}</td>
                       <td>{i.reason || '—'}</td>
                       <td>{qty(i.after, i.unit)}</td>
                       <td>

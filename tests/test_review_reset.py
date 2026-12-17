@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from backend.db import SessionLocal, Version
+from backend.db import Audit, SessionLocal, Version
 from test_api import P, claim, clients, post, ready
 from test_split_review import ok
 from test_work_records import report
@@ -13,6 +13,22 @@ def open_review(planner, reviewer):
     path = "/versions/" + draft["id"]
     ok(post(planner, path + "/submit", {"revision": draft["revision"]}))
     return batch, path, claim(reviewer, path)
+
+
+def test_legacy_reopen_reports_only_recorded_count(clients):
+    planner, reviewer, _, _ = clients
+    batch, path, version = open_review(planner, reviewer)
+    with SessionLocal.begin() as db:
+        db.add(Audit(
+            action="取消复审", batch_id=batch["id"], version_id=version["id"],
+            user_id=version["reviewer_id"], warehouse=batch["warehouse"], detail={"count": 3},
+        ))
+    trail = ok(reviewer.get(P + path + "/material-trail"))["items"]
+    event, = [item for item in trail if item["action"] == "取消复审"]
+    assert event["affected_count"] == 3 and event["material_count"] == 0
+    code = version["items"][0]["input"]["material_code"]
+    by_code = ok(reviewer.get(P + path + "/material-trail", params={"material_code": code}))
+    assert not any(item["action"] == "取消复审" for item in by_code["items"])
 
 
 def test_reset_selected_part_of_bulk_save_and_rejection_preserves_audit_and_history(clients):

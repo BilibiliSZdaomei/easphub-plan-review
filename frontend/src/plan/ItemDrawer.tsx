@@ -472,7 +472,7 @@ export default function ItemDrawer({
                 <Badge value={row.decision.status} />
                 {row.decision.reason_code && <p>{reasonLabel(row.decision.reason_code)}</p>}
                 {row.decision.reason && <p>{row.decision.reason}</p>}
-                <SavedTrial decision={row.decision} />
+                <SavedTrial decision={{ ...row.decision, adjusted_advice: row.table_values?.adjusted_decision }} />
                 <small>
                   {row.decision.reviewer_name} · {date(row.decision.reviewed_at)}
                 </small>
@@ -490,6 +490,9 @@ export default function ItemDrawer({
                 previous={{
                   ...row.decision,
                   adjusted_plan: row.table_values?.adjusted_plan,
+                  adjusted_air: row.table_values?.adjusted_air,
+                  order_total: row.table_values?.order_total,
+                  declared_total: row.quantity_context?.declared_total,
                   adjusted_advice: row.table_values?.adjusted_decision,
                 }}
                 flags={r.manual_flags}
@@ -702,9 +705,10 @@ export default function ItemDrawer({
 }
 
 function SavedTrial({ decision }: { decision: any }) {
-  return decision?.adjusted_plan == null ? null : (
+  return decision?.adjusted_plan == null && decision?.adjusted_air == null ? null : (
     <p>
-      {tr('海运试算', 'Trial sea quantity')} {fmt(decision.adjusted_plan)} pcs ·{' '}
+      {decision.adjusted_plan != null && <>{tr('海运调整后数量', 'Revised sea quantity')} {fmt(decision.adjusted_plan)} · </>}
+      {decision.adjusted_air != null && <>{tr('空运调整后数量', 'Revised air quantity')} {fmt(decision.adjusted_air)} · </>}
       {planMessage(decision.adjusted_advice || '')}
     </p>
   )

@@ -341,6 +341,32 @@ class Version(Base):
     __mapper_args__ = {"version_id_col": revision}
 
 
+class OrderRound(Base):
+    """Execution is tracked independently of the frozen review version."""
+    __tablename__ = "order_rounds"
+    version_id = Column(STRING, ForeignKey("versions.id"), primary_key=True)
+    revision = Column(Integer, nullable=False)
+    verified = Column(Boolean, nullable=False)
+    counts = Column(JSON, nullable=False)
+
+
+class OrderEntry(Base):
+    __tablename__ = "order_entries"
+    id = Column(STRING, primary_key=True, default=uid)
+    version_id = Column(STRING, ForeignKey("versions.id"), nullable=False)
+    seq = Column(Integer, nullable=False)
+    kind = Column(String(16), nullable=False)
+    actor_id = Column(STRING, nullable=False)
+    actor_name = Column(STRING, nullable=False)
+    created_at = Column(STRING, nullable=False, default=now)
+    order_date = Column(Date)
+    reference = Column(STRING)
+    note = Column(STRING)
+    reverses = Column(STRING, unique=True)
+    lines = Column(JSON, nullable=False)
+    __table_args__ = (UniqueConstraint("version_id", "seq"),)
+
+
 class PlanHistoryEntry(Base):
     __abstract__ = True
     version_id = Column(STRING, ForeignKey("versions.id"), primary_key=True)

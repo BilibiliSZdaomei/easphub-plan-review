@@ -26,6 +26,10 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
         guide=archive.read('xl/worksheets/sheet2.xml').decode()
         assert ('V4-1211' if floor else 'V4-1212') in guide and 'V4-1130' not in guide
         assert xml.count(f'MAX({floor},ROUND(')>=2000
+        assert all(title in xml for title in ('海运调整后数量', '空运调整后数量', '下单总数量'))
+        if lang == 'en':
+            assert all(title in xml for title in ('Revised sea quantity', 'Revised air quantity', 'Total order quantity'))
+        assert '$AO2001' in xml and '$AP2001' in xml and '$AQ2001' in xml
         assert f'MAX({1-floor},ROUND(' not in xml
     data=export_workbook({'items':[row],'metadata':{'版本状态':'DRAFT'},'rule_package':rule.package,'lang':lang})
     for cached in (False, True):
@@ -42,12 +46,14 @@ def test_threshold_template_and_frozen_export(lang, revision, floor):
 def fifty(pkg):
     book=load_workbook(BytesIO(input_book(pkg)))
     s=book.active
+    advice = next(c.column_letter for c in s[1] if c.value == '调整后是否同意')
     for i in range(50):
         n=i+2
+        s[advice+str(n)]='同意'
         for col in range(14,20):
             s.cell(n,col,1)
         for col,value in dict(A=f'{i:06d}',B='普通部件',F='A',H=12000,I=5000,T=0,U=1,V=0,W=0,
-                              X=0.01,Y=6,Z=8,AA=6 if i<42 else 10,AB=0,AN='同意',AP='同意').items():
+                              X=0.01,Y=6,Z=8,AA=6 if i<42 else 10,AB=0,AN='同意').items():
             s[col+str(n)]=value
     buf=BytesIO()
     book.save(buf)

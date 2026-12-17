@@ -72,10 +72,13 @@ def test_unclaimed_all_eligible_then_idle_only_holder_and_resets(clients, smtp, 
     assert scan_due(at + timedelta(hours=24)) == 1
     assert scan_due(at + timedelta(days=5)) == 0
     assert set(deliveries(UNCLAIMED)) == {uid, "extra"}
-    send_next("SUBMITTED")
-    send_next(MANUAL)
+    # The relay was offline until the timeout. Each recipient needs only the new request.
+    assert deliveries("SUBMITTED")[uid].last_error == "NEWER_REMINDER"
+    assert deliveries(MANUAL)[uid].last_error == "NEWER_REMINDER"
     send_next(UNCLAIMED)
     send_next(UNCLAIMED)
+    assert reserve_one() is None
+    assert len(smtp.messages) == 2
     claimed = apply(reviewer, path + "/claim", {"revision": rev})
     with SessionLocal() as db:
         claimed_at = datetime.fromisoformat(db.get(Batch, b["id"]).updated_at)
@@ -182,8 +185,9 @@ def test_idle_at_hundred_percent_needs_final_review_and_no_followup_after_return
     checked = apply(reviewer, path + "/reviews", {"revision": claimed["revision"],
                                               "decision": "APPROVED", "ids": ids})
     assert scan_due(datetime.now(timezone.utc) + timedelta(hours=49)) == 1
-    send_next("SUBMITTED")
+    assert deliveries("SUBMITTED")[uid].last_error == "REVIEW_MOVED"
     send_next(IDLE)
+    assert len(smtp.messages) == 1
     msg = BytesParser(policy=policy.default).parsebytes(smtp.messages[-1])
     assert "请确认终审结果" in msg.get_body(preferencelist=("plain",)).get_content()
     apply(reviewer, path + "/return", {"revision": checked["revision"]})

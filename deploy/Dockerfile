@@ -27,6 +27,7 @@ COPY scripts/serve_container.py scripts/run_worker.py scripts/healthcheck.py scr
 COPY migrations ./migrations
 COPY alembic.ini ./
 COPY deploy/warehouses.example.json ./deploy/warehouses.example.json
+COPY --from=frontend /build/package.json ./frontend/package.json
 COPY --from=frontend /build/dist ./frontend/dist
 USER 10001:10001
 EXPOSE 3350

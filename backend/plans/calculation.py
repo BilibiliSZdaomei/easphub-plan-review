@@ -205,9 +205,9 @@ def plan_result(item, rule, snapshot_id):
     lookup = v4_sources.basis(item, rule) if v4.is_v4(rule.package) else None
     if snapshot_id is not None or item.get("reference_origin"):
         result = calculate(item, rule.package, lookup=lookup)
-        if v4.is_v4(rule.package) and item.get("trial_sea_qty") not in (None, ""):
+        if v4.is_v4(rule.package) and any(item.get(k) not in (None, "") for k in ("trial_sea_qty", "trial_air_qty")):
             result["imported_trial_advice"] = v4.adjusted_advice(
-                item, result, item["trial_sea_qty"], rule.package["params"]
+                item, result, item.get("trial_sea_qty"), rule.package["params"], item.get("trial_air_qty")
             )
         return result
     result = pending_plan_result(item)

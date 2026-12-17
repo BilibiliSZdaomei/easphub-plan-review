@@ -393,7 +393,7 @@ def _legacy_group(base, event, identities, wanted, q, summary, details):
         if wanted is None:
             if event.action in ("下载文件", "创建导出", "完成终审"):
                 reported = d.get("rows")
-            elif event.action in ("添加计划行", "保存行复审", "放行备料"):
+            elif event.action in ("添加计划行", "保存行复审", "取消复审", "放行备料"):
                 reported = d.get("count")
             elif event.action == "转交复审":
                 reported = (d.get("progress") or {}).get("total")

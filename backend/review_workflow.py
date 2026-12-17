@@ -118,6 +118,7 @@ def responses(previous, version):
         "reference_origin",
         "source_update",
         "trial_sea_qty",
+        "trial_air_qty",
         "source_schema",
         "material_code",
         "month_labels",
@@ -164,7 +165,8 @@ def responses(previous, version):
             changed=sorted(fields),
             before=[before.get("sea_plan_qty"), before.get("air_plan_qty")],
             unit=unit(after or before),
-            trial=v4.recorded_trial(a)[0] if a else None,
+            trial=v4.recorded_adjustments(a)[0] if a else None,
+            trial_air=v4.recorded_adjustments(a)[1] if a else None,
             old_unit=unit(before or after),
             reason=old_decision.get("reason")
             or (b or {}).get("return_reason")

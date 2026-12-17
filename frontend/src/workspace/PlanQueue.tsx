@@ -6,6 +6,7 @@ import {
   ChartColumn,
   ChevronDown,
   Plus,
+  ShoppingCart,
   Trash2,
   UserRound,
 } from 'lucide-react'
@@ -13,11 +14,14 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { date, planStateLabel } from '../api'
 import type { Notify } from '../ActionFeedback'
 import { usePlannerApproval } from '../plan/usePlannerApproval'
-import { systemText, tr, useLanguage, warehouseName } from '../i18n'
+import { systemText, tr, useLanguage } from '../i18n'
 import type { InboxPage } from '../NotificationCenter'
 import './home.css'
+import { MotionGroup } from '../MotionGroup'
 import PageNavigator from '../PageNavigator'
 import { DeletePlanButton, PlanBin, PlanConfirmation } from './PlanBin'
+import OrderDesk, { OrderLink } from '../orders/OrderDesk'
+import { pending } from '../orders/orderTypes'
 import { PlannerMetric } from './PlannerMetric'
 import { periodLabel } from '../periods'
 import type { PlanDestination } from '../plan/workflow'
@@ -25,7 +29,7 @@ import PlanOverview from '../PlanOverview'
 import RefreshButton, { type RefreshResult } from '../RefreshButton'
 import SearchField from '../SearchField'
 import { Badge, Empty } from '../ui'
-import WarehouseLabel, { WarehouseSelect } from '../WarehouseLabel'
+import WarehouseLabel, { WarehouseOption, WarehouseSelect } from '../WarehouseLabel'
 import { StageTime } from '../Workflow'
 import UpdateDates from './UpdateDates'
 import { collectQueue, type QueueContext } from './queue'
@@ -65,6 +69,8 @@ export default function PlanQueue({
 }: Props) {
   const { filters, change, clearScope, clearFilters } = queue
   const [bin, setBin] = useState(false)
+  const [ordering, setOrdering] = useState<string | null>(null)
+  const due = useMemo(() => batches.reduce((n, b) => n + (b.orders ? pending(b.orders) : 0), 0), [batches])
   const [removing, setRemoving] = useState<BatchSummary | null>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const admin = user.roles.includes('ADMIN')
@@ -89,7 +95,7 @@ export default function PlanQueue({
     () => collectQueue({ filters, user, view, planner, reviewer, batches }),
     [filters, user, view, planner, reviewer, batches, language],
   )
-  const showResults = showApproval && !bin && !removing && planner && view !== 'history' && !refresh
+  const showResults = showApproval && !bin && ordering === null && !removing && planner && view !== 'history' && !refresh
   usePlannerApproval(user.id, showResults ? pagination.rows : null, notify)
 
   // The inbox also refreshes when returning to a tab. Re-read a stale queue once per result.
@@ -98,11 +104,11 @@ export default function PlanQueue({
     if (!showResults) return
     const result = inboxPreview?.items.find(
       (note) =>
-        note.kind === 'FINALIZED' &&
-        note.state === 'APPROVED' &&
-        batches.some(
-          (b) => b.owner === user.id && b.current_id === note.version_id && b.state !== 'APPROVED',
-        ),
+        (note.kind === 'FINALIZED' || note.kind === 'RETURNED') &&
+        batches.some(b => b.owner === user.id && b.id === note.batch_id &&
+          ((note.current_seq ?? 0) > b.version ||
+           (note.kind === 'FINALIZED' && note.state === 'APPROVED' &&
+            b.current_id === note.version_id && b.state !== 'APPROVED'))),
     )
     if (result && requestedResult.current !== result.id) {
       requestedResult.current = result.id
@@ -115,6 +121,7 @@ export default function PlanQueue({
       <div className="scope-choice" data-active={!!scopeWarehouse || undefined}>
         {!scopeWarehouse && <WarehouseIcon size={16} />}
         <WarehouseSelect
+          className="warehouse-picker"
           aria-label={systemText('统计仓库')}
           value={scopeWarehouse}
           onChange={(e) => change({ scopeWarehouse: e.target.value, scopePeriod: '' })}
@@ -124,9 +131,7 @@ export default function PlanQueue({
             {home ? ' · ' + warehouses.length : ''}
           </option>
           {warehouses.map((w) => (
-            <option key={w.code} value={w.code}>
-              {warehouseName(w.name)}
-            </option>
+            <WarehouseOption key={w.code} warehouse={w} />
           ))}
         </WarehouseSelect>
         <ChevronDown size={14} />
@@ -165,14 +170,14 @@ export default function PlanQueue({
   )
   const homeLabel = tr('计划工作台', 'Plan workspace')
   const totals = home && (
-    <nav className="stats-strip" aria-label={tr('计划分类', 'Plan categories')}>
+    <MotionGroup role="navigation" className="stats-strip" aria-label={tr('计划分类', 'Plan categories')}>
       {categories.map(({ id, label, count }) => (
         <button type="button" key={id} aria-pressed={category === id} onClick={() => change({ category: id })}>
           <span>{label}</span>
           <strong>{count}</strong>
         </button>
       ))}
-    </nav>
+    </MotionGroup>
   )
   function changePage(page: number) {
     change({ page })
@@ -192,6 +197,12 @@ export default function PlanQueue({
         </div>
         {home && scope}
         <div className="actions">
+          {(planner || admin) && (
+            <button className="secondary order-open" onClick={() => setOrdering('')}
+              title={tr('全部可见计划 · 待下单行数', 'Pending lines across all visible plans')}>
+              <ShoppingCart size={16} />{tr('待下单', 'To order')}{due > 0 && <b>{due}</b>}
+            </button>
+          )}
           {planner && (
             <button className="secondary plan-bin-open" onClick={() => setBin(true)}>
               <Trash2 size={15} />{tr('回收站', 'Recycle bin')}
@@ -292,7 +303,6 @@ export default function PlanQueue({
                     <th>{systemText('计划 / 仓库')}</th>
                     <th>{systemText('状态')}</th>
                     <th>{reviewer && view !== 'history' ? systemText('未复审') : systemText('计划行')}</th>
-                    {!home && <th>{systemText('需关注')}</th>}
                     <th>{systemText('更新时间')}</th>
                     <th />
                   </tr>
@@ -318,14 +328,25 @@ export default function PlanQueue({
                               {b.owner !== user.id && <>{b.owner_name} <span>·</span>{' '}</>}
                               {b.number} <span>·</span> <span className="plan-period-version">{periodLabel(b.period, b.period_info?.label)} · V{b.version}</span>
                             </small>
-                            {b.has_release && !b.first_release && <small>{tr('已有放行记录', 'Released lines available')}</small>}
-                            <PlannerMetric batch={b} own={planner && b.owner === user.id} notify={notify} />
+                            {b.has_release && !b.orders && !b.first_release && <small>{tr('已有放行记录', 'Released lines available')}</small>}
+                            <div className="order-status">
+                              <PlannerMetric batch={b} own={planner && b.owner === user.id} notify={notify} />
+                              {b.orders && <>
+                                {b.state === 'RETURNED' && <span>
+                                  {tr('累计放行 ', 'Released ')}{b.orders.total}
+                                  {!!b.summary.return_requested && <> · {tr('待修改 ', 'Revise ')}{b.summary.return_requested}</>}
+                                </span>}
+                                <OrderLink summary={b.orders} open={() => setOrdering(b.id)} />
+                              </>}
+                            </div>
                           </td>
                           <td>
                             <Badge
                               value={b.state}
                               label={
-                                b.state === 'SUBMITTED'
+                                b.state === 'RETURNED' && b.orders && b.orders.latest.seq === b.version - 1
+                                  ? tr('放行并退回', 'Released with returns')
+                                  : b.state === 'SUBMITTED'
                                   ? systemText('待领取')
                                   : finalReady(b)
                                     ? tr('待终审', 'Awaiting final review')
@@ -347,11 +368,6 @@ export default function PlanQueue({
                                 : '—'
                               : b.summary.total}
                           </td>
-                          {!home && <td data-label={systemText('需关注')}>
-                            <span className={b.summary.attention ? 'attention-count mono' : 'mono'}>
-                              {b.summary.attention}
-                            </span>
-                          </td>}
                           <td className="muted">
                             {date(b.updated_at)}
                             <StageTime
@@ -403,7 +419,7 @@ export default function PlanQueue({
                         </tr>
                         {expanded && (
                           <tr className="batch-overview-row">
-                            <td colSpan={home ? 5 : 6} id={'overview-' + b.id}>
+                            <td colSpan={5} id={'overview-' + b.id}>
                               <PlanOverview
                                 key={b.current_id}
                                 version={b.current_id}
@@ -469,6 +485,8 @@ export default function PlanQueue({
           )}
         </section>
       </div>
+      {ordering !== null && <OrderDesk plans={batches} batch={ordering}
+        close={() => setOrdering(null)} changed={() => void load(false)} />}
       {bin && <PlanBin admin={admin} notify={notify} close={() => setBin(false)} refresh={() => void load(true)} />}
       {removing && <PlanConfirmation action={{ kind: 'move', plan: removing }} admin={admin}
         notify={notify} close={() => setRemoving(null)} refresh={() => void load(true)} />}

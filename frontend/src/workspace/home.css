@@ -99,6 +99,16 @@
 .home-queue .stats-strip > button[aria-pressed='true'] {
   color: var(--ea-action);
   font-weight: 620;
+  background: transparent;
+}
+/* Only move the highlight. The buttons and their counts stay in place. */
+.home-queue .stats-strip > button[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
   background: var(--ea-action-soft);
 }
 .home-queue .stats-strip > button[aria-pressed='true'] strong {
@@ -325,27 +335,6 @@
 }
 .main-content:is([data-view="home"],[data-view="history"],[data-view="plans"]) .list-toolbar {
   scroll-margin-block-start: 68px;
-}
-@container overview-queue (min-width:611px) and (max-width:970px) {
-  .home-queue .batch-table .queue-rows>tr:not(.batch-overview-row) {
-    grid-template-columns: minmax(0,1fr) auto auto;
-    grid-template-areas: "plan plan state" "time lines actions";
-  }
-}
-@container overview-queue (max-width:970px) {
-  .home-queue .batch-table td:nth-child(4) {
-    grid-area: time;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .home-queue .batch-table td:nth-child(5) { grid-area: actions; }
-}
-@container overview-queue (max-width:610px) {
-  .home-queue .batch-table .queue-rows>tr:not(.batch-overview-row) {
-    grid-template-columns: minmax(0,1fr) auto;
-    grid-template-areas: "plan plan" "state lines" "time time" "actions actions";
-  }
-  .home-queue .batch-table td:nth-child(4) small { display:inline; margin-inline-start:8px; }
 }
 @container home-queue (max-width:540px) {
   .main-content .home-queue > .panel > .list-toolbar:has(.queue-owner) .query-field {

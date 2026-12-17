@@ -9,7 +9,10 @@ from openpyxl import load_workbook
 from .rules import number, serial
 from .rules import canonical_reason, sales_input_errors
 from .workbook_language import canonical_workbook_header
-from .import_adjustments import ADJUSTED_HEADERS, adjustment_header, note_difference, read_adjusted_quantity
+from .import_adjustments import (
+    ADJUSTED_HEADERS, QUANTITY_RECEIPT_VERSION, TRIAL_HEADERS,
+    adjustment_header, note_difference, read_adjusted_quantity,
+)
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_ROWS = 10000
@@ -174,7 +177,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
 
     def add_item(item, row, sheet, formulas=None, percent=()):
         if plan_upload:
-            for field in (*PLAN_QUANTITIES, 'trial_sea_qty'):
+            for field in (*PLAN_QUANTITIES, *TRIAL_HEADERS):
                 raw = item.get(field)
                 info = (formulas or {}).get(field, {})
                 if raw in (None, ''):
@@ -184,7 +187,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     message = '计划量不能使用百分比，请改为数量格式并核对数值'
                 elif info and (info.get('cached') is None or str(raw).startswith('外部引用公式')):
                     message = str(raw)
-                elif field != 'trial_sea_qty':
+                elif field not in TRIAL_HEADERS:
                     try:
                         value = number(raw)
                         if value is not None and value < 0:
@@ -195,25 +198,28 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                     issues.append({'row':row, 'material_code':str(item.get('material_code') or ''), 'field':field,
                                    'raw_value':str(info.get('formula', raw))[:160], 'message':message,
                                    'repair_hint':'请核对原值，填非负数量，公式先重算并保存'})
-                    if field == 'trial_sea_qty':
+                    if field in TRIAL_HEADERS:
                         item.pop(field, None)
-        raw_adjustment = item.pop('trial_sea_qty', None)
+        revisions = {field: item.pop(field, None) for field in TRIAL_HEADERS}
         normalized = normalize(item, row, sheet, filename, net_mode, kind == "legacy")
         if kind in ("v2", "v3"):
             normalized["source"]["adapter"] = "PLAN-V4-1211" if review_v4 else "PLAN-V3-1130" if review_1130 else "PLAN-" + kind.upper()
-        if normalized['material_code'] and canonical(raw_adjustment) not in (None, ''):
+        for field, raw_adjustment in revisions.items():
+            if not normalized['material_code'] or canonical(raw_adjustment) in (None, ''):
+                continue
+            mode, label = ('sea', '海运') if field == 'trial_sea_qty' else ('air', '空运')
             try:
                 adjusted = read_adjusted_quantity(raw_adjustment)
                 if review_v4:
-                    normalized['trial_sea_qty'] = adjusted
-                normalized['source_values']['trial_sea_qty'] = adjusted
+                    normalized[field] = adjusted
+                normalized['source_values'][field] = adjusted
                 if plan_upload:
                     note_difference(adjusted_quantities, row, normalized['material_code'],
-                                    canonical(item.get('sea_plan_qty')), adjusted, blank_means_zero=kind != 'plan')
+                                    canonical(item.get(mode+'_plan_qty')), adjusted, blank_means_zero=kind != 'plan', mode=mode)
             except ValueError:
-                issues.append({'row': row, 'material_code': normalized['material_code'], 'field': 'trial_sea_qty',
-                               'raw_value': str((formulas or {}).get('trial_sea_qty',{}).get('formula',raw_adjustment))[:160],
-                               'message': '调整后海运量须为非负数', 'repair_hint': '在「调整后计划」填写非负数量或留空，公式请重新计算后保存'})
+                issues.append({'row': row, 'material_code': normalized['material_code'], 'field': field,
+                               'raw_value': str((formulas or {}).get(field,{}).get('formula',raw_adjustment))[:160],
+                               'message': f'调整后{label}量须为非负数', 'repair_hint': f'在「{TRIAL_HEADERS[field][0]}」填写非负数量或留空，公式请重新计算后保存'})
         if kind == "v3" and normalized["material_code"]:
             for error in sales_input_errors(normalized):
                 issues.append({"row": row, "material_code": normalized["material_code"],
@@ -301,8 +307,6 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 indices.update({key:headers.index(label) for key,label in REFERENCE_HEADERS.items() if label in headers})
                 if review_v4:
                     indices.pop('large_value_flag',None)
-                    if '调整后计划' in headers:
-                        indices['trial_sea_qty']=headers.index('调整后计划')
                     if '计划备注' in headers:
                         indices['reason']=headers.index('计划备注')
                 if not plan_upload and kind != "v3" and "备注" in headers:
@@ -319,13 +323,15 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 month_labels = headers[10:16]
             else:
                 indices = {key:headers.index(label) for key,label in source_columns(headers, labels).items()}
-            revised_header = adjustment_header(headers) if plan_upload else None
-            if revised_header:
-                indices['trial_sea_qty'] = headers.index(revised_header)
+            if plan_upload or review_v4:
+                for key, titles in TRIAL_HEADERS.items():
+                    header = adjustment_header(headers, titles)
+                    if header:
+                        indices[key] = headers.index(header)
             for r, row_values in enumerate(rows, 2):
                 formula_cells=next(formula_rows,())
                 formula_values=tuple(cell.value for cell in formula_cells)
-                percent={key for key in (*PLAN_QUANTITIES,'trial_sea_qty')
+                percent={key for key in (*PLAN_QUANTITIES,*TRIAL_HEADERS)
                          if key in indices and indices[key]<len(formula_cells) and
                          '%' in (formula_cells[indices[key]].number_format or '')} if plan_upload else ()
                 if r>MAX_ROWS+1 or len(row_values)>100:raise ValueError("超过10000行或100列限制")
@@ -396,17 +402,20 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
                 raise ValueError("超过100列限制")
             columns = source_columns(headers, labels)
             indices = {key: headers.index(label) for key,label in columns.items()}
-            revised_header = adjustment_header(headers) if plan_upload else None
-            if revised_header:
-                indices['trial_sea_qty'] = headers.index(revised_header)
+            if plan_upload or review_v4:
+                for key, titles in TRIAL_HEADERS.items():
+                    header = adjustment_header(headers, titles)
+                    if header:
+                        indices[key] = headers.index(header)
             for r, source in enumerate(reader, 2):
                 if r > MAX_ROWS+1:
                     raise ValueError("超过10000行限制")
                 if kind == "plan" and not any(value is not None and str(value).strip() for value in source.values()):
                     continue
                 item = {k: source.get(columns.get(k)) if k in columns else None for k in FIELDS}
-                if revised_header:
-                    item['trial_sea_qty'] = source.get(revised_header)
+                for key in TRIAL_HEADERS:
+                    if key in indices:
+                        item[key] = source.get(headers[indices[key]])
                 add_item(item, r, "CSV")
         except UnicodeDecodeError as e:
             raise ValueError("CSV需要使用UTF-8编码") from e
@@ -426,7 +435,7 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
     return {"items": items, "field_positions": indices, "headers": headers, "issues": issues, "file_hash": __import__('hashlib').sha256(data).hexdigest(), "net_mode": net_mode,
             "basis_code": "V4_1211_OPEN" if review_v4 else "V3_1130_OPEN" if review_1130 else {"legacy":"UK0804_NET", "v2":"V2_NET", "v3":"V3_NET"}.get(kind, "STANDARD_"+net_mode), "mapping": mapping, "kind": kind,
             "plan_format": kind if plan_upload else None, "plan_quantities_checked": plan_upload,
-            **({"quantity_receipt_version": 2, "plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}
+            **({"quantity_receipt_version": QUANTITY_RECEIPT_VERSION, "plan_adjustments_checked": True, "adjusted_quantities": adjusted_quantities} if plan_upload else {})}
 
 def legacy_evidence(path):
     data = Path(path).read_bytes()

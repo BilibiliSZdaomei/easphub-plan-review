@@ -99,7 +99,7 @@ class Record:
     note: bool
     qty: tuple
     explanation: tuple
-    trial: object
+    trial: tuple | None
     missing: bool | None
     closed: str
     state: str
@@ -323,7 +323,8 @@ class WorkAnalysis:
                 bool(note),
                 (line.sea, line.air),
                 explanation,
-                amount(decision.get("adjusted_plan")) if rules else None,
+                (amount(decision.get("adjusted_plan")), amount(decision.get("adjusted_air")))
+                if rules and any(decision.get(k) is not None for k in ("adjusted_plan", "adjusted_air")) else None,
                 line.reference_missing,
                 closed,
                 version.state,

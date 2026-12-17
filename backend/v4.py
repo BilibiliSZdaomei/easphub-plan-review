@@ -53,24 +53,40 @@ def turnover_warning(stock, sales, params):
     return None
 
 
-def recorded_trial(row):
+def recorded_adjustments(row):
+    """Old decisions and imports have only a sea adjustment. Never reuse their cached advice."""
     decision = row.get('decision')
     if not decision and row.get('return_requested') and not row.get('updated_return_trial'):
         decision = row.get('previous_decision')
-    decision = decision or {}
-    if 'adjusted_plan' in decision:
-        return decision['adjusted_plan'],decision.get('adjusted_advice')
-    return row['input'].get('trial_sea_qty'),row['result'].get('imported_trial_advice')
+    if decision and ('adjusted_plan' in decision or 'adjusted_air' in decision):
+        return decision.get('adjusted_plan'), decision.get('adjusted_air')
+    return row['input'].get('trial_sea_qty'), row['input'].get('trial_air_qty')
 
 
-def adjusted_advice(item, result, adjusted, params):
-    """AO replaces AA only. AF stays tied to the first assessment, AG is recomputed."""
-    if adjusted in (None,'') or result.get('basis_pending'):
+def adjusted_quantities(item, sea=None, air=None):
+    """Blank preserves that mode's declaration. Zero explicitly cancels that mode."""
+    from .transport import transport_quantities
+    declared = transport_quantities(item)
+    return tuple(base if raw in (None, '') else amount(raw)
+                 for base, raw in zip(declared, (sea, air)))
+
+
+def order_total(item, sea=None, air=None):
+    quantities = adjusted_quantities(item, sea, air)
+    return None if None in quantities else sum(quantities)
+
+
+def adjusted_advice(item, result, adjusted, params, adjusted_air=None):
+    """Recalculate the projection with this version's inputs, limits and turnover thresholds."""
+    if (adjusted in (None, '') and adjusted_air in (None, '')) or result.get('basis_pending'):
         return None
-    sea = amount(adjusted)
-    if sea is None or sea < 0:
-        raise ValueError('调整后海运量须为非负数')
-    stock = sum((amount(item.get(k)) or Decimal(0)) for k in ('on_hand_qty','open_order_net_qty','air_plan_qty')) + sea
+    sea, air = adjusted_quantities(item, adjusted, adjusted_air)
+    for value, label in ((sea, '海运'), (air, '空运')):
+        if value is not None and value < 0:
+            raise ValueError(f'调整后{label}量须为非负数')
+    if sea is None or air is None:
+        return '计划数据异常，请核实'
+    stock = sum((amount(item.get(k)) or Decimal(0)) for k in ('on_hand_qty','open_order_net_qty')) + sea + air
     low, high = amount(result.get('lower')), amount(result.get('upper'))
     if result['data_status'] == 'ERROR':
         message = '计划数据异常，请核实'

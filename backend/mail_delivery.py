@@ -18,8 +18,9 @@ from .review_recipients import can_receive
 from .roles import has_role
 from .workflow_mail_templates import render_payload
 from .workflow_outbox import recover_waiting_addresses
-from .review_reminders import scan_due, still_needed
-from .workflow_smtp import send_workflow_mail, smtp_enabled
+from .review_reminders import scan_due
+from .mail_relevance import revision_already_sent, still_needed
+from .workflow_smtp import configuration_valid, send_workflow_mail, smtp_enabled
 
 router = APIRouter()
 LEASE_SECONDS = 300
@@ -33,7 +34,8 @@ def plan_link(batch_id):
         return None
     try:
         url = urlsplit(address)
-        if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment:
+        if (url.scheme != 'https' or not url.hostname or url.username is not None or url.password is not None
+                or url.query or url.fragment or '\\' in address or url.port == 0):
             return None
         return address.rstrip('/') + '/?' + urlencode({'plan':batch_id})
     except ValueError:
@@ -114,7 +116,9 @@ def reserve_one():
         if not address:
             return None
         try:
-            content = render_payload(item.payload,plan_url=plan_link(item.batch_id))
+            resubmitted = revision_already_sent(db, item)
+            content = render_payload({**item.payload, 'already_resubmitted': resubmitted},
+                                     plan_url=plan_link(item.batch_id))
         except (KeyError,TypeError,ValueError):
             item.state='FAILED'
             item.lease_until=0
@@ -122,7 +126,7 @@ def reserve_one():
             item.last_error='TEMPLATE_INVALID'
             return None
         item.attempts += 1
-        return {'id':item.id,'kind':item.kind,'lease_token':token,'lease_until':stamp+LEASE_SECONDS,
+        return {'id':item.id,'kind':item.kind,'already_resubmitted':resubmitted,'lease_token':token,'lease_until':stamp+LEASE_SECONDS,
                 'message_id':'<'+item.id+'@mail.easphub.invalid>','to':address,
                 'subject':content['subject'],'text':content['text'],'html':content['html'],'sender_name':content['sender_name']}
 
@@ -148,7 +152,9 @@ def mark_sending(message):
         if not address:
             item.attempts -= 1
             return False
-        if address!=message['to']:
+        # A revision might have been submitted while SMTP was negotiating.
+        # Re-render that receipt as a historical result, retaining its original release link.
+        if address!=message['to'] or revision_already_sent(db, item) != message.get('already_resubmitted', False):
             item.attempts -= 1
             item.state='QUEUED'
             item.next_attempt_at=0
@@ -207,10 +213,44 @@ def delivery_loop(stop):
             stop.wait(2)
 
 
+# Restrict diagnostics to fixed categories. Never expose SMTP replies, destinations or message bodies.
+DIAGNOSTIC_CODES = {
+    'SMTP_CONFIG', 'SMTP_AUTH', 'SMTP_REJECTED', 'SMTP_UNCERTAIN', 'SMTP_TEMPORARY', 'TEMPLATE_INVALID',
+}
+
+
+def diagnostics(db, scope):
+    mail = WorkflowMail
+    errors = db.execute(
+        select(mail.state, mail.last_error, func.count(), func.min(mail.next_attempt_at))
+        .where(scope, mail.state.in_(('RETRY', 'FAILED')))
+        .group_by(mail.state, mail.last_error)
+    )
+    issues = []
+    for state, code, count, due in errors:
+        issues.append({'state': state, 'code': code if code in DIAGNOSTIC_CODES else 'OTHER',
+                       'count': count, 'next_retry': due if state == 'RETRY' else None})
+    waiting = db.execute(
+        select(User.name, func.count()).select_from(mail).join(User, User.id == mail.recipient_id)
+        .where(scope, mail.state == 'WAITING_EMAIL')
+        .group_by(User.id, User.name).order_by(func.count().desc(), User.id).limit(9)
+    ).all()
+    return {
+        'configuration_valid': configuration_valid() if smtp_enabled() else False,
+        'plan_link_available': bool(plan_link('0' * 32)),
+        'issues': issues,
+        'missing': [{'name': name, 'count': count} for name, count in waiting[:8]],
+        'more_missing': len(waiting) > 8,
+    }
+
+
 @router.get('/mail-delivery/status')
-def delivery_status(ctx=Depends(context,scope='function')):
-    db,admin=ctx
-    role(admin,'ADMIN')
-    rows=db.execute(select(WorkflowMail.state,func.count()).where(WorkflowMail.warehouse.in_(admin.warehouses))
-                    .group_by(WorkflowMail.state))
-    return {'smtp_configured':smtp_enabled(),'counts':dict(rows.all())}
+def delivery_status(ctx=Depends(context, scope='function'), details: bool = False):
+    db, admin = ctx
+    role(admin, 'ADMIN')
+    scope = WorkflowMail.warehouse.in_(admin.warehouses)
+    rows = db.execute(select(WorkflowMail.state, func.count()).where(scope).group_by(WorkflowMail.state))
+    status = {'smtp_configured': smtp_enabled(), 'counts': dict(rows.all())}
+    if details:
+        status['details'] = diagnostics(db, scope)
+    return status

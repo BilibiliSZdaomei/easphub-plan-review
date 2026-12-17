@@ -8,7 +8,7 @@ type Sums=Record<string,Amount>
 export type Freight={sea:Sums;air:Sums}
 export type Totals=Freight & {rows:number;invalid:number;matched?:number;partial?:boolean;volume?:Amount}
 export type Delta={before:Totals;after:Totals;delta:Freight}
-export type Checks={adopted:number;unexplained:number;conflict_count:number;conflicts:string[];trial_count:number;trials:{code:string;sea:Amount;trial:string;unit:string}[]}
+export type Checks={adopted:number;unexplained:number;conflict_count:number;conflicts:string[];trial_count:number;trials:{code:string;sea:Amount;air:Amount;trial:Amount;trial_air:Amount;unit:string}[]}
 export type Preview=Delta & {mode:string;updated:number;removed:string[];added:string[];carried:number;skipped:number;adopted:number;revision:number;required_count:number;required:{code:string;messages:string[]}[];months:string[];expected_months:string[];blank:Record<string,number>;zeros:Record<string,number>;absent:string[];checks:Checks}
 
 const numberText=(v:Amount,sign:boolean)=>v==null?tr('待核','Check'):(sign&&Number(v)>0?'+':'')+v
@@ -32,8 +32,8 @@ export function QuantityChecks({data}:{data?:Checks}){
   {data.adopted>0&&<p>{tr('导入时采用调整量','Revised at import')} · {data.adopted} {tr('行','lines')}</p>}
   {data.unexplained>0&&<p>{tr('例外批准未填原因','Exceptions without a reason')} · {data.unexplained}</p>}
   {data.conflict_count>0&&<details className="qa-attention"><summary>{tr('库存下限高于上限，需核对标准','Lower limit above upper limit. Check standard')} · {data.conflict_count}</summary><p>{data.conflicts.join(' / ')}</p></details>}
-  {data.trial_count>0&&<details className="qa-attention"><summary>{tr('试算与申报不同，放行按申报量','Trial differs. Release uses the declaration')} · {data.trial_count}</summary>
-    {data.trials.slice(0,limit).map(x=><p key={x.code}>{x.code}　{tr('试算','Trial')} {x.trial}　{tr('申报','Declared')} <b>{x.sea??'—'} {x.unit}</b></p>)}
+  {data.trial_count>0&&<details className="qa-attention"><summary>{tr('调整与申报不同，放行按申报量','Changes differ. Release uses declared quantities')} · {data.trial_count}</summary>
+    {data.trials.slice(0,limit).map(x=><p key={x.code}>{x.code}　{tr('海运','Sea')} {x.sea??0} → {x.trial??x.sea??0}　{tr('空运','Air')} {x.air??0} → {x.trial_air??x.air??0} {x.unit}</p>)}
     {limit<data.trials.length&&<button type="button" className="text-button" onClick={()=>setLimit(n=>n+50)}>{tr('查看更多','Show more')}</button>}
   </details>}
  </>

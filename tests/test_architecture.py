@@ -66,3 +66,32 @@ def test_release_versions_match():
     )
     assert version == package["version"] == lock["version"] == lock["packages"][""]["version"]
     assert re.search(r"^  version: '" + re.escape(version) + r"'\s*$", registration, re.MULTILINE)
+
+def test_installation_instructions_and_migrations_follow_the_release():
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from backend.db import SCHEMA_REVISION
+
+    root = BACKEND.parent
+    info = json.loads((root / "frontend/package.json").read_text("utf-8"))
+    version = info["version"]
+    revision = info["planReview"]["ui_revision"]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "migrations"))
+    head = ScriptDirectory.from_config(config).get_current_head()
+    assert head == SCHEMA_REVISION
+    registration = (root / "deploy/registration.yml").read_text("utf-8-sig")
+    assert f"schema_head: '{head}'" in registration
+    for name in ("deploy/offline/build-server-release.sh", "release/windows/smoke.py"):
+        assert head in (root / name).read_text("utf-8-sig")
+    readme = (root / "README.md").read_text("utf-8-sig")
+    guide = (root / "deploy/offline/服务器Agent.md").read_text("utf-8-sig")
+    windows = (root / "release/windows/README.windows.txt").read_text("utf-8-sig")
+    for doc in (readme, guide):
+        assert f"/releases/download/v{version}/EASPhub-Plan-Review-v{version}-linux-amd64.tar.gz" in doc
+        assert f"/releases/download/v{version}/SHA256SUMS.txt" in doc
+        assert f"UI {revision}" in doc and head in doc
+    assert f"git switch --detach v{version}" in guide
+    assert f"PlanReview-v{version}-Windows-x64.zip" in windows
+    assert f"/releases/download/v{version}/PlanReview-v{version}-Windows-x64.zip" in readme
+    assert f"v{version} · UI {revision}" in (root / "操作手册.md").read_text("utf-8-sig")

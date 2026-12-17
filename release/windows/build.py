@@ -144,7 +144,7 @@ def build(args):
                     if actual != entry.hash.value:
                         raise ValueError(f'Installed wheel file changed: {name}/{entry}')
                     add_file(z, path, 'runtime/Lib/site-packages/'+entry.as_posix())
-            for file in ('alembic.ini', 'deploy/warehouses.example.json', 'scripts/prepare_desktop.py',
+            for file in ('alembic.ini', 'frontend/package.json', 'deploy/warehouses.example.json', 'scripts/prepare_desktop.py',
                          'scripts/bootstrap.py', 'scripts/restore_accounts.py', 'scripts/initialize_classification_catalogs.py',
                          'scripts/import_v4_reference.py', 'scripts/import_part_volumes.py'):
                 add_file(z, source/file, file)

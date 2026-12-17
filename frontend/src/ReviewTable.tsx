@@ -17,6 +17,7 @@ import { useDelayedLoading } from './BrandLoading'
 import ColumnFilterMenu, { describeFilter } from './ColumnFilterMenu'
 import { getLanguage, systemText, tr } from './i18n'
 import {
+  draftOrderTotal,
   withMaterialColumns,
   type Column,
   type Density,
@@ -177,9 +178,9 @@ function columnClass(c: Column) {
     ? 'material-code-col'
     : c.key === 'material_name'
       ? 'material-col'
-      : c.key === 'sea_plan_qty'
+      : ['sea_plan_qty', 'adjusted_plan'].includes(c.key)
         ? 'numeric-col sea-col'
-        : c.key === 'air_plan_qty'
+        : ['air_plan_qty', 'adjusted_air'].includes(c.key)
           ? 'numeric-col air-col'
           : c.type === 'number'
             ? 'numeric-col'
@@ -217,18 +218,21 @@ function MaterialRow({
   // Keep formatted values stable when an editor, selection or dialog changes.
   // Only the interactive cells need live draft values, lock state and callbacks.
   // The column catalog changes on language switch as well as preset changes.
+  const draftTotal = editable && edit && row.table_values && 'order_total' in row.table_values
+    ? draftOrderTotal(row.input, row.table_values, edit)
+    : undefined
   const { marks, values } = useMemo(
     () => ({
       marks: materialMarks(row),
       values: columns.map((c) =>
         c.key === 'material_name' || (editable && ['sea_plan_qty', 'air_plan_qty'].includes(c.key)) ? null : (
           <td key={c.key} className={columnClass(c)} {...c.cell}>
-            {displayValue(row, c)}
+            {displayValue(row, c, draftTotal)}
           </td>
         ),
       ),
     }),
-    [row, columns, editable],
+    [row, columns, editable, draftTotal],
   )
   function control(col: Column) {
     const i = row.input,
@@ -310,10 +314,12 @@ function MaterialRow({
   )
 }
 
-function displayValue(row: any, col: Column) {
+function displayValue(row: any, col: Column, draftTotal?: number | null) {
   const i = row.input,
-    v = row.table_values?.[col.key],
+    v = col.key === 'order_total' && draftTotal !== undefined ? draftTotal : row.table_values?.[col.key],
     d = row.decision
+  if (col.key === 'adjusted_decision' && v && draftTotal !== undefined && draftTotal !== Number(row.table_values.order_total))
+    return <span className="muted">{tr('保存后重算', 'Recalculates on save')}</span>
   if (col.key === 'material_code')
     return (
       <span className="material-code-value" title={i.material_code}>
@@ -757,10 +763,12 @@ export default function ReviewTable({
                                 )
                               : c.key === 'adjusted_decision' && ver.rule?.model === 'V4'
                                 ? tr(
-                                    '按调整后海运量重算的系统建议。实际决定见「首次审批是否同意」。',
-                                    'System advice for the trial sea quantity. See Initial review decision for the signed outcome.',
+                                    '按调整后的海运和空运数量重算的系统建议。实际决定见「首次审批是否同意」。',
+                                    'Advice for the revised sea and air quantities. See Initial review decision for the signed outcome.',
                                   )
-                                : c.label + systemText(' · 切换排序')) + (movable ? ' · ' + dragHint : '')
+                                : c.key === 'order_total'
+                                  ? tr('按调整后的海运和空运合计，留空沿用申报量。正式放行按申报量。', 'Revised sea plus air. Blank keeps the declaration. Release uses the declared quantities.')
+                                  : c.label + systemText(' · 切换排序')) + (movable ? ' · ' + dragHint : '')
                           }
                           aria-label={systemText('排序 ') + c.label}
                         >

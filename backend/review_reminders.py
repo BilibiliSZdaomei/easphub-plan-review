@@ -13,11 +13,8 @@ from .exceptions import demand
 from .review_recipients import claim_audience, eligible_reviewer, review_pool
 from .workflow_outbox import enqueue
 from .workflow_smtp import smtp_enabled
+from .mail_relevance import IDLE, MANUAL, REMINDERS, UNCLAIMED, still_needed
 
-UNCLAIMED = "UNCLAIMED_24H"
-IDLE = "IDLE_48H"
-MANUAL = "REVIEW_NUDGE"
-REMINDERS = (MANUAL, UNCLAIMED, IDLE)
 WAIT = timedelta(hours=24)
 QUIET = timedelta(hours=48)
 
@@ -150,24 +147,3 @@ def scan_due(at=None):
                 if not db.get(NotificationEvent, key):
                     raise
     return created
-
-
-def still_needed(db, item):
-    if item.kind not in REMINDERS:
-        return True
-    current = db.execute(select(Batch.state, Version.reviewer_id, Version.revision)
-                         .join(Version, Version.id == Batch.current_id)
-                         .where(Batch.id == item.batch_id, Version.id == item.version_id,
-                                Batch.state == Version.state)).one_or_none()
-    if not current or current.state != item.payload["state"]:
-        return False
-    if current.state == "SUBMITTED":
-        return True
-    if current.state != "IN_REVIEW" or current.revision != item.payload.get("reminder_revision"):
-        return False
-    if current.reviewer_id == item.recipient_id:
-        return True
-    if item.kind == MANUAL and item.payload.get("recipient_policy") == "review_pool":
-        assignee = db.get(User, current.reviewer_id) if current.reviewer_id else None
-        return not eligible_reviewer(assignee, db.get(Batch, item.batch_id))
-    return False

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readView, viewColumns, viewPreferenceKey } from './tableViews.ts'
+import { draftOrderTotal, readView, viewColumns, viewPreferenceKey } from './tableViews.ts'
 
 const quick = { preset: 'quick', columns: [] }
 const full = { preset: 'all', columns: [] }
@@ -27,10 +27,38 @@ test('existing custom and inventory layouts carry over without resetting columns
   )
 })
 
+test('only legacy custom layouts showing the prior adjustment receive the two new columns', () => {
+  const prior = { preset: 'custom', columns: ['material_name', 'adjusted_plan', 'lower'] }
+  const legacy = { 'plan-columns-v4-a': prior }
+  assert.deepEqual(readView('a', storage(legacy)).columns, [
+    'material_name', 'adjusted_plan', 'adjusted_air', 'order_total', 'lower',
+  ])
+  assert.deepEqual(readView('a', storage({ 'plan-columns-v4-a': full })), full)
+  assert.deepEqual(readView('a', storage({ ...legacy, [viewPreferenceKey('a')]: prior })), prior)
+  assert.deepEqual(readView('a', storage({ 'plan-columns-v4-a': custom })), custom)
+  const v3Columns = [{ key: 'adjusted_plan' }, { key: 'lower' }]
+  assert.deepEqual(viewColumns(quick, v3Columns, '', 'review'), [
+    'material_code', 'material_name', 'lower', 'adjusted_plan',
+  ])
+})
+
+test('draft order preview follows only unadjusted modes and keeps explicit zero', () => {
+  const base = { sea_plan_qty: '10', air_plan_qty: '2' }
+  assert.equal(draftOrderTotal(base, {}, { air_plan_qty: '5' }), 15)
+  assert.equal(draftOrderTotal(base, { adjusted_plan: '6' }, { air_plan_qty: '5' }), 11)
+  assert.equal(draftOrderTotal(base, { adjusted_air: 0 }, { sea_plan_qty: '7' }), 7)
+  assert.equal(draftOrderTotal(base, { adjusted_plan: '6', adjusted_air: '0' }, { sea_plan_qty: '1' }), 6)
+  assert.equal(draftOrderTotal(base, {}, { sea_plan_qty: '', air_plan_qty: '0' }), 0)
+  assert.equal(draftOrderTotal(base, {}, { sea_plan_qty: '', air_plan_qty: '' }), null)
+  for (const bad of ['-2', 'NaN', '1e100', '2%']) {
+    assert.equal(draftOrderTotal(base, {}, { air_plan_qty: bad }), null)
+  }
+})
+
 test('both roles keep material identity and the relevant quantities in view', () => {
   const identity = ['material_code', 'material_name']
   const common = [...identity, 'status', 'sea_plan_qty', 'air_plan_qty']
-  const review = ['lower', 'upper', 'adjusted_plan', 'decision']
+  const review = ['lower', 'upper', 'adjusted_plan', 'adjusted_air', 'order_total', 'decision']
   const plan = ['future_qty', 'attention', 'reason']
   const columns = [...common, ...review, ...plan, 'on_hand_qty', 'vehicle_model', 'review_note'].map(
     (key) => ({ key, sheet: ['vehicle_model', 'on_hand_qty'].includes(key) }),

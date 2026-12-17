@@ -48,9 +48,13 @@ def issues(rows):
             if r.next.state in FINISHED:
                 counts["rechecked"] += 1
                 counts["repeated"] += r.next.returned
-            if r.trial is not None and r.next.qty[0] is not None:
-                counts["trialPairs"] += 1
-                counts["trialAdopted"] += r.next.qty[0] == r.trial
+            if r.trial is not None:
+                # Earlier records supplied the proposed sea quantity alone.
+                modes = r.trial if isinstance(r.trial, (tuple, list)) else (r.trial, None)
+                pairs = [(value, actual) for value, actual in zip(modes, r.next.qty) if value is not None]
+                if pairs and all(actual is not None for _, actual in pairs):
+                    counts["trialPairs"] += 1
+                    counts["trialAdopted"] += all(value == actual for value, actual in pairs)
     return dict(**base(rows), **counts)
 
 

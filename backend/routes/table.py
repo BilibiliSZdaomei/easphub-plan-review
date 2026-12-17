@@ -268,7 +268,10 @@ def plan_column_options(
     # Choices contain only JSON primitives. Avoid recursively re-encoding every
     # field of up to 10,000 entries before writing the response.
     tags = Counter() if column == "material_name" else None
-    package = db.get(Rule, version.rule_id).package if tags is not None or "material_name" in column_filters else None
+    needs_rule = column in ("material_name", "adjusted_decision") or any(
+        key in column_filters for key in ("material_name", "adjusted_decision")
+    )
+    package = db.get(Rule, version.rule_id).package if needs_rule else None
     result = {"options": column_choices(
         version.items, column, q, filter, column_filters, version.state, package=package, tag_counts=tags
     )}
@@ -309,12 +312,16 @@ def adjusted_preview(version_id: str, row_id: str, data: dict, ctx=Depends(conte
     rule = db.get(Rule, ver.rule_id)
     row = next((r for r in ver.items if r["id"] == row_id), None)
     demand(row is not None, "本版本没有这条计划行", 404)
-    amount, advice = plan_review.trial_quantity(row, rule, data.get("adjusted_plan"))
+    amount, air, advice, total = plan_review.preview_adjustments(
+        row, rule, data.get("adjusted_plan"), data.get("adjusted_air")
+    )
     details = qr.line_context(db, ver, row, rule)
     return {
         "adjusted_plan": amount,
+        "adjusted_air": air,
+        "order_total": total,
         "advice": advice,
-        "impact": qr.trial_summary(row, amount, details["pack_cm3"]),
+        "impact": qr.trial_summary(row, amount, details["pack_cm3"], air),
     }
 
 
@@ -343,7 +350,9 @@ def select_rows(
                     sort_direction,
                     reviewing=has_role(user, "REVIEWER") and ver.state in ("SUBMITTED", "IN_REVIEW"),
                     version_state=ver.state,
-                    package=db.get(Rule, ver.rule_id).package if "material_name" in column_filters else None,
+                    package=db.get(Rule, ver.rule_id).package
+                    if sort_key == "adjusted_decision" or any(k in column_filters for k in ("material_name", "adjusted_decision"))
+                    else None,
                     snapshot=read_snapshot(db, ver),
                 )
             ]

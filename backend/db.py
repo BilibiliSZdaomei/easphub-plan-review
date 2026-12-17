@@ -48,7 +48,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .settings import data_directory, database_url
 
-SCHEMA_REVISION = "0025"
+SCHEMA_REVISION = "0026"
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = data_directory()

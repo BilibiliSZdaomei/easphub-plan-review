@@ -42,7 +42,9 @@ def prepare_plan_import(db, batch, ver, j, result, data):
     demand(pending_input or not skipped, "文件中的物料均已放行，当前修改稿已保留")
     choices = available_adjustments(result, released_codes)
     try:
-        adopted = selected_adjustments(choices, data.get("adjusted_sea_rows"))
+        by_mode = {transport: selected_adjustments(choices, data.get(f"adjusted_{transport}_rows"), transport)
+                   for transport in ("sea", "air")}
+        adopted = set(by_mode["sea"]) | set(by_mode["air"])
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     previous = {row["input"]["material_code"]: row for row in ver.items}
@@ -74,17 +76,22 @@ def prepare_plan_import(db, batch, ver, j, result, data):
                     if not plan.get(key) and old["input"].get(key):
                         inp[key] = old["input"][key]
         inp["plan_source"] = {**plan["source"], "job_id": j.id, "sha256": result["file_hash"]}
-        supplied_trial = plan["source_values"].get("trial_sea_qty")
-        if not full and rule.package.get("model") == "V4" and supplied_trial is not None:
-            inp["trial_sea_qty"] = supplied_trial
         source_row = plan["source"]["row"]
-        if source_row in adopted:
-            inp["sea_plan_qty"] = adopted[source_row]
-            inp["plan_source"]["sea_column"] = "调整后计划"
-            # The original sea formula describes the old quantity, not the adopted adjustment.
-            imported_formulas.pop("sea_plan_qty", None)
-            if full and inp.get("source_formulas"):
-                inp["source_formulas"].pop("sea_plan_qty", None)
+        has_adjustments = False
+        for transport, title in (("sea", "调整后计划"), ("air", "空运调整后数量")):
+            trial_key = f"trial_{transport}_qty"
+            supplied = plan["source_values"].get(trial_key)
+            if supplied is not None:
+                has_adjustments = True
+                if not full and rule.package.get("model") == "V4":
+                    inp[trial_key] = supplied
+            if source_row in by_mode[transport]:
+                key = f"{transport}_plan_qty"
+                inp[key] = by_mode[transport][source_row]
+                inp["plan_source"][transport + "_column"] = title
+                imported_formulas.pop(key, None)
+                if full and inp.get("source_formulas"):
+                    inp["source_formulas"].pop(key, None)
         if full:
             inp["source"] = dict(inp["plan_source"])
         inp.pop("plan_source_formulas", None)
@@ -113,7 +120,7 @@ def prepare_plan_import(db, batch, ver, j, result, data):
             ) and not changed_fields(old["result"], row["result"], ("input_hash",)):
                 row["decision"] = deepcopy(old["decision"])
         if old.get("return_requested") and rule.package.get("model") == "V4":
-            if supplied_trial is not None or (not full and old.get("updated_return_trial")):
+            if has_adjustments or (not full and old.get("updated_return_trial")):
                 row["updated_return_trial"] = True
         for key in ("return_requested", "return_reason", "previous_decision"):
             if old.get(key):

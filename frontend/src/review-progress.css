@@ -46,7 +46,15 @@
 }
 .review-progress-meter[data-complete] { --progress-color: var(--ea-success); }
 .review-progress-label { font-size: 13px; font-weight: 550; color: var(--ea-ink); }
-.review-progress-meter strong { color: var(--progress-color); font-size: 16px; line-height: 1.25; font-weight: 650; }
+.review-progress-meter strong {
+  /* Reserve the widest label (>99.9%) so a decision never resizes the track. */
+  min-inline-size: calc(3ch + 2em);
+  text-align: center;
+  color: var(--progress-color);
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 650;
+}
 .review-track {
   position: relative;
   flex: 1 1 0;
@@ -69,9 +77,8 @@
   border-radius: inherit;
 }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .review-track > span { transition: transform .32s var(--ea-glide), background-color .2s ease; }
-  .review-progress-meter strong { animation: review-update .24s var(--ea-glide); }
-  @keyframes review-update { from { opacity: .65; transform: translateY(3px); } }
+  .review-track > span { transition: transform .22s var(--ea-glide), background-color .18s ease; }
+  .review-progress-meter strong { transition: color .18s ease; }
 }
 .review-progress-row .qa-handoff { flex: 0 1 auto; padding-block: 2px; gap: 3px 12px; }
 .review-progress-row .qa-handoff > :is(span,b) { white-space: nowrap; }

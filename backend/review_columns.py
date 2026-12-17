@@ -94,8 +94,19 @@ def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_
         if not english and re.fullmatch(r'\d{4}-\d{2} 销量',title):
             english = title[:7]+' sales'
         result[key] = {'key':key,'label':title,'type':types[key],'sheet':True,'english':english}
+    if kind == 'v4':
+        keys = ('adjusted_plan','adjusted_air','order_total')
+        titles = dict(template)
+        for key in keys:
+            result[key].update(label=titles[key], english=HEADERS[titles[key]])
+        order = [key for key in result if key not in keys[1:]]
+        i = order.index('adjusted_plan') + 1
+        order[i:i] = keys[1:]
+        result = {key:result[key] for key in order}
     other_basis = 'net_supply_before_plan' if kind in ('v3_1130','v4') else 'open_order_net_qty'
     for key, label, data_type in columns:
+        if kind != 'v4' and key in ('adjusted_air','order_total'):
+            continue
         if key not in result and key != other_basis:
             result[key] = {'key':key,'label':label,'type':data_type,'sheet':False}
     return list(result.values())

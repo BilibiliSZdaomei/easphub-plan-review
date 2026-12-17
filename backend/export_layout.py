@@ -32,6 +32,7 @@ FIELDS_BY_HEADER.update({'是否是重点车型':'is_key_model', '库存+在途-
     '建议延迟补货':'delay_replenishment', '周转预警':'turnover_warning', '下限':'lower',
     '上限':'upper', '保养件':'maintenance', '小件':'small', '计划是否合理':'quantity_status',
     '首次审批是否同意':'decision','计划备注':'reason','审批建议':'advice', '审批是否同意':'decision', '调整后计划':'adjusted_plan',
+    '海运调整后数量':'adjusted_plan', '空运调整后数量':'adjusted_air', '下单总数量':'order_total',
     '调整后是否同意':'adjusted_decision', '备注':'review_note'})
 FIELDS_BY_HEADER.update({v:k for k,v in V2_HEADERS.items()})
 FIELDS_BY_HEADER.update({v:k for k,v in V3_1130_HEADERS.items()})
@@ -232,6 +233,16 @@ def row_style(sheet, style):
     return sample._style
 
 
+def with_adjustments(columns):
+    # Old V4 uploads contain only AO. Replace that group in place even on re-export.
+    fields = ('adjusted_plan', 'adjusted_air', 'order_total')
+    template = {c.field: c for c in standard_layout('v4').columns}
+    anchor = next((i for i,c in enumerate(columns) if c.field in fields), len(columns))
+    remaining = [c for c in columns if c.field not in fields]
+    remaining[anchor:anchor] = [template[k] for k in fields]
+    return remaining
+
+
 def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, literal, outcome_columns, november_30=False):
     layout,kind,description,original = select_layout(payload,files,v3,v2,november_30)
     main = wb.create_sheet(layout.title,0)
@@ -262,6 +273,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         computed={'future_qty','on_hand_months','future_days','delay_replenishment','turnover_warning','lower','upper',
                   'maintenance','small','quantity_status','advice','decision','adjusted_plan','adjusted_decision','review_note'}
         display_columns.extend(c for c in standard_layout(kind).columns if c.field in computed-visible)
+    if kind == 'v4':
+        display_columns = with_adjustments(display_columns)
     if kind == 'plan':
         visible={c.field for c in display_columns}
         display_columns.extend(c for c in standard_layout('plan').columns
@@ -287,7 +300,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         if isinstance(title,(date,datetime)): cell.value=title
         else: literal(cell,title)
         cell._style=row_style(main,col.header_style)
-        if key == 'adjusted_plan':
+        if kind != 'v4' and key == 'adjusted_plan':
             cell.comment = Comment('调整后的海运数量。计划员重新导入时，选择“采用全部调整量”或逐行勾选后，才会更新正式海运计划。\nRevised sea quantity. Choose the revisions to apply when reimporting the plan.', '计划审核')
         elif key == 'material_tags':
             cell.comment = Comment('本版物料名称下的特殊标签，多个标签用顿号分隔。可用文本筛选中的“包含”查找单个标签。空白表示无标签。','计划审核')
@@ -314,15 +327,23 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
     future_refs = {columns[k]:positions[k] for k in ('on_hand_qty','net_supply_before_plan','sea_plan_qty','air_plan_qty') if k in positions}
     for index,row in enumerate(payload['items'],2):
         inp=effective_input(row)
+        if kind=='v4':
+            from .v4 import recorded_adjustments
+            trial_sea, trial_air = recorded_adjustments(row)
         if layout.row_height: main.row_dimensions[index].height=layout.row_height
         for j,(col,style) in enumerate(zip(display_columns,styles),1):
             key=col.field
             cell=main.cell(index,j)
             cell._style=style
             audit=ws[f'{columns[key]}{index}'] if key in columns else None
-            if kind=='v4' and key=='adjusted_plan':
-                from .v4 import recorded_trial
-                literal(cell,recorded_trial(row)[0],True)
+            if kind=='v4' and key in ('adjusted_plan','adjusted_air'):
+                literal(cell, trial_sea if key=='adjusted_plan' else trial_air, True)
+            elif kind=='v4' and key=='order_total':
+                from .v4 import order_total
+                from .v4_excel import order_formula
+                refs={k:f'{pos}{index}' for k,pos in positions.items()}
+                cell.value=order_formula(refs)
+                main_cache[cell.coordinate]=order_total(inp,trial_sea,trial_air)
             elif kind=='v4' and key=='adjusted_decision':
                 if row['result'].get('basis_pending'):
                     continue
@@ -330,8 +351,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 refs={k:v+str(index) for k,v in positions.items()}
                 params=payload['rule_package']['params']
                 cell.value=adjusted_formula(refs,params['turnover_low_months'],params['turnover_high_months'])
-                from .v4 import adjusted_advice, recorded_trial
-                main_cache[cell.coordinate]=adjusted_advice(inp,row['result'],recorded_trial(row)[0],params)
+                from .v4 import adjusted_advice
+                main_cache[cell.coordinate]=adjusted_advice(inp,row['result'],trial_sea,params,trial_air)
             elif kind=='v4' and key in ('future_days','on_hand_months') and not row['result'].get('basis_pending'):
                 avg=f'MAX({positions["avg_sales_3m"]}{index},{positions["avg_sales_6m"]}{index})'
                 qty=positions['future_qty' if key=='future_days' else 'on_hand_qty']+str(index)
