@@ -36,6 +36,14 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def same_source(path, packaged, source):
+    # Git archives may materialize different native EOLs on Windows and Linux.
+    # Preserve every byte of binary templates and check release digests separately.
+    if path.endswith((".py", ".mako", ".json", ".md")):
+        return packaged.replace(b"\r\n", b"\n") == source.replace(b"\r\n", b"\n")
+    return packaged == source
+
+
 def verify(folder, local):
     require(not command("git", "status", "--porcelain", "--untracked-files=all"),
             "Commit or resolve all working tree changes, including untracked files.")
@@ -60,9 +68,7 @@ def verify(folder, local):
         for path, source in tracked.items():
             if path.startswith(("backend/", "migrations/")) and path.endswith((".py", ".mako", ".xlsx", ".json")):
                 data = archive.read(prefix + path)
-                if path.endswith((".py", ".mako")):
-                    data = data.replace(b"\r\n", b"\n")
-                require(data == source, "Windows file differs from Git: " + path)
+                require(same_source(path, data, source), "Windows file differs from Git: " + path)
     with tarfile.open(folder / linux, "r:gz") as archive:
         prefix = "EASPhub-Plan-Review-Server/"
         ids = archive.extractfile(prefix + "IMAGE-IDS").read().decode().splitlines()
@@ -70,7 +76,8 @@ def verify(folder, local):
                 "Linux image tag does not match the release.")
         require(archive.getmember(prefix + "images.tar").size > 0, "Missing offline images.")
         for name in ("server.sh", "fetch-accounts.sh", "部署说明.md", "服务器Agent.md"):
-            require(archive.extractfile(prefix + name).read() == tracked["deploy/offline/" + name],
+            data = archive.extractfile(prefix + name).read()
+            require(same_source(name, data, tracked["deploy/offline/" + name]),
                     "Linux file differs from Git: " + name)
     if not local:
         release = github("releases/latest")
