@@ -19,7 +19,6 @@ import { getLanguage, systemText, tr } from './i18n'
 import {
   draftOrderTotal,
   editableQuantityField,
-  withMaterialColumns,
   type Column,
   type Density,
   type ViewPreset,
@@ -190,7 +189,7 @@ function columnClass(c: Column) {
 
 type RowActions = {
   setNumber: (id: string, key: string, value: string) => void
-  onDetail: (row: any, trigger: HTMLButtonElement) => void
+  onDetail: (row: any, trigger: HTMLElement) => void
 }
 
 function MaterialRow({
@@ -204,6 +203,7 @@ function MaterialRow({
   onDetail,
   setNumber,
   selection,
+  rowDetails,
   children,
 }: RowActions & {
   row: any
@@ -214,6 +214,7 @@ function MaterialRow({
   busy: boolean
   selected: boolean
   selection: ReactNode
+  rowDetails: boolean
   children: ReactNode
 }) {
   // Keep formatted values stable when an editor, selection or dialog changes.
@@ -298,6 +299,14 @@ function MaterialRow({
   return (
     <tr
       data-material-row={row.id}
+      tabIndex={rowDetails && !locked ? 0 : undefined}
+      title={rowDetails ? tr('双击或按 Enter 查看物料详情', 'Double-click or press Enter for details') : undefined}
+      onDoubleClick={rowDetails && !locked ? (e) => {
+        if (!(e.target as Element).closest('button,input,select,textarea,a')) onDetail(row, e.currentTarget)
+      } : undefined}
+      onKeyDown={rowDetails && !locked ? (e) => {
+        if (e.key === 'Enter' && e.target === e.currentTarget) onDetail(row, e.currentTarget)
+      } : undefined}
       className={[
         selected && 'selected',
         marks.special.length > 0 && 'special-row',
@@ -435,7 +444,9 @@ export default function ReviewTable({
   openingDetail,
   loadRows,
   rangeKey,
-  visible,
+  visible: baseKeys,
+  showSelection,
+  showActions,
   resetDimensionsRef,
   layoutOwner,
   layoutPreset,
@@ -463,6 +474,8 @@ export default function ReviewTable({
   loadState: 'ready' | 'pending' | 'failed'
   openingDetail: boolean
   visible: string[]
+  showSelection: boolean
+  showActions: boolean
   resetDimensionsRef: Ref<() => void>
   layoutOwner: string
   layoutPreset: ViewPreset
@@ -507,7 +520,6 @@ export default function ReviewTable({
     () => (ver.columns || []).map((c: Column) => ({ ...c, label: columnTitle(c) })),
     [ver.columns, language],
   )
-  const baseKeys = useMemo(() => withMaterialColumns(visible), [visible])
   const { ordered, requested } = useMemo(
     () => partitionColumns(baseKeys, appearance.frozen), [baseKeys, appearance.frozen],
   )
@@ -515,8 +527,9 @@ export default function ReviewTable({
     () => ordered.map((key) => catalog.find((c) => c.key === key)).filter((c): c is Column => !!c),
     [ordered, catalog],
   )
-  const checkWidth = editable || reviewing ? 38 : 0
-  const actionWidth = reviewing && quickActions ? 108 : 48
+  const checkWidth = showSelection ? 38 : 0
+  const actionWidth = !showActions ? 0 : reviewing && quickActions ? 108 : 48
+  const rowDetails = !showActions && !baseKeys.includes('material_name')
   const layout = useReviewWidths(layoutOwner, layoutPreset, baseKeys.join(','), orderedColumns, checkWidth, actionWidth, editable)
   const { checkPinned, actionPinned, count: frozenCount, suspended } = freezeLayout(
     ordered, requested, layout.widths, checkWidth, actionWidth, layout.available, appearance,
@@ -653,7 +666,7 @@ export default function ReviewTable({
           ref={layout.tableRef}
           style={layout.style}
           data-reordering={!!source}
-          data-review-actions={Boolean(reviewing && quickActions)}
+          data-review-actions={Boolean(showActions && reviewing && quickActions)}
           data-pin-actions={actionPinned}
           aria-label={systemText('计划物料')}
           onPointerOver={(e) => {
@@ -673,7 +686,7 @@ export default function ReviewTable({
             {columns.map((c) => (
               <col key={c.key} style={{ width: 'var(--width-' + c.key + ')' }} />
             ))}
-            <col />
+            {showActions && <col />}
           </colgroup>
           <thead
             onFocusCapture={(e) => {
@@ -682,7 +695,7 @@ export default function ReviewTable({
             }}
           >
             <tr>
-              {(editable || reviewing) && (
+              {showSelection && (
                 <th className="check-cell" data-frozen={checkPin} data-tone={appearance.highlights[CHECK_COLUMN]}>
                   <input
                     type="checkbox"
@@ -892,7 +905,7 @@ export default function ReviewTable({
                   </th>
                 )
               })}
-              <th scope="col" aria-label={systemText('操作')} className="review-actions" data-tone={appearance.highlights[ACTION_COLUMN]}>
+              {showActions && <th scope="col" aria-label={systemText('操作')} className="review-actions" data-tone={appearance.highlights[ACTION_COLUMN]}>
                 <div className="layout-action-head">
                   {(actionWidth > 48 || !layout.customized) && systemText('操作')}
                   {layout.customized && (
@@ -906,7 +919,7 @@ export default function ReviewTable({
                     </button>
                   )}
                 </div>
-              </th>
+              </th>}
             </tr>
           </thead>
           <WindowedRows
@@ -914,7 +927,7 @@ export default function ReviewTable({
             rows={ver.items}
             pageIds={ver.page_ids}
             loadRows={loadRows}
-            columns={columns.length + (editable || reviewing ? 2 : 1)}
+            columns={columns.length + Number(showSelection) + Number(showActions)}
           >
             {(r: any) => (
               <MaterialRow
@@ -928,8 +941,9 @@ export default function ReviewTable({
                 busy={busy}
                 onDetail={onDetail}
                 setNumber={setNumber}
+                rowDetails={rowDetails}
                 selection={
-                  (editable || reviewing) && (
+                  showSelection && (
                     <td className="check-cell" data-frozen={checkPin} data-tone={appearance.highlights[CHECK_COLUMN]}>
                       <input
                         type="checkbox"
@@ -950,7 +964,7 @@ export default function ReviewTable({
                   )
                 }
               >
-                <td className="review-actions" data-tone={appearance.highlights[ACTION_COLUMN]}>
+                {showActions && <td className="review-actions" data-tone={appearance.highlights[ACTION_COLUMN]}>
                   <div>
                     {reviewing && quickActions?.(r)}
                     <button
@@ -963,7 +977,7 @@ export default function ReviewTable({
                       <ExternalLink size={15} />
                     </button>
                   </div>
-                </td>
+                </td>}
               </MaterialRow>
             )}
           </WindowedRows>

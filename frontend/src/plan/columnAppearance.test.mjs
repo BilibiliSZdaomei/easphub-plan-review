@@ -60,6 +60,13 @@ test('reserves space while horizontally scrolling and automatically restores pin
   assert.equal(size(1200).suspended, 0)
 })
 
+test('hidden pinned columns reserve no space and do not trigger a width warning', () => {
+  const config = setFrozen(defaultAppearance(), [type, ACTION_COLUMN], true)
+  const { ordered, requested } = partitionColumns([type, 'status'], config.frozen)
+  assert.deepEqual(freezeLayout(ordered, requested, widths, 0, 0, 300, config),
+    { checkPinned:false, actionPinned:false, count:1, suspended:0 })
+})
+
 test('selection and action gutters toggle independently even outside review mode', () => {
   const config = defaultAppearance()
   assert.equal(freezeLayout(fields, 2, widths, 0, 48, 900, config).actionPinned, false)

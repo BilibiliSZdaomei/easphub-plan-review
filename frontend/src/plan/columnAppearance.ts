@@ -1,6 +1,7 @@
 // Data keys are stable across locales, presets and column reordering.
 export const CHECK_COLUMN = '@selection'
 export const ACTION_COLUMN = '@actions'
+export const TOOL_COLUMNS = [CHECK_COLUMN, ACTION_COLUMN]
 export const tones = ['blue', 'teal', 'gold', 'orange', 'rose', 'violet'] as const
 export type Tone = (typeof tones)[number]
 export type Appearance = {
@@ -67,7 +68,7 @@ export function freezeLayout(
   check: number, actions: number, available: number, appearance: Appearance,
 ) {
   const checkPinned = check > 0 && appearance.frozen.includes(CHECK_COLUMN)
-  const actionWanted = appearance.actions ?? actions > 48
+  const actionWanted = actions > 0 && (appearance.actions ?? actions > 48)
   const actionPinned = actionWanted && available >= (appearance.actions ? actions + check + 136 : 760)
   let left = checkPinned ? check : 0
   const total = keys.reduce((sum, key) => sum + widths[key], check + actions)
@@ -79,7 +80,7 @@ export function freezeLayout(
     left += widths[keys[count]]
     count++
   }
-  const suspended = requested - count + Number(appearance.actions === true && !actionPinned)
+  const suspended = requested - count + Number(actions > 0 && appearance.actions === true && !actionPinned)
   return { checkPinned, actionPinned, count, suspended }
 }
 

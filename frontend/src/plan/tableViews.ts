@@ -1,4 +1,4 @@
-export const IDENTITY_COLUMNS = ['material_code', 'material_name']
+const IDENTITY_COLUMNS = ['material_code', 'material_name']
 const DEFAULT_COLUMNS = [
   ...IDENTITY_COLUMNS,
   'local_abc',
@@ -67,23 +67,32 @@ const ALL_COLUMNS = [
   'override',
 ]
 
-export function withMaterialColumns(columns: unknown): string[] {
+function withMaterialColumns(columns: unknown): string[] {
   const saved = Array.isArray(columns)
     ? columns.filter((key): key is string => typeof key === 'string')
     : DEFAULT_COLUMNS
-  // A complete custom layout can move the two always-visible identifiers.
+  // Presets and older saved layouts originally included both identifiers.
   if (IDENTITY_COLUMNS.every((key) => saved.includes(key))) return [...new Set(saved)]
   return [...new Set([...IDENTITY_COLUMNS, ...saved])]
 }
 
 export type Column = { key: string; label: string; type: string; sheet?: boolean; english?: string }
 export type ViewPreset = 'quick' | 'inventory' | 'all' | 'custom'
-type ViewPreference = { preset: ViewPreset; columns: string[] }
+type ViewPreference = { preset: ViewPreset; columns: string[]; hiddenTools?: string[]; order?: string[] }
+
+// Visibility changes keep the previous slots. A drag reorders just the visible slots.
+export function customLayout(previous: string[], selected: string[], hiddenTools: string[], dragged = false): ViewPreference {
+  const visible = new Set(selected)
+  const slots = [...new Set([...previous, ...selected])]
+  let index = 0
+  const order = dragged ? slots.map(key => visible.has(key) ? selected[index++] : key) : slots
+  return { preset: 'custom', columns: order.filter(key => visible.has(key)), order, hiddenTools }
+}
 export type Density = 'compact' | 'standard'
 export function sameColumns(a: string[], b: string[]) {
   return a.length === b.length && a.every((key, index) => key === b[index])
 }
-export const viewPreferenceKey = (owner: string) => 'plan-columns-v5-' + owner
+export const viewPreferenceKey = (owner: string) => 'plan-columns-v6-' + owner
 
 function expandAdjustment(columns: string[]) {
   // Expand the former single column once. Keep an intentionally hidden column hidden.
@@ -95,7 +104,8 @@ export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewP
   try {
     const storage = store ?? localStorage
     const preference = storage.getItem(viewPreferenceKey(owner))
-    const previous = preference || storage.getItem('plan-columns-v4-' + owner)
+    const splitQuantities = preference || storage.getItem('plan-columns-v5-' + owner)
+    const previous = splitQuantities || storage.getItem('plan-columns-v4-' + owner)
     const current = JSON.parse(previous || storage.getItem('plan-columns-v3-' + owner) || 'null')
     // Start legacy sheet users on essentials once, preserving inventory and custom layouts.
     if (!previous && ['all', 'sheet'].includes(current?.preset)) return { preset: 'quick', columns: [] }
@@ -104,9 +114,14 @@ export function readView(owner: string, store?: Pick<Storage, 'getItem'>): ViewP
       ['quick', 'inventory', 'all', 'custom'].includes(current.preset) &&
       Array.isArray(current.columns)
     ) {
-      if (!preference && current.preset === 'custom') {
-        return { ...current, columns: expandAdjustment(current.columns) }
+      // Before v6 the renderer restored both identifiers even when storage omitted one.
+      // Migrate that layout once, then respect every explicit visibility choice.
+      if (!preference && (current.columns.length || current.preset === 'custom')) {
+        const columns = withMaterialColumns(current.columns)
+        return { ...current, columns: splitQuantities ? columns : expandAdjustment(columns) }
       }
+      if (!Array.isArray(current.hiddenTools)) delete current.hiddenTools
+      if (!Array.isArray(current.order)) delete current.order
       return current
     }
     const old = withMaterialColumns(JSON.parse(storage.getItem('plan-columns-v2-' + owner) || 'null'))
@@ -184,5 +199,6 @@ export function viewColumns(
     const at = Math.max(saved.indexOf('air_plan_qty'), saved.indexOf('air_allowed')) + 1
     saved = [...saved.slice(0, at), 'adjusted_plan', 'adjusted_air', 'order_total', ...saved.slice(at)]
   }
-  return withMaterialColumns(saved.filter((k) => keys.has(k)))
+  const available = saved.filter((k) => keys.has(k))
+  return pref.preset === 'custom' ? [...new Set(available)] : withMaterialColumns(available)
 }

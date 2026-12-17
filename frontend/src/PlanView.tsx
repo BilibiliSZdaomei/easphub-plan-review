@@ -47,7 +47,7 @@ import { planMessage } from './planMessages'
 import { PlanOverviewSummary } from './PlanOverview'
 import { PlanHistoryControls, useQuantityDraft, type HistoryDirection } from './PlanUndo'
 import { saved as readPreference, remember } from './preferences'
-import { appearanceKey, readAppearance, type Appearance } from './plan/columnAppearance'
+import { ACTION_COLUMN, CHECK_COLUMN, appearanceKey, readAppearance, type Appearance } from './plan/columnAppearance'
 import { ColumnSettings } from './plan/ColumnSettings'
 import ReleasedLines from './ReleasedLines'
 import ReviewLedger from './ReviewLedger'
@@ -69,7 +69,7 @@ import VersionHistory from './VersionHistory'
 import WarehouseLabel from './WarehouseLabel'
 import { PurposePicker, ReturnChanges } from './Workflow'
 import { PlanCommands } from './plan/PlanCommands'
-import { readView, sameColumns, viewColumns, viewPreferenceKey } from './plan/tableViews'
+import { customLayout, readView, sameColumns, viewColumns, viewPreferenceKey } from './plan/tableViews'
 import { PlanFilters } from './plan/PlanFilters'
 import './plan/plan-workspace.css'
 import './plan/review-workspace.css'
@@ -153,9 +153,7 @@ export default function PlanView({
     remember(appearanceKey(user.id), JSON.stringify(next))
   }
   const resetDimensionsRef = useRef<(() => void) | null>(null)
-  function customColumns(columns: string[]) {
-    setView({ preset: 'custom', columns })
-  }
+  const hiddenTools = view.preset === 'custom' ? view.hiddenTools ?? [] : []
   const [infoOpen, setInfoOpen] = useState(false)
   const [ledgerOpen, setLedgerOpen] = useState(false)
   const [detailTab, setDetailTab] = useState('action')
@@ -569,7 +567,7 @@ export default function PlanView({
     setPending(null)
     action()
   }
-  async function openDetail(row: any, trigger: HTMLButtonElement) {
+  async function openDetail(row: any, trigger: HTMLElement) {
     setWorkingOn('detail')
     setBusy(true)
     setError('')
@@ -865,6 +863,13 @@ export default function PlanView({
       viewColumns(view, scopedColumns, currentOpen ? 'open_order_net_qty' : 'net_supply_before_plan', stage, ver?.seq > 1),
     [view, scopedColumns, currentOpen, stage, ver?.seq],
   )
+  function customColumns(columns: string[], hidden: string[], dragged = false) {
+    const order = view.preset === 'custom' ? view.order ?? viewKeys : viewKeys
+    const next = customLayout(order, columns, hidden, dragged)
+    if (sameColumns(next.columns, viewKeys) && sameColumns(hidden, hiddenTools)) return
+    if (!columns.length || (hidden.includes(CHECK_COLUMN) && !hiddenTools.includes(CHECK_COLUMN))) clearSelection()
+    setView(next)
+  }
   if (!ver || !batch)
     return readError || error ? (
       <>
@@ -1032,8 +1037,11 @@ export default function PlanView({
     <TableViewControls
       expanded={reviewStage}
       preset={view.preset}
-      hasCustom={view.columns.length > 0}
-      onChange={(preset) => setView({ preset, columns: view.columns })}
+      hasCustom={view.columns.length > 0 || !!view.hiddenTools}
+      onChange={(preset) => {
+        if (preset === 'custom' && (!view.columns.length || view.hiddenTools?.includes(CHECK_COLUMN))) clearSelection()
+        setView({ ...view, preset })
+      }}
       density={density}
       onDensityChange={setDensity}
       disabled={busy}
@@ -1121,16 +1129,17 @@ export default function PlanView({
         <ColumnSettings
           columns={scopedColumns}
           visible={viewKeys}
+          hiddenTools={hiddenTools}
           essentials={viewColumns({ preset: 'quick', columns: [] }, scopedColumns, '', stage, ver.seq > 1)}
           selectable={editable || reviewing}
           actionRail={reviewing && !!quickActions}
           appearance={appearance}
           busy={busy}
           onClose={() => setColumnSettings(false)}
-          onApply={({ next, keys, resetView, dimensions }) => {
+          onApply={({ next, keys, hiddenTools: hidden, resetView, dimensions }) => {
             if (dimensions) resetDimensionsRef.current?.()
             if (resetView) setView({ preset: 'quick', columns: [] })
-            else if (!sameColumns(keys, viewKeys)) customColumns(keys)
+            else customColumns(keys, hidden)
             saveAppearance(next)
             setColumnSettings(false)
           }}
@@ -1587,14 +1596,24 @@ export default function PlanView({
             </div>
           </div>
         )}
-        <ReviewTable
+        {!viewKeys.length ? (
+          <div className="plan-scroll filtered-empty columns-empty">
+            <span>{tr('当前视图没有可显示的数据列', 'No data columns are visible in this view')}</span>
+            <button type="button" className="text-button" onClick={() => setColumnSettings(true)}>
+              {tr('选择显示列', 'Choose columns')}
+            </button>
+            <button type="button" className="text-button" onClick={() => setView({ ...view, preset: 'quick' })}>
+              {reviewStage ? tr('切换到快速审核', 'Switch to quick review') : tr('切换到简洁视图', 'Switch to essentials')}
+            </button>
+          </div>
+        ) : <ReviewTable
           rangeKey={versionId + queryIdentity}
           loadRows={loadRows}
           openingDetail={workingOn === 'detail'}
           resetDimensionsRef={resetDimensionsRef}
           loadState={staleRows ? (readError ? 'failed' : 'pending') : 'ready'}
           filterContext={filterContext}
-          onReorder={customColumns}
+          onReorder={(keys) => customColumns(keys, hiddenTools, true)}
           layoutOwner={user.id}
           appearance={appearance}
           onAppearance={saveAppearance}
@@ -1602,6 +1621,8 @@ export default function PlanView({
           layoutPreset={view.preset}
           ver={{ ...ver, columns: scopedColumns }}
           visible={viewKeys}
+          showSelection={(editable || reviewing) && (!hiddenTools.includes(CHECK_COLUMN) || (reviewing && bulkMode))}
+          showActions={!hiddenTools.includes(ACTION_COLUMN)}
           state={tableState}
           onState={(next) => proceed(() => changeTable(next))}
           editable={editable}
@@ -1614,7 +1635,7 @@ export default function PlanView({
           setNumber={setNumber}
           onDetail={(row, trigger) => proceed(() => openDetail(row, trigger))}
           quickActions={quickActions}
-        />
+        />}
         {editable && !counts.total && (
           <div className="empty-plan-import">
             <button className="primary" data-usage-target="import" onClick={() => setDialog('import')}>

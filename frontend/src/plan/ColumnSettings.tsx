@@ -2,9 +2,9 @@ import { Check, ChevronDown, Eye, EyeOff, Pin, PinOff, RotateCcw, Search, Slash,
 import { useRef, useState } from 'react'
 import { getLanguage, systemText, tr } from '../i18n'
 import { Modal } from '../ui'
-import { IDENTITY_COLUMNS, sameColumns, type Column } from './tableViews'
+import { sameColumns, type Column } from './tableViews'
 import {
-  ACTION_COLUMN, CHECK_COLUMN, defaultAppearance, partitionColumns, setFrozen, setTone, tones,
+  ACTION_COLUMN, CHECK_COLUMN, TOOL_COLUMNS, defaultAppearance, partitionColumns, setFrozen, setTone, tones,
   type Appearance, type Tone,
 } from './columnAppearance'
 import './column-settings.css'
@@ -61,28 +61,31 @@ export function QuickColumnStyle({ name, appearance, onChange, close }: {
 type Props = {
   columns: Column[]
   visible: string[]
+  hiddenTools: string[]
   essentials: string[]
   appearance: Appearance
   selectable: boolean
   actionRail: boolean
   busy: boolean
   onClose: () => void
-  onApply: (changes: { next: Appearance; keys: string[]; resetView: boolean; dimensions: boolean }) => void
+  onApply: (changes: { next: Appearance; keys: string[]; hiddenTools: string[]; resetView: boolean; dimensions: boolean }) => void
 }
-type Group = 'all' | 'visible' | 'frozen' | 'highlighted'
+type Group = 'all' | 'visible' | 'hidden' | 'frozen' | 'highlighted'
 
 export function ColumnSettings({
-  columns, visible, essentials, appearance, selectable, actionRail, busy, onClose, onApply,
+  columns, visible, hiddenTools, essentials, appearance, selectable, actionRail, busy, onClose, onApply,
 }: Props) {
   const [draft, setDraft] = useState(appearance)
-  const [shown, setShown] = useState(visible)
+  const [shown, setShown] = useState(() => [...visible, ...TOOL_COLUMNS.filter((key) => !hiddenTools.includes(key))])
   const [selection, setSelection] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [group, setGroup] = useState<Group>('all')
   const [expanded, setExpanded] = useState('')
   const [dimensions, setDimensions] = useState(false)
   const [useEssentials, setUseEssentials] = useState(false)
-  const resetView = useEssentials && sameColumns(shown, essentials)
+  const dataKeys = shown.filter((key) => !TOOL_COLUMNS.includes(key))
+  const hidden = TOOL_COLUMNS.filter((key) => !shown.includes(key))
+  const resetView = useEssentials && !hidden.length && sameColumns(dataKeys, essentials)
   const list = useRef<HTMLDivElement>(null)
   // Keep rows in their initial positions when toggling several columns.
   const [keys] = useState(() => [
@@ -93,12 +96,12 @@ export function ColumnSettings({
   const labels = new Map(columns.map((c) => [c.key, columnTitle(c)]))
   labels.set(CHECK_COLUMN, tr('行选择框', 'Row selection'))
   labels.set(ACTION_COLUMN, systemText('操作'))
-  const structural = (key: string) => key === CHECK_COLUMN || key === ACTION_COLUMN
-  const isVisible = (key: string) => structural(key) || shown.includes(key)
+  const isVisible = (key: string) => shown.includes(key)
   const isFrozen = (key: string) => key === ACTION_COLUMN ? (draft.actions ?? actionRail) : draft.frozen.includes(key)
   const groups = [
     { key: 'all', label: tr('全部', 'All'), test: () => true },
     { key: 'visible', label: tr('已显示', 'Visible'), test: isVisible },
+    { key: 'hidden', label: tr('已隐藏', 'Hidden'), test: (key: string) => !isVisible(key) },
     { key: 'frozen', label: tr('已冻结', 'Frozen'), test: isFrozen },
     { key: 'highlighted', label: tr('已高亮', 'Highlighted'), test: (key: string) => !!draft.highlights[key] },
   ] as const
@@ -111,7 +114,11 @@ export function ColumnSettings({
     setExpanded('')
   }
   function show(target: string[]) {
-    setShown((previous) => [...new Set([...previous, ...target.filter((key) => !structural(key))])])
+    setShown((previous) => [...new Set([...previous, ...target])])
+  }
+  function hide(target: string[]) {
+    setShown((previous) => previous.filter((key) => !target.includes(key)))
+    setExpanded('')
   }
   function freeze(target: string[], enabled: boolean) {
     if (enabled) show(target)
@@ -158,6 +165,8 @@ export function ColumnSettings({
           </label>
           {selection.length ? (
             <>
+              <button type="button" onClick={() => show(selection)}><Eye size={14} />{tr('显示', 'Show')}</button>
+              <button type="button" onClick={() => hide(selection)}><EyeOff size={14} />{tr('隐藏', 'Hide')}</button>
               <button type="button" onClick={() => freeze(selection, true)}><Pin size={14} />{tr('冻结', 'Freeze')}</button>
               <button type="button" onClick={() => freeze(selection, false)}>{tr('解冻', 'Unfreeze')}</button>
               <Palette value={commonTone} onPick={(tone) => highlight(selection, tone)} />
@@ -175,13 +184,11 @@ export function ColumnSettings({
           {!matches.length && <p className="col-none">{tr('没有匹配的列', 'No matching columns')}</p>}
           {matches.map((key) => {
             const label = labels.get(key) || key
-            const mandatory = structural(key) || IDENTITY_COLUMNS.includes(key)
             const visibleNow = isVisible(key)
             const pinned = isFrozen(key)
             const tone = draft.highlights[key]
             const pinLabel = (pinned ? tr('取消冻结', 'Unfreeze') : tr('冻结', 'Freeze')) + ' · ' + label
-            const toggleLabel = (mandatory ? tr('始终显示', 'Always visible') :
-              visibleNow ? tr('隐藏', 'Hide') : tr('显示', 'Show')) + ' · ' + label
+            const toggleLabel = (visibleNow ? tr('隐藏', 'Hide') : tr('显示', 'Show')) + ' · ' + label
             return (
               <div className="col-entry" key={key} data-selected={selection.includes(key) || undefined}>
                 <div className="col-item">
@@ -191,8 +198,7 @@ export function ColumnSettings({
                     <span data-muted={!visibleNow || undefined}>{label}</span>
                   </label>
                   <button className="col-eye" type="button" title={toggleLabel} aria-label={toggleLabel}
-                    disabled={mandatory} aria-pressed={visibleNow}
-                    onClick={() => visibleNow ? setShown(shown.filter((k) => k !== key)) : show([key])}>
+                    aria-pressed={visibleNow} onClick={() => visibleNow ? hide([key]) : show([key])}>
                     {visibleNow ? <Eye size={16} /> : <EyeOff size={16} />}
                   </button>
                   <button className="col-pin" type="button" title={pinLabel} aria-label={pinLabel}
@@ -237,7 +243,7 @@ export function ColumnSettings({
               </button>
               <button type="button" onClick={(e) => {
                 setUseEssentials(true)
-                setShown(essentials)
+                setShown([...essentials, ...TOOL_COLUMNS])
                 setSelection([])
                 setQuery('')
                 setGroup('visible')
@@ -251,7 +257,7 @@ export function ColumnSettings({
           {resetView && <small>{tr('应用后恢复简洁视图', 'Reset view on apply')}</small>}
           {dimensions && <small>{tr('应用后恢复表头尺寸', 'Reset sizes on apply')}</small>}
           <button type="button" className="secondary" onClick={onClose}>{tr('取消', 'Cancel')}</button>
-          <button type="button" className="primary" onClick={() => onApply({ next: draft, keys: shown, resetView, dimensions })}
+          <button type="button" className="primary" onClick={() => onApply({ next: draft, keys: dataKeys, hiddenTools: hidden, resetView, dimensions })}
             disabled={busy}>{tr('应用', 'Apply')}</button>
         </div>
       </div>
