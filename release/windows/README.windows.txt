@@ -1,4 +1,4 @@
-计划审核 2.9.2 · UI 111 · Windows x64 离线版
+计划审核 2.9.2 · UI 112 · Windows x64 离线版
 
 首次使用
 1. 从 GitHub Release 下载 PlanReview-v2.9.2-Windows-x64.zip，完整解压到本机可写的短路径目录，例如 C:\Apps\PlanReview。

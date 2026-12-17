@@ -19,16 +19,16 @@ type Props = {
 
 export function OrderLink({ summary, open }: { summary: OrderSummary; open: () => void }) {
   const count = pending(summary)
+  // Unverified releases stay in the order desk. They are not zero-quantity orders.
+  if (!count && (summary.unknown || summary.invalid)) return null
   const recent = summary.latest
   return (
     <button className="order-link" onClick={open} data-pending={count > 0 || undefined}>
       {count
         ? tr('待下单 ', 'To order ') + count
-        : summary.unknown || summary.invalid
-          ? tr('待核对 ', 'Check ') + (summary.unknown + summary.invalid)
-          : summary.done
-            ? tr('下单记录', 'Order history')
-            : tr('无需下单', 'No order needed')}
+        : summary.done
+          ? tr('下单记录', 'Order history')
+          : tr('无需下单', 'No order needed')}
       {pending(recent) > 0 && recent.seq > 1 && (
         <span>
           {' '}

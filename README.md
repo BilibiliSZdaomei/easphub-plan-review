@@ -12,11 +12,13 @@
 
 ## 核对运行版本
 
-本次源码使用 **UI 111、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+本次源码使用 **UI 112、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+
+**工作台 · UI 112**　计划列表和概览不再显示待核对数量。历史放行仍可在「待下单 → 待核对」查看。
 
 **计划价格与方量 · UI 111**　概览和明细显示 USD 与 EUR。美元单价取「价格」M 列，欧元单价取 N 列，单件体积取「体积」AM 列。V4 下载模板、导出全部、导出筛选都保留「价格」「体积」两张完整工作表。升级后请用内部 V4-1217 原文件执行一次 `init-v4`，补齐旧索引没有保存的列和公式。
 
-## v2.9.2 · UI 111
+## v2.9.2 · UI 112
 
 - 计划明细、复审界面和 Excel 模板仅保留分运输方式的调整量。旧文件回传时忽略合计列。
 - 「列设置」可单独或批量显示、隐藏全部列，包括物料名称和物料号。点「已隐藏」可找回列。

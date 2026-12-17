@@ -12,7 +12,7 @@ type Summary = {
   rows:number; matched:number; missing_count:number; missing_page_size:number; missing:Missing[]; can_fill:boolean
   sea_qty:string|null; air_qty:string|null; sea_m3:string|null; air_m3:string|null; total_m3:string|null; partial_volume:boolean
   freight_units?:Record<'sea'|'air',Record<string,string|null>>
-  abc:Record<Abc,Record<string,number>>; special:Record<string,number>; invalid_qty_rows:number
+  abc:Record<Abc,Record<string,number>>; special:Record<string,number>
   abc_m3:Record<Abc,Record<string,string|null>>; special_m3:Record<string,string|null>
   source_from:string|null; source_to:string|null
   volume_source:'template'|'legacy'; price_matched:number; missing_prices:Missing[]
@@ -190,7 +190,6 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
             {data.price_matched<data.rows&&<button type="button" className="text-button" aria-expanded={priceOpen&&missingPage>0}
               onClick={()=>toggleMissing('price')}>{tr('缺价格','Missing price')} {data.rows-data.price_matched}</button>}
           </>}
-          {data.invalid_qty_rows>0&&<small>{tr('数量待核','Check quantities')} {data.invalid_qty_rows} {tr('行','lines')}</small>}
         </div>
         {missingPage>0&&loading&&!error&&<div className="overview-status" role="status">{tr('正在读取明细…','Loading lines…')}</div>}
         {missingPage>0&&!loading&&missingCount>0&&<div className="overview-missing">
