@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { figures, appendPage } from './fulfillment.ts'
+import { figures, appendPage, periodFigures } from './fulfillment.ts'
 const filled = { start: '2026-11-02', met: 3, missed: 1, unknown: 0 }
 const page = {
   country: '英国',
@@ -17,6 +17,16 @@ test('unknown, no orders and an actual zero have different meanings', () => {
   assert.equal(rate({ unknown: 1 }), null)
   assert.equal(rate({ met: 0, missed: 0 }), null)
   assert.equal(rate({ met: 0 }), '0.0%')
+})
+test('hover summaries match the drawer without loading missed orders', () => {
+  for (const days of [30, 90]) {
+    const stats = periodFigures(page.periods[days])
+    const { orders, more, ...drawer } = figures(page, days)
+    assert.deepEqual(stats, drawer)
+  }
+  assert.equal(periodFigures({ met: 0, missed: 1, unknown: 0 }).percent, '0.0%')
+  assert.equal(periodFigures({ met: 0, missed: 0, unknown: 0 }).percent, null)
+  assert.equal(periodFigures({ met: 5, missed: 0, unknown: 1 }).percent, null)
 })
 test('windows share the same snapshot, pagination cannot mix parts or duplicate order lines', () => {
   assert.equal(figures(page, 30).more, false)

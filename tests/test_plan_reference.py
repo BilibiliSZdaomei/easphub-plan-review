@@ -13,6 +13,7 @@ from backend.part_volumes import import_volumes
 from test_api import clients, P, post
 from test_export_layout import export_bytes, workbook_bytes
 from test_planner_reference import ok
+from test_template_1217 import TABS, layout
 from test_quantity_rounds import amounts, review, submit, table
 from test_v4_1217 import create_v4_draft, example_book, import_file
 
@@ -37,11 +38,13 @@ def workbook():
 
 
 def install_reference():
+    from backend.template_1217 import LAYOUT_ID
     blob = workbook()
     _, data, count = vs.read_reference(blob)
     parsed = vs.SOURCE_1217, data, count
     with SessionLocal.begin() as db:
         vs.store(db, parsed)
+        vs.store(db, (LAYOUT_ID, layout(), 0))
         archive.install(db, parsed, blob)
         archive.install(db, parsed, blob)
         import_volumes(db, {'test-2': ('TEST-2', Decimal(900000), 'volume')}, date(2020, 1, 1))
@@ -76,8 +79,9 @@ def test_catalog_is_complete_even_for_an_empty_filter_and_unrelated_plan(clients
 
     blank = check_sheets(download(version_id=vid, lang='en'), original)
     assert blank.active['A2'].value is None
-    assert '$M$80000' in blank['分类计算']['D2'].value
-    assert '$AM$80000' in blank['分类计算']['E2'].value
+    assert blank.sheetnames == TABS
+    assert '$M$80000' in blank.active['K2'].value
+    assert '$AM$80000' in blank.active['K2'].value
     assert '$AZ$80000' in blank.active['AD2'].value
     blank.close()
     import_file(planner, path, example_book())
@@ -98,6 +102,7 @@ def test_catalog_is_complete_even_for_an_empty_filter_and_unrelated_plan(clients
         saved.close()
 
     edit = check_sheets(export_bytes(planner, vid), original)
+    edit.create_sheet('保养件清单')['A2'] = '临时上传内容'
     edit['价格']['M3'], edit['体积']['AM2'] = 7, 25000
     edit['价格']['M4'], edit['体积']['BI4'] = 108, '未参审物料也可维护'
     edit['价格']['M5'] = None
@@ -108,6 +113,8 @@ def test_catalog_is_complete_even_for_an_empty_filter_and_unrelated_plan(clients
     assert Decimal(data['total_usd']) == 84 and Decimal(data['total_m3']) == Decimal('0.30')
     for blob in (download(version_id=vid), export_bytes(planner, vid, scope='filtered', q='test-2')):
         book = check_sheets(blob, changed)
+        if book.sheetnames[1] == '说明':
+            assert book.sheetnames == TABS and book['保养件清单']['A2'].value == '示例-0'
         assert book['价格']['M4'].value == 108 and book['体积']['BI4'].value == '未参审物料也可维护'
         book.close()
     check_sheets(download(warehouse='UK_MAIN'), original).close()

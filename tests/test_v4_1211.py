@@ -9,7 +9,7 @@ from backend.exporting import export_workbook, execution_basis
 from backend.rules import calculate, default_package, validate_package
 from backend.services import trial_quantity
 from backend.table_query import display_row
-from backend.template_assets import dated_v3_template
+from test_template_1217 import download_1217
 from test_v3_1130_rules import plan
 from test_api import clients, claim, post, P
 from test_data import upload
@@ -81,7 +81,7 @@ def test_reference_matching_abc_floors_and_old_rules():
 def test_v4_template_and_unsigned_import():
     rule=default_package('V4')
     for lang in ('zh','en'):
-        book=load_workbook(BytesIO(dated_v3_template('2026-12',lang,rule)),read_only=True)
+        book=load_workbook(BytesIO(download_1217('2026-12',lang,rule)),read_only=True)
         headers=next(book.active.values)
         assert [headers[i].splitlines()[-1] for i in range(40,46)]==['审批建议','首次审批是否同意','海运调整后数量','空运调整后数量','调整后是否同意','计划备注']
         assert all(book.active[ref].data_type=='f' for ref in ('K2','AJ2','AK2','AS2','AS2001'))

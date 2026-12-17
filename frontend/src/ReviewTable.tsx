@@ -24,6 +24,7 @@ import {
   type ViewPreset,
 } from './plan/tableViews'
 import { ToolMenu } from './plan/ToolMenu'
+import MaterialPreview from './plan/MaterialPreview'
 import { columnTitle, QuickColumnStyle } from './plan/ColumnSettings'
 import {
   ACTION_COLUMN, CHECK_COLUMN, freezeLayout, moveColumn, partitionColumns, type Appearance, type Tone,
@@ -246,7 +247,7 @@ function MaterialRow({
         <>
           <button
             className="material-link"
-            title={i.material_name || ''}
+            aria-description={tr('悬停查看近期满足率，点击查看物料详情', 'Hover for fill rates. Click for material details.')}
             disabled={locked}
             onClick={(e) => onDetail(row, e.currentTarget)}
           >
@@ -362,7 +363,7 @@ function displayValue(row: any, col: Column, draftTotal?: number | null) {
   }
   if (col.key === 'material_code')
     return (
-      <span className="material-code-value" title={i.material_code}>
+      <span className="material-code-value" title="">
         {i.material_code}
       </span>
     )
@@ -981,6 +982,9 @@ export default function ReviewTable({
           </WindowedRows>
         </table>
       </div>
+      {!staleRows && !locked && !openingDetail && !filterCol && (
+        <MaterialPreview key={layoutOwner + '/' + rangeKey} container={scroll} version={ver.id} rows={ver.items} />
+      )}
       {!ver.items.length && (
         <div className="filtered-empty">
           {ver.summary.total ? systemText('没有符合当前筛选条件的物料。') : systemText('暂无计划物料')}

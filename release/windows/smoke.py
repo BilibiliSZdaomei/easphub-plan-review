@@ -12,13 +12,13 @@ import socket
 import sqlite3
 import subprocess
 import time
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
 from xml.etree import ElementTree
 import zipfile
 
 
-def smoke(archive, workdir):
+def smoke(archive, workdir, reference=None):
     archive = archive.resolve()
     workdir = workdir.resolve()
     workdir.mkdir(parents=True, exist_ok=False)
@@ -68,11 +68,18 @@ def smoke(archive, workdir):
     def fetch(path, body=None, headers=None, method=None):
         req = Request(url+path, json.dumps(body).encode() if body is not None else None,
                       headers or {}, method=method)
-        with client.open(req, timeout=4) as result:
+        with client.open(req, timeout=90 if 'template?' in path else 4) as result:
             return result.read()
 
     # Exercise the same CMD entry point that an operator double-clicks.
     for trial in range(2):
+        initialized = trial == 1 and reference is not None
+        if initialized:
+            # Use only the bundled Python, the disposable database, and a read-only input path.
+            subprocess.run([str(app/'runtime'/'python.exe'), '-B', str(app/'scripts'/'import_v4_reference.py'),
+                            str(reference.resolve(strict=True))], cwd=app, check=True, timeout=240,
+                           env={**env, 'APP_DATA_DIR':str(data), 'PLAN_REVIEW_DATA':str(data),
+                                'DEPLOY_ENV':'local', 'PLAN_REVIEW_WORKER':'0'})
         with (workdir/f'run-{trial}.log').open('wb') as log:
             process = subprocess.Popen([str(system_root/'System32'/'cmd.exe'), '/D','/C','Start.cmd','-NoBrowser'],
                                         cwd=app, env=env, stdin=subprocess.DEVNULL,
@@ -116,6 +123,16 @@ def smoke(archive, workdir):
                 assert json.loads(fetch('api/v1/snapshots')) == []
                 assert json.loads(fetch('api/v1/batches')) == []
                 for kind, name in [('plan','replenishment-plan.xlsx'),('v2','plan-review-v2.xlsx'),('v3_1130','plan-review-v3-1130.xlsx'),('v4','plan-review-v4-1217.xlsx')]:
+                    if kind == 'v4' and not initialized:
+                        for endpoint in ('v4', 'v3&period=2026-02', 'v3&period=2026-02&lang=en'):
+                            try:
+                                fetch('api/v1/template?kind=' + endpoint)
+                            except HTTPError as exc:
+                                with exc:
+                                    assert exc.code == 409 and 'V4-1217' in json.load(exc)['detail']
+                            else:
+                                raise AssertionError('The uninitialized package returned a partial template')
+                        continue
                     payload = fetch('api/v1/template?kind='+kind)
                     # V4 is generated with the active rule, sales months and stock floor.
                     if kind != 'v4':
@@ -124,7 +141,11 @@ def smoke(archive, workdir):
                         assert xlsx.testzip() is None
                         assert 'xl/workbook.xml' in xlsx.namelist()
                         if kind == 'v4':
-                            assert b'V4-1217' in xlsx.read('xl/worksheets/sheet2.xml')
+                            tabs = ElementTree.fromstring(xlsx.read('xl/workbook.xml')).findall('.//{*}sheet')
+                            assert [t.get('name') for t in tabs] == [
+                                '审核表', '说明', 'Review Logic', '保养件清单', '油液清单', '用品精品清单', '价格', '体积',
+                            ]
+                            assert all(t.get('state', 'visible') == 'visible' for t in tabs)
                             rows = ElementTree.fromstring(xlsx.read('xl/worksheets/sheet1.xml'))
                             formulas = [c.findtext('{*}f') for c in rows.findall('.//{*}c')
                                         if c.get('r', '').startswith('AJ') and c.find('{*}f') is not None]
@@ -132,28 +153,29 @@ def smoke(archive, workdir):
                         if kind == 'plan':
                             for comments in ('xl/comments/comment1.xml','xl/comments/comment2.xml'):
                                 assert len(ElementTree.fromstring(xlsx.read(comments)).findall('.//{*}comment')) == 7
-                payload = fetch('api/v1/template?kind=v3&period=2026-02')
-                with zipfile.ZipFile(BytesIO(payload)) as xlsx:
-                    assert xlsx.testzip() is None
-                    with xlsx.open('xl/worksheets/sheet1.xml') as sheet:
-                        header = next(element for _, element in ElementTree.iterparse(sheet) if element.tag.endswith('}row'))
-                    header_text = {cell.get('r'): ''.join(cell.itertext()) for cell in header}
-                    months = ('2025-08','2025-09','2025-10','2025-11','2025-12','2026-01')
-                    assert [header_text[column+'1'] for column in 'OPQRST'] == [month+' 销量' for month in months]
-                    assert [header_text[key] for key in ("N1", "AD1")] == ["销量趋势", "是否可以空运"]
-                    # The compatibility URL follows the warehouse's active rule (V4 on a fresh install).
-                    assert [header_text[key] for key in ('AQ1', 'AR1', 'AS1', 'AT1')] == [
-                        '海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注',
-                    ]
-                    comments = ElementTree.fromstring(xlsx.read('xl/comments/comment1.xml')).findall('.//{*}comment')
-                    assert len(comments) == len(header_text) == 46
-                    assert {c.attrib['ref'] for c in comments} == set(header_text)
                 assert '物料号' in fetch('api/v1/template?kind=standard').decode('utf-8-sig')
-                with zipfile.ZipFile(BytesIO(fetch('api/v1/template?kind=v3&period=2026-02&lang=en'))) as english:
-                    assert english.testzip() is None
-                    with english.open('xl/worksheets/sheet1.xml') as sheet:
-                        header = next(node for _, node in ElementTree.iterparse(sheet) if node.tag.endswith('}row'))
-                    assert 'Material number' in ''.join(header.itertext())
+                if initialized:
+                    payload = fetch('api/v1/template?kind=v3&period=2026-02')
+                    with zipfile.ZipFile(BytesIO(payload)) as xlsx:
+                        assert xlsx.testzip() is None
+                        with xlsx.open('xl/worksheets/sheet1.xml') as sheet:
+                            header = next(element for _, element in ElementTree.iterparse(sheet) if element.tag.endswith('}row'))
+                        header_text = {cell.get('r'): ''.join(cell.itertext()) for cell in header}
+                        months = ('2025-08','2025-09','2025-10','2025-11','2025-12','2026-01')
+                        assert [header_text[column+'1'] for column in 'OPQRST'] == [month+' 销量' for month in months]
+                        assert [header_text[key] for key in ("N1", "AD1")] == ["销量趋势", "是否可以空运"]
+                        # The compatibility URL follows the warehouse's active rule (V4 on a fresh install).
+                        assert [header_text[key] for key in ('AQ1', 'AR1', 'AS1', 'AT1')] == [
+                            '海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注',
+                        ]
+                        comments = ElementTree.fromstring(xlsx.read('xl/comments/comment1.xml')).findall('.//{*}comment')
+                        assert len(comments) == len(header_text) == 46
+                        assert {c.attrib['ref'] for c in comments} == set(header_text)
+                    with zipfile.ZipFile(BytesIO(fetch('api/v1/template?kind=v3&period=2026-02&lang=en'))) as english:
+                        assert english.testzip() is None
+                        with english.open('xl/worksheets/sheet1.xml') as sheet:
+                            header = next(node for _, node in ElementTree.iterparse(sheet) if node.tag.endswith('}row'))
+                        assert 'Material number' in ''.join(header.itertext())
                 work = json.loads(fetch('api/v1/work-records?scope=team&role=combined&include_detail=false'))
                 assert work['counts']['involved'] == 0 and not work['first_round']['plans']
                 assert len(json.loads(fetch('api/v1/work-records/people'))) == 1
@@ -197,7 +219,8 @@ def smoke(archive, workdir):
     assert account_rows(data) == account_rows(recovered)
     print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
-                      'template_and_assets':'plan,v2,v3-1130,v4-1217,standard,en','schema':'0027','fresh_rule':'V4-1217',
+                      'template_and_assets':'plan,v2,v3-1130,standard','uninitialized_v4_blocked':True,
+                      'v4_1217_eight_sheets_and_en':bool(reference),'schema':'0027','fresh_rule':'V4-1217',
                       'admin_usage': True,'smtp_status': True,'account_restore':'two imports matched original',
                       'port':port,'size':archive.stat().st_size,
                       'sha256':sha256(archive.read_bytes()).hexdigest()}))
@@ -207,5 +230,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('archive',type=Path)
     parser.add_argument('new_workdir',type=Path)
+    parser.add_argument("--reference", type=Path, help="Local original 1217 workbook for second launch only")
     args = parser.parse_args()
-    smoke(args.archive,args.new_workdir)
+    smoke(args.archive, args.new_workdir, args.reference)

@@ -39,7 +39,13 @@ for template, _ in WORKBOOK_TEMPLATES.values():
 from backend.rules import default_package, upgrade_to_v3_1130
 assert dated_v3_template("2026-12", package=upgrade_to_v3_1130(default_package("V3")))
 assert dated_v3_template("2026-12")
-assert dated_v3_template("2026-12",package=default_package("V4"))
+from backend.template_1217 import MISSING
+try:
+    dated_v3_template("2026-12", package=default_package("V4"))
+except ValueError as exc:
+    assert str(exc) == MISSING
+else:
+    raise SystemExit("V4-1217 download must require the original worksheet set")
 assert all(Path("scripts", name).is_file() for name in ("import_v4_reference.py", "import_part_volumes.py"))
 assert ui["ui_revision"] == int(sys.argv[2])
 import gzip

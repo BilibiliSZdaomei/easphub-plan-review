@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { localDay } from '../api'
 import { tr } from '../i18n'
 import './planner.css'
@@ -20,6 +20,7 @@ export function usePlanName(market: string, planner: string) {
 }
 
 export function PlanName({ name, busy }: { name: ReturnType<typeof usePlanName>; busy: boolean }) {
+  const customTypeId = useId()
   const tooLong = !!name.title && !name.valid
   return (
     <div className="plan-name-fields">
@@ -33,10 +34,14 @@ export function PlanName({ name, busy }: { name: ReturnType<typeof usePlanName>;
       </label>
       {!name.kind && (
         <label className="plan-custom-type">
-          {tr('自定义补货类型', 'Custom type')}
+          <span id={customTypeId}>{tr('自定义补货类型', 'Custom type')}</span>
           <input required value={name.custom} disabled={busy} maxLength={120}
-            placeholder={tr('例如，活动备货', 'e.g. Campaign stock')}
+            aria-labelledby={customTypeId} aria-describedby={customTypeId + '-hint'}
+            placeholder={tr('这里只需要写补货类型', 'Enter only the replenishment type')}
             onChange={(e) => name.setCustom(e.target.value)} />
+          <small id={customTypeId + '-hint'}>
+            {tr('日期、市场、姓名会自动补充到计划名称，不用手写', 'The date, market and your name are added to the plan name automatically.')}
+          </small>
         </label>
       )}
       <div className="plan-name-preview">

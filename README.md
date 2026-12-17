@@ -1,6 +1,6 @@
 # EASPhub 计划审核
 
-[下载正式版 v2.9.2](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.2) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
+[下载正式版 v2.9.3](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.3) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
 
@@ -12,15 +12,25 @@
 
 ## 核对运行版本
 
-本次源码使用 **UI 113、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+本次源码使用 **UI 116、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+
+## v2.9.3 · UI 116
+
+**物料满足率 · UI 116**　计划员和复审员把鼠标停在物料号或物料名称上，就能对比近 30 天和 90 天的满足率、满足行数和未满足行数。点击物料名称，在详情里展开「满足率与缺件订单」可核对具体订单。
+
+**首轮放行率 · UI 115**　首轮逐行审核完成后，工作台先显示「首轮通过率（待终审）」。首轮终审后就能看到实际放行率，退回重提时也能同时查看本轮复审进度。
+
+**V4-1217 完整模板**　「数据中心」和「导入本次计划」下载的完整模板按原版顺序保留审核表、说明、Review Logic、保养件清单、油液清单、用品精品清单、价格、体积。只有审核表按所选行数生成。从旧版升级也要用内部原版工作簿补齐工作表，否则完整模板下载会提示资料不完整。详见[服务器初始化说明](deploy/offline/服务器Agent.md)和 [Windows 说明](release/windows/README.windows.txt)。
+
+**自定义补货类型 · UI 114**　新建或复制计划时，选择「自定义」后只需填写补货类型。输入框下方会持续提示，系统会自动将日期、市场和姓名补充到计划名称中。
+
+## v2.9.2 · UI 113
 
 **下载模板 · UI 113**　在「数据中心」或「导入本次计划」选择 100、500、1,000、2,000 行，默认 100 行。仅更新数量模板沿用所选行数。已有计划按实际明细导出，V4-1217 的价格、体积表保持完整。
 
 **工作台 · UI 112**　计划列表和概览不再显示待核对数量。历史放行仍可在「待下单 → 待核对」查看。
 
 **计划价格与方量 · UI 111**　概览和明细显示 USD 与 EUR。美元单价取「价格」M 列，欧元单价取 N 列，单件体积取「体积」AM 列。V4 下载模板、导出全部、导出筛选都保留「价格」「体积」两张完整工作表。升级后请用内部 V4-1217 原文件执行一次 `init-v4`，补齐旧索引没有保存的列和公式。
-
-## v2.9.2 · UI 113
 
 - 计划明细、复审界面和 Excel 模板仅保留分运输方式的调整量。旧文件回传时忽略合计列。
 - 「列设置」可单独或批量显示、隐藏全部列，包括物料名称和物料号。点「已隐藏」可找回列。
@@ -68,11 +78,11 @@
 
 服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和五份空白 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
 
-下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/EASPhub-Plan-Review-v2.9.2-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
+下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.3/EASPhub-Plan-Review-v2.9.3-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.3/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.9.2-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.9.3-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh install
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
@@ -87,7 +97,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 
 ## Windows 工作电脑
 
-下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.2/PlanReview-v2.9.2-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.2`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
+下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.3/PlanReview-v2.9.3-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.3`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
 
 Windows 便携版同一 Windows 用户的数据目录为 `%LOCALAPPDATA%\EASPhubPlanReview\workspace`。更新时先关闭旧版，再启动新版；建议先备份该工作区。要处理公司服务器上的同一份计划，请使用公司的 HTTPS 入口。
 

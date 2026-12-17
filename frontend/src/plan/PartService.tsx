@@ -6,7 +6,15 @@ import { getLanguage, tr } from '../i18n'
 import { appendPage, figures, type Evidence, type WindowDays } from './fulfillment'
 import './part-service.css'
 
-function failure(code: string) {
+export function fulfillmentPath(version: string, rowId: string) {
+  return '/versions/' + encodeURIComponent(version) + '/items/' + encodeURIComponent(rowId) + '/fulfillment'
+}
+
+export function fulfillmentError(reason: { detail?: { code?: string }; status?: number } | null) {
+  return reason?.detail?.code || (reason?.status === 401 || reason?.status === 403 ? 'access' : 'offline')
+}
+
+export function fulfillmentMessage(code: string) {
   switch (code) {
     case 'unmapped':
       return tr('该仓库尚未关联供货市场。', 'No supply market mapped for this warehouse.')
@@ -39,7 +47,7 @@ export default function PartService({ warehouse, version, rowId }: Props) {
         <ChevronDown size={15} />
       </summary>
       {open && (
-        <EvidencePanel path={'/versions/' + version + '/items/' + rowId + '/fulfillment'} market={market} />
+        <EvidencePanel path={fulfillmentPath(version, rowId)} market={market} />
       )}
     </details>
   )
@@ -67,7 +75,7 @@ function EvidencePanel({ path, market }: { path: string; market?: string }) {
       })
       .catch((reason) => {
         if (ctrl.signal.aborted) return
-        setError(reason?.detail?.code || ([401, 403].includes(reason?.status) ? 'access' : 'offline'))
+        setError(fulfillmentError(reason))
       })
       .finally(() => {
         if (!ctrl.signal.aborted) setLoading(false)
@@ -77,7 +85,7 @@ function EvidencePanel({ path, market }: { path: string; market?: string }) {
   const info = data && figures(data, period)
   const message = error && (
     <div className="part-status" role="status">
-      {failure(error)}
+      {fulfillmentMessage(error)}
       <button
         type="button"
         className="text-button"
