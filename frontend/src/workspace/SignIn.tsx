@@ -55,8 +55,8 @@ export function Login({
           className="sign-in__wordmark"
           src={eaTheme === 'dark' ? wordmarkDark : wordmarkLight}
           alt="EASPhub"
-          width="976"
-          height="300"
+          width="856"
+          height="196"
         />
         <div className="sign-in__tools">
           <DisplayControls theme={eaTheme} onThemeChange={onThemeChange} />

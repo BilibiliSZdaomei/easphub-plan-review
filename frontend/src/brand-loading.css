@@ -24,7 +24,7 @@
 }
 .brand-busy__mark {
   width:26px; height:26px;
-  background:center / contain no-repeat url('./brand/facet-blue-light.svg');
+  background:center / contain no-repeat url('./brand/mono-neutral-light-symbol.svg');
 }
 :root[data-ea-mode="dark"] .brand-busy__mark {
   background-image:url('./easphub-symbol.svg');
