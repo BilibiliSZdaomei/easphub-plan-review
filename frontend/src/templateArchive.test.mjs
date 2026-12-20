@@ -13,7 +13,7 @@ const strings = Buffer.from('sample')
 const parts = [strings, ...sheets.map(s => s.xml)]
 const streams = [deflateRawSync(strings), ...sheets.map(s => s.body)]
 
-function transfer(cached = false) {
+function transfer(cached = false, key = sha('original')) {
   const headers = parts.map((xml, i) => {
     const header = Buffer.alloc(31)
     header.writeUInt32LE(0x04034b50)
@@ -35,9 +35,9 @@ function transfer(cached = false) {
   directory.writeUInt16LE(3, 151)
   directory.writeUInt32LE(141, 153)
   const dynamic = Buffer.concat([...headers, directory])
-  const bodies = cached ? [] : streams
+  const bodies = cached === 'sheets' ? [streams[0]] : cached ? [] : streams
   const meta = Buffer.from(JSON.stringify({
-    key: sha('original'), hash: sha(dynamic), prefix: 0, dynamic: dynamic.length,
+    key, hash: sha(dynamic), prefix: 0, dynamic: dynamic.length,
     headers: headers.map(h => h.length), sizes: bodies.map(b => b.length),
     sheets: sheets.map(s => sha(s.xml)), strings: sha(streams[0]),
     crc: crc32(dynamic), stringsCrc: crc32(streams[0])
@@ -73,4 +73,18 @@ test('incomplete data, bad checksums and outdated catalog must trigger a regular
   const data = Buffer.from(transfer())
   data[4 + data.readUInt32LE() + 30] ^= 1
   await assert.rejects(restoreTemplate(data.buffer))
+})
+
+test('upload cache can replace only the sanitized string table, never different price or volume rows', async () => {
+  const pair = sheets.map(s=>sha(s.xml)).join('')
+  const key = pair + sha(strings)
+  const {file, catalog} = await restoreTemplate(transfer(false, key))
+  const uploaded = {key:pair + sha('user notes'), parts:[new Blob(['private']), ...catalog.parts.slice(1)]}
+  const saved = await restoreTemplate(transfer('sheets', key), uploaded)
+  const repeated = await restoreTemplate(transfer(true, key), saved.catalog)
+  assert.deepEqual(await saved.file.arrayBuffer(), await file.arrayBuffer())
+  assert.deepEqual(await repeated.file.arrayBuffer(), await file.arrayBuffer())
+  await assert.rejects(restoreTemplate(transfer(true, key), uploaded))
+  await assert.rejects(restoreTemplate(transfer('sheets', key), {...uploaded, key:sha('changed') + key.slice(64)}))
+  await assert.rejects(restoreTemplate(transfer('sheets', key)))
 })

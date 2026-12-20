@@ -256,7 +256,7 @@ export default function ReviewForm({
           <RejectionReasonEditor value={rejectReason} onChange={setRejectReason} disabled={busy} />
         </>
       ) : (
-        <details open={previous ? true : undefined}>
+        <details open={previous?.status ? true : undefined}>
           <summary>{systemText('补充复审记录（选填）')}</summary>
           {exceptionCount > 0 && (
             <label>

@@ -74,7 +74,7 @@ export async function restoreTemplate(input:ArrayBuffer, cache?:Catalog) {
   const size=new DataView(input).getUint32(0,true)
   check(size>0 && size<4096)
   const m:Manifest=JSON.parse(new TextDecoder().decode(new Uint8Array(input,4,size)))
-  check(m.headers.length===3 && m.headers.every(n=>n>30 && n<256) && /^[a-f0-9]{64}$/.test(m.key))
+  check(m.headers.length===3 && m.headers.every(n=>n>30 && n<256) && /^(?:[a-f0-9]{64}|[a-f0-9]{192})$/.test(m.key))
   const dynamic=new Uint8Array(input,4+size,m.dynamic)
   await verify(dynamic,m.hash,m.crc)
   const output:BlobPart[]=[dynamic.subarray(0,m.prefix)]
@@ -97,7 +97,7 @@ export async function restoreTemplate(input:ArrayBuffer, cache?:Catalog) {
     check(cache && cache.key===m.key && cache.parts.length===3)
     parts=cache.parts
   }else{
-    check(m.sizes.length===3)
+    check(m.sizes.length===3 || m.sizes.length===1)
     for(const [index,n] of m.sizes.entries()){
       check(n>0 && cursor+n<=input.byteLength)
       const bytes=new Uint8Array(input,cursor,n)
@@ -109,6 +109,10 @@ export async function restoreTemplate(input:ArrayBuffer, cache?:Catalog) {
       }else{
         parts.push(await worksheet(blob,headers[index],m.sheets[index-1]))
       }
+    }
+    if(m.sizes.length===1){
+      check(cache && m.key.length===192 && cache.key.slice(0,128)===m.key.slice(0,128) && cache.parts.length===3)
+      parts.push(cache.parts[1],cache.parts[2])
     }
   }
   check(cursor===input.byteLength)

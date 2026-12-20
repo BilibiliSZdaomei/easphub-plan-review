@@ -105,6 +105,8 @@ def get_version(
         "state": ver.state,
         "batch_id": batch.id,
         "owner": batch.owner,
+        **({"previous_owner": True} if ver.state in ("SUBMITTED", "IN_REVIEW") and
+           user.id in plan_access.prior_owners(db, batch) else {}),
         **reviewer,
         "last_handoff": next(iter(review_ledger.transfers(db, batch, ver, latest=True)), None)
         if ver.state != "DRAFT" or ver.reviewer_id

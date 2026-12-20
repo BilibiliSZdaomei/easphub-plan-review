@@ -10,6 +10,11 @@ export function clearTemplateCache(){
   catalog=undefined
 }
 
+export function uploadCacheWriter(){
+  const current=session
+  return (value:Catalog)=>{if(current===session)catalog=value}
+}
+
 function canRestore(){
   // Loopback can deliver the whole XLSX faster than re-compressing it in a worker.
   if(['127.0.0.1','localhost','[::1]'].includes(location.hostname))return false
@@ -57,7 +62,7 @@ export async function fetchTemplate(url:string,progress:Progress,check:(response
   const headers:Record<string,string>={}
   const saved=catalog
   if(canRestore()){
-    headers['X-Plan-Template']='1'
+    headers['X-Plan-Template']='2'
     if(saved)headers['X-Plan-Catalog']=saved.key
   }
   progress('preparing')

@@ -196,11 +196,33 @@ def workbook_fields(item):
     return item.get("lookup_fields", (0, 1) if item.get("lookup_state") == "workbook" else ())
 
 
+# A worker keeps at most one checked reference index. Never retain a worksheet
+# object, the plan's rows, its rule package, or the user's review results here.
+_checked_catalog = None
+
+
+def _plan_columns(book, wanted):
+    global _checked_catalog
+    from .import_excel import catalog_key
+    key = catalog_key(book, (PRICE_SHEET, VOLUME_SHEET)) if wanted is None else None
+    cached = _checked_catalog
+    if key and cached and cached[0] == key:
+        return cached[1]
+    diagnostics, provided, euros = {}, {}, {}
+    local = read_columns(book, wanted, diagnostics, provided=provided, euros=euros)
+    if key and len(local) <= 80000:
+        # Share the three possible field combinations across all materials.
+        fields = ((0,), (1,), (0, 1))
+        provided = {code: fields[2 if len(indices) == 2 else min(indices)]
+                    for code, indices in provided.items()}
+        _checked_catalog = key, (local, diagnostics, provided, euros)
+    return local, diagnostics, provided, euros
+
+
 def read_plan_references(book, items, standard=None, *, full_catalog=False):
     """Capture plan-level evidence without changing the shared V4 source."""
     wanted = {sku(item["material_code"]) for item in items}
-    diagnostics, provided, euros = {}, {}, {}
-    local = read_columns(book, None if full_catalog else wanted, diagnostics, provided=provided, euros=euros)
+    local, diagnostics, provided, euros = _plan_columns(book, None if full_catalog else wanted)
     for item in items:
         key = sku(item["material_code"])
         supplied = provided.get(key, set())

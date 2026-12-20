@@ -21,10 +21,11 @@ import { MotionGroup } from '../MotionGroup'
 import PageNavigator from '../PageNavigator'
 import { DeletePlanButton, PlanBin, PlanConfirmation } from './PlanBin'
 import OrderDesk, { OrderLink } from '../orders/OrderDesk'
-import { pending } from '../orders/orderTypes'
+
 import { PlannerMetric } from './PlannerMetric'
 import { periodLabel } from '../periods'
 import type { PlanDestination } from '../plan/workflow'
+import FileJobs from '../FileJobs'
 import PlanOverview from '../PlanOverview'
 import RefreshButton, { type RefreshResult } from '../RefreshButton'
 import SearchField from '../SearchField'
@@ -55,6 +56,7 @@ export default function PlanQueue({
   showApproval,
   warehouses,
   batches,
+  pageData,
   user,
   reviewer,
   planner,
@@ -68,9 +70,10 @@ export default function PlanQueue({
   plansLabel,
 }: Props) {
   const { filters, change, clearScope, clearFilters } = queue
+  const [files, setFiles] = useState(false)
   const [bin, setBin] = useState(false)
   const [ordering, setOrdering] = useState<string | null>(null)
-  const due = useMemo(() => batches.reduce((n, b) => n + (b.orders ? pending(b.orders) : 0), 0), [batches])
+  const due = pageData?.due||0
   const [removing, setRemoving] = useState<BatchSummary | null>(null)
   const toolbar = useRef<HTMLDivElement>(null)
   const admin = user.roles.includes('ADMIN')
@@ -86,16 +89,16 @@ export default function PlanQueue({
     closedFilters,
     awaitingWarehouse,
     listFilterActive,
-    visible,
+    total,
     previewId,
     canReview,
     canEdit,
     finalReady,
   } = useMemo(
-    () => collectQueue({ filters, user, view, planner, reviewer, batches }),
-    [filters, user, view, planner, reviewer, batches, language],
+    () => collectQueue({ filters, user, view, planner, reviewer, batches, pageData }),
+    [filters, user, view, planner, reviewer, batches, pageData, language],
   )
-  const showResults = showApproval && !bin && ordering === null && !removing && planner && view !== 'history' && !refresh
+  const showResults = showApproval && !files && !bin && ordering === null && !removing && planner && view !== 'history' && !refresh
   usePlannerApproval(user.id, showResults ? pagination.rows : null, notify)
 
   // The inbox also refreshes when returning to a tab. Re-read a stale queue once per result.
@@ -197,6 +200,7 @@ export default function PlanQueue({
         </div>
         {home && scope}
         <div className="actions">
+          <button className="secondary" onClick={() => setFiles(true)}>{tr('文件任务','File tasks')}</button>
           {(planner || admin) && (
             <button className="secondary order-open" onClick={() => setOrdering('')}
               title={tr('全部可见计划 · 待下单行数', 'Pending lines across all visible plans')}>
@@ -235,7 +239,7 @@ export default function PlanQueue({
               <div>
                 <h2>{view === 'history' ? systemText('审核档案') : systemText('计划列表')}</h2>
                 <span>
-                  {visible.length} {planUnit(visible.length)}
+                  {total} {planUnit(total)}
                 </span>
               </div>
             </div>
@@ -261,7 +265,7 @@ export default function PlanQueue({
               label={tr('搜名称、编号、仓库或姓名', 'Plan, code, warehouse or name')}
               value={search}
               onChange={(search) => change({ search })}
-              onEnter={() => { if (search.trim() && visible.length === 1) openBatch(visible[0].id) }}
+              onEnter={() => { if (search.trim() && total === 1 && pagination.rows[0] && !refresh) openBatch(pagination.rows[0].id) }}
             />
             <div className="scope-choice queue-status" data-active={state !== 'all' || undefined}>
               <select
@@ -295,7 +299,7 @@ export default function PlanQueue({
               </button>
             )}
           </div>
-          {visible.length ? (
+          {total ? (
             <div className="table-scroll plan-queue-scroll">
               <table className="batch-table">
                 <thead>
@@ -479,13 +483,15 @@ export default function PlanQueue({
           )}
           {pagination.pages > 1 && (
             <div className="plan-list-pages">
-              <span>{pagination.start + 1}–{pagination.start + pagination.rows.length} / {visible.length} {planUnit(visible.length)}</span>
+              <span>{pagination.start + 1}–{pagination.start + pagination.rows.length} / {total} {planUnit(total)}</span>
               <PageNavigator page={pagination.page} pages={pagination.pages} disabled={false} onPage={changePage} />
             </div>
           )}
         </section>
       </div>
-      {ordering !== null && <OrderDesk plans={batches} batch={ordering}
+      {files && <FileJobs close={() => setFiles(false)}
+        openPlan={(id, round) => {if (openBatch(id, false, { section: 'round', round, files: true })) setFiles(false)}} />}
+      {ordering !== null && <OrderDesk loadAll batch={ordering}
         close={() => setOrdering(null)} changed={() => void load(false)} />}
       {bin && <PlanBin admin={admin} notify={notify} close={() => setBin(false)} refresh={() => void load(true)} />}
       {removing && <PlanConfirmation action={{ kind: 'move', plan: removing }} admin={admin}

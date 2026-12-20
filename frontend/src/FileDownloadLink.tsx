@@ -28,6 +28,12 @@ function save(blob:Blob,name:string){
 }
 
 export async function downloadFile(url:string,fallback:string){
+ const target=new URL(url,location.href)
+ if(target.origin===location.origin && /\/jobs\/[^/]+\/download$/.test(target.pathname)){
+  const result=await fetchTemplate(url,()=>{},response=>checkedName(response,fallback))
+  if(result)save(result.blob,result.name)
+  return
+ }
  const response=await fetch(url,{credentials:'same-origin'})
  const name=await checkedName(response,fallback)
  save(await response.blob(),name)

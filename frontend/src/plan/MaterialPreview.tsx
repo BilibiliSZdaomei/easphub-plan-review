@@ -49,7 +49,7 @@ export default function MaterialPreview({ container, version, rows }: {
       const active = event instanceof FocusEvent ? ':focus-within' : ':hover'
       timer = window.setTimeout(() => {
         if (cell.isConnected && cell.matches(active)) setTarget({ cell, id: rowId })
-      }, 280)
+      }, 300)
     }
     const exit = (event: PointerEvent | FocusEvent) => {
       const cell = materialCell(event.target)

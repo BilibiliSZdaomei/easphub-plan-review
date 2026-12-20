@@ -1,4 +1,4 @@
-"""Negotiated lossless transfer for the installed V4-1217 catalog only.
+"""Negotiated lossless transfer for V4 templates and completed exports.
 
 An ordinary GET always returns a complete workbook. A capable browser may keep
 the three large, immutable DEFLATE streams in this tab. The authenticated request
@@ -15,16 +15,15 @@ from threading import Lock
 from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from .reference_archive import NAMES, STRINGS
+from . import catalog_transfer as catalog
 from .v4_sources import SOURCE_1217
 
 MEDIA = "application/vnd.easphub.plan-template-v1"
 PACK_LOCK = Lock()
 # Only the original two reference worksheets use this row encoding.
-SHEETS = (
-    "e75fef0bb63c1a35637e8712fe79b9ba805660f0c0e11dec244e1232cacb0904",
-    "8f713bab9dc5179fc729f9ca706972b3eecf28a6f4ae8c9e42b817f363fafe16",
-)
+SHEETS = catalog.DIGESTS[:2]
 TAIL = (STRINGS, "xl/worksheets/sheet7.xml", "xl/worksheets/sheet8.xml")
+EXPORT_TAIL = (STRINGS, "xl/worksheets/sheet6.xml", "xl/worksheets/sheet7.xml")
 
 
 def _pack_rows(xml):
@@ -72,10 +71,11 @@ def _pack_catalog(archive):
         return tuple(result)
 
 
-def _encode(content, archive, cached):
+def _encode(content, archive, cached, *, verify=False):
     with ZipFile(BytesIO(content)) as book:
         tail = book.infolist()[-3:]
-        if tuple(e.filename for e in tail) != TAIL or book.comment:
+        names = tuple(e.filename for e in tail)
+        if (names != TAIL and not (verify and names == EXPORT_TAIL)) or book.comment:
             return None
         headers = []
         for entry in tail:
@@ -86,14 +86,28 @@ def _encode(content, archive, cached):
                 return None
             headers.append(head)
         directory = content[book.start_dir:]
-    # The cache identifier includes every original byte, including shared strings.
-    key = sha256(archive).hexdigest()
+        if verify:
+            # Never infer a match from the version, file name, or browser's key.
+            # All three digests come from the actual output, after any edits.
+            order = (*names[1:], names[0])
+            if len(set(book.namelist())) != len(book.infolist()):
+                return None
+            hashes = tuple(catalog.fingerprints(content, book, order, archive))
+            key = "".join(hashes)
+        else:
+            key = sha256(archive).hexdigest()
     bodies = ()
     if cached != key:
-        with PACK_LOCK:
-            packed = _pack_catalog(archive)
-        if not packed:
-            return None
+        if verify and cached and cached[:128] == key[:128]:
+            # Shared text may change independently, e.g. after Excel Save As.
+            packed = ()
+        else:
+            if not archive or (verify and hashes[:2] != SHEETS):
+                return None
+            with PACK_LOCK:
+                packed = _pack_catalog(archive)
+            if not packed:
+                return None
         start = tail[0].header_offset + len(headers[0])
         bodies = (content[start:start + tail[0].compress_size], *packed)
     prefix = tail[0].header_offset
@@ -106,6 +120,14 @@ def _encode(content, archive, cached):
         "crc": crc32(dynamic), "stringsCrc": crc32(bodies[0]) if bodies else 0,
     }, separators=(",", ":")).encode()
     return b"".join((struct.pack("<I", len(manifest)), manifest, dynamic, *bodies))
+
+
+def verified_transfer(db, content, cached):
+    """V2 can also reuse matching bytes from an authorized uploaded workbook."""
+    try:
+        return _encode(content, catalog.installed(db), cached, verify=True)
+    except (ValueError, KeyError, BadZipFile, NotImplementedError, struct.error):
+        return None
 
 
 def transfer(content, source, ref, cached):
@@ -133,5 +155,6 @@ def warm_catalog():
             archive = record.payload
         with PACK_LOCK:
             _pack_catalog(archive)
+        catalog.signatures(archive)
     except Exception:
         logging.getLogger("uvicorn.error").warning("模板预加载失败，仍可使用普通下载", exc_info=True)

@@ -1,8 +1,9 @@
 """Resolve workflow notification audiences without changing who may claim a plan."""
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import object_session
 
-from .db import Audit, User, Version
+from .db import Audit, Batch, User, Version
 from .recipient_settings import review_recipient_accounts
 from .roles import has_role
 
@@ -17,8 +18,17 @@ def can_receive(user, warehouse, policy):
     return policy == 'submitter' and has_role(user, 'PLANNER')
 
 
-def eligible_reviewer(user, batch):
-    return can_receive(user, batch.warehouse, 'reviewer') and user.id != batch.owner
+def prior_owners(db, batch):
+    if db is None:
+        return set()
+    return set(db.scalars(select(Audit.detail["from_id"].as_string()).where(
+        Audit.batch_id==batch.id, Audit.action=="移交计划")))
+
+
+def eligible_reviewer(user, batch, *, check_previous=True):
+    if not can_receive(user, batch.warehouse, 'reviewer') or user.id == batch.owner:
+        return False
+    return not check_previous or user.id not in prior_owners(object_session(batch) if isinstance(batch, Batch) else None, batch)
 
 
 def configured_user(db, account):
@@ -56,7 +66,8 @@ def submission_choices(db, batch, version):
 
 def review_pool(db, batch):
     users = db.scalars(select(User).where(User.active.is_(True), User.id != batch.owner))
-    return {u.id: 'review_pool' for u in users if can_receive(u, batch.warehouse, 'review_pool')}
+    prior = prior_owners(db, batch)
+    return {u.id: 'review_pool' for u in users if u.id not in prior and can_receive(u, batch.warehouse, 'review_pool')}
 
 
 def submission_audience(db, batch, version, data):
@@ -88,8 +99,7 @@ def claim_audience(db, batch, version, actor):
 
 
 def result_audience(db, batch, submitted_version, *, final):
-    submitted = submission_record(db, batch, submitted_version)
-    planner = db.get(User, submitted.user_id if submitted else batch.owner)
+    planner = db.get(User, batch.owner)
     audience = {}
     if final:
         supervisor_account, _ = review_recipient_accounts()

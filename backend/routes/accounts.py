@@ -22,6 +22,20 @@ from ..workflow_outbox import refresh_recipient_email
 router = APIRouter()
 
 
+@router.get("/user-handover")
+def handover_list(source: str = "", ctx=Depends(context, scope="function")):
+    from ..handover import pending
+    return pending(*ctx, source_id=source)
+
+
+@router.post("/users/{user_id}/handover")
+def handover(user_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    from ..handover import transfer
+    db, user = ctx
+    role(user, "ADMIN")
+    return once(db, user, request, data, lambda: transfer(db, user, user_id, data), replay_conflicts=True)
+
+
 @router.get("/users")
 def users(ctx=Depends(context, scope="function")):
     db, user = ctx

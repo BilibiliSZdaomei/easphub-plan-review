@@ -29,23 +29,64 @@ def literal(cell,value,numeric=False):
     elif value is None:cell.value=None
     else:cell.value=str(value);cell.data_type='s'
 
-def cached_book(wb,caches):
-    raw=BytesIO();wb.save(raw);wb.close();out=BytesIO();ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'
-    with ZipFile(raw) as source,ZipFile(out,'w',ZIP_DEFLATED) as target:
+def _cached_value(value):
+    if value is None:
+        return "str", ""
+    if isinstance(value, bool):
+        return "b", "1" if value else "0"
+    if isinstance(value, (Decimal, float, int)):
+        return "n", str(value)
+    return "str", str(value)
+
+
+def _fill_caches(data, values):
+    """Patch only empty formula results written by openpyxl in this process."""
+    if not values:
+        return data
+    from xml.sax.saxutils import escape
+    import re
+    remaining = values.copy()
+
+    def fill(match):
+        coordinate = match[2].decode("ascii")
+        if coordinate not in remaining:
+            return match[0]
+        kind, text = _cached_value(remaining.pop(coordinate))
+        xml = escape(text).replace("\r", "&#13;").encode("utf-8")
+        return match[1] + b' t="' + kind.encode() + b'">' + match[3] + b'<v>' + xml + b'</v></c>'
+
+    patched = re.sub(rb'(<c r="([A-Z]+[0-9]+)"(?: s="[0-9]+")?)>(<f>[^<]*</f>)<v(?: ?/|></v)></c>',
+                     fill, data)
+    if not remaining:
+        return patched
+    # Retain the general writer for unfamiliar serialization and non-formula cells.
+    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
+    root = ET.fromstring(data)
+    for cell in root.iter(ns + 'c'):
+        if cell.get('r') in values:
+            kind, text = _cached_value(values[cell.get('r')])
+            v = cell.find(ns + 'v')
+            if v is None:
+                v = ET.SubElement(cell, ns + 'v')
+            cell.set('t', kind)
+            v.text = text
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def cached_book(wb, caches):
+    from openpyxl.writer.excel import ExcelWriter
+    # The first archive is immediately read back to fill result caches. Avoid
+    # a full extra compression pass, while keeping the final XLSX compressed.
+    raw, out = BytesIO(), BytesIO()
+    with ZipFile(raw, 'w', ZIP_DEFLATED, compresslevel=1) as staging:
+        ExcelWriter(wb, staging).write_data()
+    wb.close()
+    with ZipFile(raw) as source, ZipFile(out, 'w', ZIP_DEFLATED) as target:
         for entry in source.infolist():
-            data=source.read(entry.filename)
+            data = source.read(entry)
             if entry.filename in caches:
-                root=ET.fromstring(data)
-                for cell in root.findall('.//{'+ns+'}c'):
-                    if cell.get('r') not in caches[entry.filename]:continue
-                    val=caches[entry.filename][cell.get('r')];v=cell.find('{'+ns+'}v')
-                    if v is None:v=ET.SubElement(cell,'{'+ns+'}v')
-                    if val is None:cell.set('t','str');v.text=''
-                    elif isinstance(val,bool):cell.set('t','b');v.text='1' if val else '0'
-                    elif isinstance(val,(Decimal,float,int)):cell.set('t','n');v.text=str(val)
-                    else:cell.set('t','str');v.text=str(val)
-                data=ET.tostring(root,encoding='utf-8',xml_declaration=True)
-            target.writestr(entry,data)
+                data = _fill_caches(data, caches[entry.filename])
+            target.writestr(entry, data)
     return out.getvalue()
 
 V2_COLUMNS = [

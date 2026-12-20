@@ -70,7 +70,9 @@ export default function ActionDialog({
     (!isSplit || split?.revision === ver.revision) && (kind !== 'reason' || Object.keys(changes).length > 0)
   const names: Record<string, string> = {
     return: splitCount ? tr('放行并退回', 'Release and return') : systemText('退回计划'),
-    review: tr(`复审所选 ${count} 行`, `Review ${count} selected rows`),
+    review: kind === 'review' && reviewMeta.preserved > 0
+      ? tr('本次复审 ' + reviewMeta.count + ' 行', 'Review ' + reviewMeta.count + ' pending lines')
+      : tr(`复审所选 ${count} 行`, `Review ${count} selected rows`),
     resetReview: tr(
       `将 ${reviewMeta.reviewed} 行恢复为待审？`,
       reviewMeta.reviewed === 1 ? 'Reopen this row for review?' : `Reopen ${reviewMeta.reviewed} rows for review?`,

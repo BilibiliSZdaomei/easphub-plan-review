@@ -1,10 +1,33 @@
 import hashlib
+from anyio import CapacityLimiter
+from anyio.lowlevel import RunVar
 from fastapi import Request, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from .db import transaction, Idempotency
 from .auth import authenticate
 from .rules import fingerprint
+
+_file_slots = RunVar("plan_review_sqlite_file_slots")
+
+
+async def file_request_slot():
+    """Limit simultaneous large file transactions on SQLite's single writer.
+
+    Wait before opening a database session or taking a thread. Other requests,
+    including review decisions, can still get a connection during a burst.
+    """
+    from .db import engine
+    if engine.dialect.name != "sqlite":
+        yield
+        return
+    slots = _file_slots.get(None)
+    if slots is None:
+        slots = CapacityLimiter(2)
+        _file_slots.set(slots)
+    async with slots:
+        yield
+
 
 def context(request:Request):
     with transaction() as db:

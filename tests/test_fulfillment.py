@@ -112,3 +112,42 @@ def test_credentials_are_separate(monkeypatch):
     monkeypatch.setenv("PLAN_REVIEW_FULFILLMENT_URL", "http://ffr:8080/apps/fulfillment")
     with pytest.raises(fulfillment.Unavailable, match="configuration"):
         fulfillment.lookup("UK", "A")
+
+
+def test_company_check_pins_the_snapshot_and_redacts_orders(monkeypatch, capsys):
+    requests = []
+
+    def fetch(params):
+        requests.append(params)
+        return result(params)
+
+    monkeypatch.setattr(fulfillment, "_fetch", fetch)
+    monkeypatch.setenv("PLAN_REVIEW_FULFILLMENT_URL", "http://ffr:8080/apps/fulfillment")
+    monkeypatch.setenv("PLAN_EVIDENCE_TOKEN_FILE", "/run/secrets/plan_evidence")
+    assert fulfillment.check_link() == 0
+    assert [r["country"] for r in requests] == ["英国", "德国"]
+    assert "snapshot" not in requests[0] and requests[1]["snapshot"] == result(requests[0])["snapshot"]
+    output = capsys.readouterr().out
+    assert "OK fulfillment v1 UK=stock DE=combined" in output and "cutoff=2026-12-01" in output
+    assert all(value not in output for value in ("ref", requests[0]["sku"], "http://", "/run/secrets"))
+    monkeypatch.setattr(fulfillment, "_fetch", lambda p: dict(result(p), preview=p["country"] == "英国"))
+    assert fulfillment.check_link() == 1
+    assert capsys.readouterr().out.strip() == "FAIL fulfillment incompatible"
+
+
+def test_company_check_reports_missing_configuration_and_denial(monkeypatch, capsys):
+    monkeypatch.delenv("PLAN_REVIEW_FULFILLMENT_URL", raising=False)
+    assert fulfillment.check_link() == 1
+    assert capsys.readouterr().out.strip() == "FAIL fulfillment disabled"
+    monkeypatch.setenv("PLAN_REVIEW_FULFILLMENT_URL", "http://ffr:8080/apps/fulfillment")
+    monkeypatch.delenv("PLAN_EVIDENCE_TOKEN_FILE", raising=False)
+    assert fulfillment.check_link() == 1
+    assert capsys.readouterr().out.strip() == "FAIL fulfillment configuration"
+
+    def denied(params):
+        raise fulfillment.Unavailable("access")
+
+    monkeypatch.setenv("PLAN_EVIDENCE_TOKEN_FILE", "/run/secrets/plan_evidence")
+    monkeypatch.setattr(fulfillment, "_fetch", denied)
+    assert fulfillment.check_link() == 1
+    assert capsys.readouterr().out.strip() == "FAIL fulfillment access"

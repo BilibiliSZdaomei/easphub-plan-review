@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   Database,
+  HardDrive,
   History,
   Layers3,
   LayoutDashboard,
@@ -52,6 +53,7 @@ const DataCenter = loadPage(() => import('./DataCenter'))
 const RuleCenter = loadPage(() => import('./RuleCenter'))
 const CatalogCenter = loadPage(() => import('./CatalogCenter'))
 const Accounts = loadPage(() => import('./Accounts'))
+const StorageCenter = loadPage(() => import('./StorageCenter'))
 const UsageInsights = loadPage(() => import('./UsageInsights'))
 
 function ManagementMenu({ owner, children }: { owner: string; children: ReactNode }) {
@@ -191,6 +193,7 @@ export default function App() {
   }, [])
   const {
     batches,
+    pageData,
     warehouses,
     inboxPreview,
     refresh,
@@ -201,7 +204,7 @@ export default function App() {
     load,
     refreshInbox,
     cancel,
-  } = useWorkspaceData(user?.id, fail, ready, ['home', 'plans', 'history'].includes(view))
+  } = useWorkspaceData(user?.id, fail, ready, ['home', 'plans', 'history'].includes(view), view, queue.filters)
   const showRefreshProgress = useDelayedLoading(refresh)
   useEffect(() => {
     api('/session-state')
@@ -255,6 +258,17 @@ export default function App() {
     if (route) return clearPlanPosition
   }, [checking, user?.id, view, batchId, planOrigin])
   const admin = user?.roles.includes('ADMIN')
+  const [storageLevel, setStorageLevel] = useState('ok')
+  useEffect(() => {
+    if (!admin) return
+    let active = true
+    const check = () => api('/admin/storage/capacity')
+      .then(disk => { if (active) setStorageLevel(disk.level) })
+      .catch(() => {})
+    void check()
+    const timer = window.setInterval(check, 300000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [admin, user?.id])
   const reviewer = hasReviewRole(user?.roles ?? [])
   const planner = canPlan(user?.roles ?? [])
   function leave() {
@@ -396,7 +410,7 @@ export default function App() {
   )
   const section = view === 'plan' ? planOrigin : view
   const sectionName =
-    section === 'materials'
+    section === 'storage' ? tr('存储管理', 'Storage') : section === 'materials'
       ? systemText('物料主数据')
       : section === 'catalogs'
         ? tr('分类清单', 'Classification lists')
@@ -479,6 +493,7 @@ export default function App() {
           }
         />
       )
+    if (admin && view === 'storage') return <StorageCenter />
     if (view === 'accounts') return <Accounts warehouses={warehouses} notify={notify} user={user} />
 
     return (
@@ -488,6 +503,7 @@ export default function App() {
         showApproval={!passwordOpen && !newOpen && !profileOpen && !planReadError}
         warehouses={warehouses}
         batches={batches}
+        pageData={pageData}
         user={user}
         reviewer={reviewer}
         planner={planner}
@@ -622,6 +638,17 @@ export default function App() {
                     >
                       <ChartColumn size={15} />
                       {tr('团队工作记录', 'Team work records')}
+                    </button>
+                  )}
+                  {admin && (
+                    <button aria-current={section === 'storage' ? 'page' : undefined} onClick={() => nav('storage')}>
+                      <HardDrive size={15} />
+                      {tr('存储管理', 'Storage')}
+                      {storageLevel !== 'ok' && (
+                        <small style={{ color: storageLevel === 'warning' ? 'var(--ea-warning)' : 'var(--ea-danger)' }}>
+                          {storageLevel === 'stop' ? tr('已限写', 'Limited') : storageLevel === 'critical' ? tr('紧张', 'Low') : tr('预警', 'Alert')}
+                        </small>
+                      )}
                     </button>
                   )}
                 </div>

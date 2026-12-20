@@ -1,12 +1,13 @@
 from copy import deepcopy
 import time
 import threading
-from sqlalchemy import select, or_, and_, update
+from sqlalchemy import select, or_, and_, update, case
 from .db import SessionLocal, Job, Version, Batch, Rule, DATA, now,NotificationEvent,Notification,User
 from .adapters import parse_file, FIELDS
 from .rules import calculate, number, V3_REQUIRED_SALES
 from .roles import has_role
 from .review_recipients import can_receive
+from . import capacity, file_store
 
 FILES=DATA/'files'
 FILES.mkdir(parents=True,exist_ok=True)
@@ -46,7 +47,7 @@ def parse_upload(payload):
             rule=db.get(Rule,payload['validation_rule_id'])
             if rule and v4.is_v4(rule.package):
                 lookup=v4_sources.reference(db,rule.package.get('v4_source')) or None
-    return parse_file((FILES/payload['file_id']).read_bytes(), payload['filename'], payload['kind'],
+    return parse_file(file_store.read(FILES/payload['file_id']), payload['filename'], payload['kind'],
                       payload.get('mapping'), payload['net_mode'], payload.get('sheet_name'), reference_lookup=lookup)
 
 
@@ -74,9 +75,57 @@ def validated_upload(payload, package):
     return result
 
 
-def run_job(job_id):
+LEASE_SECONDS = 300
+
+
+def _owned(job_id, attempt):
+    return (Job.id == job_id, Job.state == "RUNNING", Job.attempts == attempt)
+
+
+def _renew(job_id, attempt, stop, worker):
+    while not stop.wait(LEASE_SECONDS / 4):
+        try:
+            with SessionLocal.begin() as db:
+                changed = db.execute(update(Job).where(*_owned(job_id, attempt))
+                                     .values(lease=time.time()+LEASE_SECONDS)).rowcount
+            if not changed:
+                return
+            WORKER_PROGRESS[worker] = time.time()
+        except Exception:
+            # Lost connections cannot confer ownership. Publication always rechecks it.
+            continue
+
+
+def run_job(job_id, attempt=None):
+    if attempt is None:
+        # Synchronous/test callers may start an unclaimed job directly.
+        with SessionLocal.begin() as db:
+            db.execute(update(Job).where(Job.id==job_id, Job.state=="QUEUED")
+                       .values(state="RUNNING", attempts=Job.attempts+1, lease=time.time()+LEASE_SECONDS))
+            attempt = db.scalar(select(Job.attempts).where(Job.id==job_id, Job.state=="RUNNING"))
+            if attempt is None:
+                return
+    stop = threading.Event()
+    renewal = threading.Thread(target=_renew, args=(job_id,attempt,stop,threading.get_ident()), daemon=True)
+    renewal.start()
+    try:
+        _process(job_id, attempt)
+    except Exception as exc:
+        with SessionLocal.begin() as db:
+            db.execute(update(Job).where(*_owned(job_id, attempt))
+                       .values(state="FAILED", error=str(exc)[:1000], finished_at=now()))
+    finally:
+        stop.set()
+        renewal.join(timeout=1)
+
+
+def _process(job_id, attempt):
     with SessionLocal() as db:
-        job=db.get(Job,job_id);payload=deepcopy(job.payload);kind=job.kind
+        job=db.scalar(select(Job).where(*_owned(job_id, attempt)))
+        if not job:
+            return
+        payload=job.payload
+        kind=job.kind
         rule_id=payload.get('validation_rule_id') if kind=='import' else None
         rule=db.get(Rule,rule_id) if rule_id else None
         validation_package=rule.package if rule else None
@@ -87,49 +136,68 @@ def run_job(job_id):
             if version and version.state==metadata.get('版本状态') and version.revision==metadata.get('来源修订号'):
                 batch=db.get(Batch,version.batch_id)
                 payload['execution']=execution_basis(version.state,version.items,batch.current_id==version.id)
-    try:
-        if kind=='import':
-            result=validated_upload(payload, validation_package)
-        elif kind=='export':
-            if 'catalog' in payload:
-                from .plan_reference_excel import catalog_source
-                with SessionLocal() as db:
-                    payload['_catalog'] = catalog_source(db, payload['catalog'], FILES, payload['items'])
-            def append_activity(book):
-                from .material_trail import append_activity_sheets
-                codes={r['input']['material_code'] for r in payload['items']} if payload.get('filtered') else None
-                with SessionLocal() as history_db:
-                    batch=history_db.get(Batch,payload['batch_id'])
-                    version=history_db.get(Version,payload['version_id'])
-                    append_activity_sheets(book,history_db,batch,version,lang=payload.get('activity_lang','zh-CN'),
-                                           codes=codes,until=tuple(payload['activity_until']))
-            content=export_workbook(payload, FILES, append_activity=append_activity if 'activity_until' in payload else None)
-            file_id=job_id+'.xlsx';tmp=FILES/(file_id+'.tmp');tmp.write_bytes(content);tmp.replace(FILES/file_id)
-            result={'file_id':file_id,'filename':payload['filename'],'rows':len(payload['items']),'execution_format':EXECUTION_FORMAT}
-        else:raise ValueError('未知任务类型')
-        with SessionLocal.begin() as db:
-            job=db.get(Job,job_id);job.result=result;job.state='DONE';job.finished_at=now();job.error=None
-    except Exception as e:
-        with SessionLocal.begin() as db:
-            job=db.get(Job,job_id);job.state='FAILED';job.error=str(e)[:1000];job.finished_at=now()
-
-def claim_job():
+    if kind=='import':
+        result=validated_upload(payload, validation_package)
+        result["issues_total"] = len(result.get("issues", []))
+        result["validation_total"] = len(result.get("validation", []))
+    elif kind=='export':
+        capacity.require_space()
+        if 'catalog' in payload:
+            from .plan_reference_excel import catalog_source
+            with SessionLocal() as db:
+                payload['_catalog'] = catalog_source(db, payload['catalog'], FILES, payload['items'])
+        def append_activity(book):
+            from .material_trail import append_activity_sheets
+            codes={r['input']['material_code'] for r in payload['items']} if payload.get('filtered') else None
+            with SessionLocal() as history_db:
+                batch=history_db.get(Batch,payload['batch_id'])
+                version=history_db.get(Version,payload['version_id'])
+                append_activity_sheets(book,history_db,batch,version,lang=payload.get('activity_lang','zh-CN'),
+                                       codes=codes,until=tuple(payload['activity_until']))
+        content=export_workbook(payload, FILES, append_activity=append_activity if 'activity_until' in payload else None)
+        capacity.require_space()
+        file_id=job_id+'.xlsx'
+        result={'file_id':file_id,'filename':payload['filename'],'rows':len(payload['items']),'execution_format':EXECUTION_FORMAT}
+    else:raise ValueError('未知任务类型')
+    # Conditional update takes the database write lock before the file becomes visible.
     with SessionLocal.begin() as db:
-        candidate=db.scalar(select(Job).where(or_(Job.state=='QUEUED',and_(Job.state=='RUNNING',Job.lease<time.time()))).order_by(Job.created_at).with_for_update(skip_locked=True).limit(1))
-        if not candidate:return None
-        count=db.execute(update(Job).where(Job.id==candidate.id,or_(Job.state=='QUEUED',and_(Job.state=='RUNNING',Job.lease<time.time()))).values(state='RUNNING',lease=time.time()+300,attempts=Job.attempts+1)).rowcount
-        return candidate.id if count else None
+        changed = db.execute(update(Job).where(*_owned(job_id, attempt))
+                             .values(state="DONE", result=result, finished_at=now(), error=None)).rowcount
+        if changed and kind == "export":
+            file_store.save(FILES / file_id, content)
 
-def worker_loop(stop):
+
+def claim_job(*, with_attempt=False, prefer_import=False):
+    available = or_(Job.state=="QUEUED", and_(Job.state=="RUNNING", Job.lease < time.time()))
+    # One lane prioritizes validation. The other remains FIFO even during upload bursts.
+    order = [Job.created_at, Job.id]
+    if prefer_import:
+        order.insert(0, case((Job.kind=="import", 0), else_=1))
+    with SessionLocal.begin() as db:
+        candidate = db.execute(select(Job.id, Job.attempts).where(available)
+                               .order_by(*order).with_for_update(skip_locked=True).limit(1)).first()
+        if not candidate:
+            return None
+        jid, previous = candidate
+        count = db.execute(update(Job).where(Job.id==jid, Job.attempts==previous, available)
+                           .values(state="RUNNING", lease=time.time()+LEASE_SECONDS, attempts=previous+1)).rowcount
+        if count:
+            return (jid, previous+1) if with_attempt else jid
+
+
+def worker_loop(stop, prefer_import=False):
     from .usage_retention import prune_if_due
+    from .storage import tick
     while not stop.is_set():
         try:
             deliver_notifications()
-            job=claim_job()
-            if job:run_job(job)
+            job=claim_job(with_attempt=True,prefer_import=prefer_import)
+            if job:run_job(*job)
             else:stop.wait(.4)
             WORKER_PROGRESS[threading.get_ident()] = time.time()
             prune_if_due()
+            if not job and not stop.is_set():
+                tick()
         except Exception:
             stop.wait(1)
 
@@ -173,8 +241,8 @@ def start_workers(count=2):
     from .mail_delivery import delivery_loop
     from .workflow_smtp import smtp_enabled
     stop=threading.Event();threads=[]
-    for _ in range(count):
-        t=threading.Thread(target=worker_loop,args=(stop,),daemon=True);t.start();threads.append(t)
+    for lane in range(count):
+        t=threading.Thread(target=worker_loop,args=(stop, count>1 and lane==0),daemon=True);t.start();threads.append(t)
     if smtp_enabled():
         mail_thread=threading.Thread(target=delivery_loop,args=(stop,),name='workflow-smtp',daemon=True)
         mail_thread.start();threads.append(mail_thread)

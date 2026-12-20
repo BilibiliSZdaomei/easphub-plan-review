@@ -1,5 +1,5 @@
 export type PlanDestination =
-  | { section: 'released' | 'returned' | 'notice' | 'round'; round: string }
+  | { section: 'released' | 'returned' | 'notice' | 'round'; round: string; files?: boolean }
   | { section: 'material'; round: string; code: string }
 
 export type PlanDialog =
@@ -12,6 +12,7 @@ export type PlanDialog =
   | 'basis'
   | 'add'
   | 'import'
+  | 'files'
   | 'review'
   | 'resetReview'
   | 'reason'
@@ -22,13 +23,14 @@ export type PlanDialog =
 type Round = {
   state: string
   owner: string
+  previous_owner?: boolean
   reviewer_id: string | null
 }
 
 // The queue only lists current rounds. A deep link can also open a historical one.
 export function reviewAccess(round: Round | null, userId: string, reviewer: boolean, current = true) {
   const reviewStage = current && !!round && ['SUBMITTED', 'IN_REVIEW'].includes(round.state)
-  const eligible = reviewStage && reviewer && round.owner !== userId
+  const eligible = reviewStage && reviewer && !round.previous_owner && round.owner !== userId
   const canClaim = eligible && !round.reviewer_id
   const reviewing = eligible && round.reviewer_id === userId
   return { reviewStage, eligible, canClaim, reviewing }

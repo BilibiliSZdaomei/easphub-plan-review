@@ -11,6 +11,7 @@ import './order-desk.css'
 
 type Props = {
   plans?: BatchSummary[]
+  loadAll?:boolean
   batch: string
   version?: string
   close: () => void
@@ -189,7 +190,9 @@ function PlanList({ plans, open }: { plans: BatchSummary[]; open: (id: string) =
   )
 }
 
-export default function OrderDesk({ plans, batch, version, close, changed }: Props) {
+export default function OrderDesk({ plans:given, loadAll, batch, version, close, changed }: Props) {
+  const [orderPlans,setOrderPlans]=useState<BatchSummary[]>()
+  const plans=given || orderPlans
   const [id, setId] = useState(batch)
   const [vid, setVid] = useState(version || '')
   const [report, setReport] = useState<Report | null>(null)
@@ -200,6 +203,14 @@ export default function OrderDesk({ plans, batch, version, close, changed }: Pro
   const [editing, setEditing] = useState(false)
   const lock = useRef(false)
   const endpoint = '/batches/' + id + '/orders'
+  useEffect(()=>{
+    if(!loadAll)return
+    const ctrl=new AbortController()
+    api<BatchSummary[]>('/order-queue',undefined,'GET',undefined,ctrl.signal).then(result=>{
+      if(!ctrl.signal.aborted)setOrderPlans(result)
+    }).catch(e=>{if(!ctrl.signal.aborted)setError(e.message)})
+    return ()=>ctrl.abort()
+  },[loadAll,step])
   useEffect(() => {
     if (!id) return
     const ctrl = new AbortController()
@@ -261,6 +272,8 @@ export default function OrderDesk({ plans, batch, version, close, changed }: Pro
   return (
     <Modal title={tr('下单管理', 'Order tracking')} wide closeDisabled={busy} onClose={close}>
       <div className="order-desk">
+        {loadAll&&!id&&error&&<p role="alert">{error}</p>}
+        {loadAll&&!id&&!plans&&!error&&<p>{tr('读取中…','Loading…')}</p>}
         {plans && (
           <div hidden={!!id}>
             <PlanList plans={plans} open={show} />
@@ -269,7 +282,9 @@ export default function OrderDesk({ plans, batch, version, close, changed }: Pro
         {id && (
           <>
             <div className="od-toolbar od-heading">
-              {plans && (
+              {loadAll&&!id&&error&&<p role="alert">{error}</p>}
+        {loadAll&&!id&&!plans&&!error&&<p>{tr('读取中…','Loading…')}</p>}
+        {plans && (
                 <button
                   className="icon-button"
                   disabled={busy || editing}
@@ -290,7 +305,7 @@ export default function OrderDesk({ plans, batch, version, close, changed }: Pro
                           'Log completed orders. No ERP orders are sent.',
                         )
                       : tr(
-                          '只读 · 由计划创建人登记下单',
+                          '只读 · 由当前计划负责人登记下单',
                           'Read only · orders are recorded by the plan owner',
                         )}
                   </small>

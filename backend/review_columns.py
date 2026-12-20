@@ -77,7 +77,8 @@ def review_columns(db, batch, version, rule, snapshot, files, columns, snapshot_
     if re.fullmatch(r'[0-9a-f]{32}\.xlsx', file_id) and (
             source_kind == kind or (kind == 'v2' and source_kind == 'legacy')):
         try:
-            stamp = (files/file_id).stat()
+            from .file_store import stored_path
+            stamp = stored_path(files/file_id).stat()
         except OSError:
             pass
         else:

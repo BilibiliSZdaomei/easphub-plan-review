@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import {useLanguage, warehouseName} from '../i18n'
+import type {QueueFilters} from './useQueueFilters'
+export type QueuePage={rows:BatchSummary[];counts:Record<string,number>;total:number;due:number;
+  page:number;pages:number;start:number;has_legacy:boolean;people:[string,string][];periods:[string,string,string][]}
+
+function dayBoundary(day:string, next=false){
+  if(!day)return ''
+  const date=new Date(day+'T00:00:00')
+  if(!Number.isFinite(date.getTime()))return ''
+  if(next)date.setDate(date.getDate()+1)
+  return date.toISOString().slice(0,19)
+}
 import type { InboxPage } from '../NotificationCenter'
 import type { RefreshResult } from '../RefreshButton'
 import type { BatchSummary, Warehouse } from './types'
@@ -10,7 +22,16 @@ export function useWorkspaceData(
   fail: LoadError,
   ready: () => void,
   listVisible: boolean,
+  view:string,
+  filters:QueueFilters,
 ) {
+  const language=useLanguage()
+  const [pageData,setPageData]=useState<QueuePage>()
+  const params = new URLSearchParams({view:listVisible?view:'home',page:String(filters.page),state:filters.state,
+    category:filters.category,search:filters.search.trim(),owner:filters.scopeOwner,warehouse:filters.scopeWarehouse,
+    period:filters.scopePeriod,start:dayBoundary(filters.fromDay),end:dayBoundary(filters.toDay,true)})
+  const query=params.toString()
+  const currentWarehouses=useRef<Warehouse[]>([])
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [warehouses, setWarehouses] = useState<Warehouse[]>([])
   const [inboxPreview, setInboxPreview] = useState<InboxPage | null>(null)
@@ -56,13 +77,21 @@ export function useWorkspaceData(
       if (!background) setRefresh(true)
       const preview = background && inbox.current ? undefined : refreshInbox()
       try {
-        const [nextBatches, nextWarehouses] = await Promise.all([
-          api<BatchSummary[]>('/batches', undefined, 'GET', undefined, request.signal),
+        const params=new URLSearchParams(query)
+        if(language==='en' && params.get('search')){
+          for(const w of currentWarehouses.current)params.append('aliases',w.code+'='+warehouseName(w.name))
+        }
+        const [nextPage, nextWarehouses] = await Promise.all([
+          api<QueuePage>('/batch-page?'+params, undefined, 'GET', undefined, request.signal),
           background ? undefined : api<Warehouse[]>('/warehouses', undefined, 'GET', undefined, request.signal),
         ])
         if (request.signal.aborted) return 'superseded'
-        setBatches(nextBatches)
-        if (nextWarehouses) setWarehouses(nextWarehouses)
+        setBatches(nextPage.rows)
+        setPageData(nextPage)
+        if (nextWarehouses) {
+          currentWarehouses.current=nextWarehouses
+          setWarehouses(nextWarehouses)
+        }
         setPlanReadError('')
         const status = waitForInbox && preview ? await preview : 'success'
         return request.signal.aborted ? 'superseded' : status
@@ -80,7 +109,7 @@ export function useWorkspaceData(
         }
       }
     },
-    [fail, ready, refreshInbox],
+    [fail, ready, refreshInbox, query, language],
   )
 
   const cancel = useCallback(() => {
@@ -93,15 +122,17 @@ export function useWorkspaceData(
     if (!userId) {
       setRefresh(false)
       setBatches([])
+      setPageData(undefined)
+      currentWarehouses.current=[]
       setWarehouses([])
       setInboxPreview(null)
       setPlanReadError('')
       setInboxReadError('')
       return
     }
-    void load()
-    return cancel
-  }, [userId, cancel, load])
+    const timer=window.setTimeout(()=>void load(),filters.search.trim()?180:0)
+    return ()=>{clearTimeout(timer);cancel()}
+  }, [userId, cancel, load, filters.search])
 
   useEffect(() => {
     if (!userId) return
@@ -122,6 +153,7 @@ export function useWorkspaceData(
   }, [userId, listVisible, load, refreshInbox])
   return {
     batches,
+    pageData,
     warehouses,
     inboxPreview,
     refresh,

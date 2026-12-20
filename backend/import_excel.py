@@ -4,8 +4,11 @@ The price, volume and air rules still run on every supplied row. An unfamiliar
 sheet layout falls back to the ordinary openpyxl reader before yielding a row.
 """
 from functools import lru_cache
+from hashlib import sha256
 from io import BytesIO
 import re
+from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED
 
 from openpyxl.cell.text import Text
 from openpyxl.reader.excel import ExcelReader, SHARED_STRINGS
@@ -13,6 +16,60 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet._reader import _cast_number
 from openpyxl.xml.functions import iterparse
 from openpyxl.xml.constants import SHEET_MAIN_NS
+
+
+class _Strings:
+    """Parse ordinary text without allocating two XML nodes for every SKU.
+    Delegate rich text, phonetics and nonstandard elements to the usual reader.
+    """
+    si, t = ("{%s}%s" % (SHEET_MAIN_NS, name) for name in ("si", "t"))
+
+    def __init__(self):
+        self.rows = []
+        self.buffer = None
+        self.rich = None
+        self.inside = False
+
+    def start(self, tag, attrib):
+        if self.buffer is None:
+            if tag == self.si:
+                self.buffer = []
+        elif tag == self.si:
+            raise ValueError("Nested shared text")
+        elif tag == self.t and not self.buffer and self.rich is None and not self.inside:
+            self.inside = True
+        else:
+            if self.rich is None:
+                if self.inside or self.buffer:
+                    raise ValueError("Mixed shared text")
+                self.rich = ET.TreeBuilder()
+                self.rich.start(self.si, {})
+            self.rich.start(tag, attrib)
+
+    def data(self, text):
+        if self.inside:
+            self.buffer.append(text)
+        elif self.rich is not None:
+            self.rich.data(text)
+
+    def end(self, tag):
+        if self.rich is not None:
+            self.rich.end(tag)
+        if tag == self.si:
+            value = Text.from_tree(self.rich.close()).content if self.rich else "".join(self.buffer)
+            self.rows.append(value.replace("x005F_", ""))
+            self.buffer = self.rich = None
+        elif tag == self.t:
+            self.inside = False
+
+    def close(self):
+        return self.rows
+
+
+def _strings(raw):
+    if b"<!" in raw or b"\0" in raw:
+        return None
+    return ET.fromstring(raw, parser=ET.XMLParser(target=_Strings()))
 
 
 class _Reader(ExcelReader):
@@ -24,6 +81,15 @@ class _Reader(ExcelReader):
         part = self.package.find(SHARED_STRINGS)
         if part is None:
             return
+        member = self.archive.getinfo(part.PartName[1:])
+        if member.file_size <= 16 * 1024 * 1024:
+            try:
+                values = _strings(self.archive.read(member))
+            except (ValueError, ET.ParseError, LookupError):
+                values = None
+            if values is not None:
+                self.shared_strings = values
+                return
         si, t = ("{%s}%s" % (SHEET_MAIN_NS, name) for name in ("si", "t"))
         with self.archive.open(part.PartName[1:]) as stream:
             for _, element in iterparse(stream):
@@ -37,11 +103,24 @@ class _Reader(ExcelReader):
                 element.clear()
 
 
+def layout_book(stream):
+    reader = _Reader(stream, read_only=True, data_only=False, keep_links=False)
+    try:
+        reader.read()
+        return reader.wb
+    except Exception:
+        reader.archive.close()
+        raise
+
+
 def plan_books(data):
     first = _Reader(BytesIO(data), read_only=True, data_only=True)
     second = _Reader(BytesIO(data), read_only=True, data_only=False)
     try:
         first.read()
+        strings = first.package.find(SHARED_STRINGS)
+        if strings is not None:
+            first.wb._plan_strings = strings.PartName[1:]
         second.shared_strings = first.shared_strings
         second.read()
         return first.wb, second.wb
@@ -49,6 +128,32 @@ def plan_books(data):
         first.archive.close()
         second.archive.close()
         raise
+
+
+def catalog_key(book, names):
+    """Identity of exactly the input to read_columns, independent of plan rows.
+    Only the data-only view created by plan_books is eligible for reuse.
+    """
+    strings = getattr(book, "_plan_strings", None)
+    if not strings or not book.data_only:
+        return None
+    archive = book._archive
+    if len(archive.NameToInfo) != len(archive.infolist()):
+        return None
+    paths = [book[name]._worksheet_path for name in names] + [strings, "xl/styles.xml"]
+    key = [book.epoch]
+    with archive.fp.getbuffer() as data:
+        for path in paths:
+            entry = archive.NameToInfo.get(path)
+            if not entry or entry.compress_type != ZIP_DEFLATED or entry.flag_bits & 1:
+                return None
+            # Opening checks names and overlapping members. Hash actual compressed
+            # data, never the client-supplied checksum or a saved upload id.
+            with archive.open(entry):
+                start = archive.fp.tell()
+                body = data[start:start + entry.compress_size]
+                key.append((path, entry.file_size, entry.CRC, sha256(body).digest()))
+    return tuple(key)
 
 
 @lru_cache(maxsize=8)

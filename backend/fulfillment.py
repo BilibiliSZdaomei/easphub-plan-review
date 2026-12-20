@@ -151,3 +151,23 @@ def lookup(market, sku, snapshot=None, offset=0):
             "warehouse_scope": "primary", "snapshot": result["snapshot"],
         })
     return result
+
+
+def check_link() -> int:
+    """Optional company deployment check. No database access or order data in the output."""
+    try:
+        if not os.getenv("PLAN_REVIEW_FULFILLMENT_URL", "").strip():
+            raise Unavailable("disabled")
+        if not os.getenv("PLAN_EVIDENCE_TOKEN_FILE"):
+            raise Unavailable("configuration")
+        sample = "CHECK-NO-ORDERS"
+        uk = lookup("UK", sample)
+        de = lookup("DE", sample, snapshot=uk["snapshot"])
+        if (uk["cutoff"], uk["preview"]) != (de["cutoff"], de["preview"]):
+            raise Unavailable("incompatible")
+    except Unavailable as error:
+        print(f"FAIL fulfillment {error}")
+        return 1
+    print(f"OK fulfillment v1 UK={uk['scope']} DE={de['scope']} "
+          f"snapshot={uk['snapshot']} cutoff={uk['cutoff']} preview={uk['preview']}")
+    return 0

@@ -173,7 +173,7 @@ def requested_lines(rows, choices):
 
 def change(db, user, batch, data):
     """Batch lock protects new markers too. The version revision belongs to review only."""
-    demand(batch.owner == user.id, "仅计划创建人可登记或撤销下单", 403)
+    demand(batch.owner == user.id, "仅当前计划负责人可登记或撤销下单", 403)
     vid = data.version_id
     version = release_version(db, batch, vid)
     marker = db.scalar(select(OrderRound).where(OrderRound.version_id == vid).with_for_update())

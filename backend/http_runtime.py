@@ -36,7 +36,8 @@ async def guards(request, call_next):
             return JSONResponse({"detail": "请求超过文件大小限制"}, 413)
     token = REQUEST_ID.set(rid)
     try:
-        response = await call_next(request)
+        from .capacity import gate
+        response = await gate(request, call_next)
     except Exception as exc:
         import logging
 
