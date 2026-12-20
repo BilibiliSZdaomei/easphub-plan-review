@@ -25,6 +25,7 @@ import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
 import { getLanguage, systemMessage, systemText, tr } from './i18n'
 import ImportPlan from './ImportPlan'
+import FileJobs from './FileJobs'
 import RecoverDraft from './plan/RecoverDraft'
 import { periodLabel } from './periods'
 import ActionDialog from './plan/ActionDialog'
@@ -125,6 +126,7 @@ export default function PlanView({
     [history, setHistory] = useState(false),
     [exporting, setExporting] = useState<'all' | 'filtered' | null>(null),
     [reviewMeta, setReviewMeta] = useState<any>({ flags: [], exception: false })
+  const [resumeJob,setResumeJob]=useState<string>()
   const exportLock = useRef(false)
   const selectionRequest = useRef<AbortController | null>(null)
   useEffect(
@@ -363,6 +365,7 @@ export default function PlanView({
   useEffect(() => {
     const target = entryTarget.current
     if (!target || !ver) return
+    if (ver.id === target.round && target.section === 'round' && target.files) setDialog('files')
     if (ver.id === target.round && target.section !== 'round') {
       if (
         target.section === 'returned' &&
@@ -1514,6 +1517,9 @@ export default function PlanView({
                   <History size={15} />
                   {tr('操作记录', 'Activity history')}
                 </button>
+                <button className="text-button" disabled={busy} onClick={()=>proceed(()=>setDialog('files'))}>
+                  {tr('文件任务','File tasks')}
+                </button>
                 {focus.active && workflowButtons}
               </div>
               <div className="actions plan-head-tools">
@@ -1830,13 +1836,17 @@ export default function PlanView({
           }}
         />
       )}
+      {dialog === 'files' && <FileJobs version={ver.id} editable={editable}
+        close={()=>setDialog('')} resume={id=>{setResumeJob(id);setDialog('import')}}/>}
       {dialog === 'import' && (
         <ImportPlan
+          resumeJob={resumeJob}
           warehouse={batch.warehouse}
           legacyPeriod={batch.period_info?.kind === 'legacy'}
           ver={ver}
-          onClose={() => setDialog('')}
+          onClose={() => {setResumeJob(undefined);setDialog('')}}
           onDone={async (skipped, adopted) => {
+            setResumeJob(undefined)
             setDialog('')
             await load()
             onUpdate()

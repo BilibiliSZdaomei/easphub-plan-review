@@ -17,12 +17,12 @@ export async function api<T=any>(path:string,body?:unknown,method?:string,operat
   return readResponse<T>(response,signal)
 }
 
-export async function postImport(body:FormData, progress:(percent:number)=>void){
+export async function postImport(body:FormData, progress:(percent:number)=>void,operationKey:string=crypto.randomUUID()){
   const response = await new Promise<Response>((resolve,reject)=>{
     const upload = new XMLHttpRequest()
     upload.open('POST',BASE+'/imports')
     upload.setRequestHeader('X-CSRF-Token',csrf)
-    upload.setRequestHeader('Idempotency-Key',crypto.randomUUID())
+    upload.setRequestHeader('Idempotency-Key',operationKey)
     upload.upload.onprogress = event => {
       if(event.lengthComputable && event.total)progress(Math.floor(event.loaded*100/event.total))
     }
@@ -59,13 +59,15 @@ async function readResponse<T>(response:Response,signal?:AbortSignal):Promise<T>
   return data as T
 }
 export async function waitJob(id:string,onState?:(state:any)=>void,_kind:'import'|'export'='import'){
-  for(let i=0;i<300;i++){
+  const until=Date.now()+180000
+  for(let i=0;Date.now()<until;i++){
     const j=await api('/jobs/'+id);onState?.(j)
     if(j.state==='FAILED')throw new Error(j.error || '文件处理失败')
     if(j.state==='DONE')return j
-    await new Promise(r=>setTimeout(r,600))
+    const delay=i<5?400:i<18?750:Math.min(4000,1000+(i-18)*250)
+    await new Promise(r=>setTimeout(r,delay+Math.random()*100))
   }
-  throw new Error('任务仍在处理中，请稍后重新查看')
+  throw new Error('仍在处理，可在计划的「文件任务」中查看进度')
 }
 export const completedStates = ['APPROVED','PARTIALLY_APPROVED','REJECTED']
 export const labels=localizedLabels({DRAFT:'草稿',SUBMITTED:'待复审',IN_REVIEW:'复审中',RETURNED:'已退回',APPROVED:'已通过',PARTIALLY_APPROVED:'历史结案（旧规则）',REJECTED:'不批准',VOID:'已作废',WITHIN:'合理',VERIFY:'待核实',BELOW:'偏少',ABOVE:'偏多',ERROR:'数据错误',WARNING:'需关注',VALID:'有效',PENDING:'待补数据',MANUAL:'人工判断',EXEMPT:'免数量审核',UNAVAILABLE:'无法计算',NOT_APPLICABLE:'不适用',BATCH_APPROVED:'整批通过',EXCEPTION_APPROVED:'例外批准'})

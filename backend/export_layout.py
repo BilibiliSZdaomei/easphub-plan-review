@@ -4,12 +4,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
+from io import BytesIO
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 import hashlib
 import re
 
-from openpyxl import load_workbook
+from .import_excel import layout_book
 from openpyxl.cell import Cell
 from openpyxl.comments import Comment
 from openpyxl.formatting.rule import CellIsRule
@@ -133,8 +134,8 @@ def workbook_theme(source):
 
 
 def read_layout(path, kind, sheet_name=None, mapping=None):
-    with open(path,'rb') as stream:
-        book = load_workbook(stream, read_only=True, data_only=False, keep_links=False)
+    with (BytesIO(path) if isinstance(path, bytes) else open(path,'rb')) as stream:
+        book = layout_book(stream)
         try:
             title = sheet_name or ('计划明细' if kind == 'plan' else 'Sheet1' if kind == 'legacy' else '审核表')
             sheet = book[title]
@@ -154,7 +155,7 @@ def read_layout(path, kind, sheet_name=None, mapping=None):
                     keys[month_end-6+i] = f'month{i}'
             if 'material_code' not in keys or not {'sea_plan_qty','air_plan_qty'}.intersection(keys):
                 raise ValueError('无法匹配计划列')
-            with ZipFile(path) as archive, archive.open(sheet._worksheet_path) as xml:
+            with ZipFile(BytesIO(path) if isinstance(path, bytes) else path) as archive, archive.open(sheet._worksheet_path) as xml:
                 widths, heights, freeze, gridlines = {}, {}, None, True
                 default_width, default_height = None, None
                 for _, element in ET.iterparse(xml,events=('start',)):
@@ -181,6 +182,8 @@ def read_layout(path, kind, sheet_name=None, mapping=None):
             columns = []
             for i,(key,c) in enumerate(zip(keys,header),1):
                 if not key: continue
+                # V4 review notes come from the saved review, even on reimport of a legacy 备注 column.
+                if kind == 'v4' and key == 'review_note': continue
                 if c.data_type == 'f': raise ValueError('表头含公式')
                 width,hidden = widths.get(i,(None,False))
                 columns.append(Column(i,key,c.value,cell_style(c),cell_style(sample[i-1]),width,hidden,
@@ -194,7 +197,14 @@ def read_layout(path, kind, sheet_name=None, mapping=None):
 
 @lru_cache(maxsize=6)
 def standard_layout(kind, indicators=False):
-    return read_layout(V4_1217_ASSET if indicators else WORKBOOK_TEMPLATES[kind][0],kind)
+    layout = read_layout(V4_1217_ASSET if indicators else WORKBOOK_TEMPLATES[kind][0], kind)
+    if kind == 'v4':
+        # The blank workbook ends at 计划备注. Both the saved plan view and its export
+        # also need the reviewer's note, including when a filter matches no rows.
+        planner_note = next(c for c in layout.columns if c.field == 'reason')
+        layout.columns.append(Column(planner_note.index + 1, 'review_note', '复审备注',
+                                     planner_note.header_style, planner_note.row_style, 36, False))
+    return layout
 
 
 @lru_cache(maxsize=6)
@@ -221,8 +231,10 @@ def select_layout(payload, files, v3, v2, november_30=False):
     if files and re.fullmatch(r'[0-9a-f]{32}\.xlsx',file_id):
         path = files / file_id
         try:
-            if path.stat().st_size <= 32*1024*1024 and hashlib.sha256(path.read_bytes()).hexdigest() == ref.get('sha256'):
-                return read_layout(path,kind,ref['sheet'],ref.get('mapping')),kind,'本版本导入工作表',True
+            from .file_store import read
+            blob = read(path, 32*1024*1024)
+            if hashlib.sha256(blob).hexdigest() == ref.get('sha256'):
+                return read_layout(blob,kind,ref['sheet'],ref.get('mapping')),kind,'本版本导入工作表',True
         except (OSError,KeyError,ValueError,StopIteration,TypeError,BadZipFile,ET.ParseError):
             pass
         fallback = '原工作表缺失或版式无法匹配，使用平台模板'
@@ -325,6 +337,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         visible={c.field for c in display_columns}
         computed={'future_qty','on_hand_months','future_days','delay_replenishment','turnover_warning','lower','upper',
                   'maintenance','small','quantity_status','advice','decision','adjusted_plan','adjusted_decision','review_note'}
+        if kind == 'v4':
+            computed.add('reason')
         display_columns.extend(c for c in standard_layout(kind).columns if c.field in computed-visible)
     returned = any((row.get("quantity_revision") or {}).get("history") for row in payload["items"])
     if kind == 'v4':
@@ -370,6 +384,9 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             cell.comment = Comment('退回后填写该运输方式的新数量。留空保留上次有效量，填 0 取消，填原计划量恢复。\nAfter return: enter a replacement, 0 to cancel or the original to reset. Blank keeps the last saved amount.', '计划审核')
         elif kind != 'v4' and key == 'adjusted_plan':
             cell.comment = Comment('调整后的海运数量。计划员重新导入时，选择“采用全部调整量”或逐行勾选后，才会更新正式海运计划。\nRevised sea quantity. Choose the revisions to apply when reimporting the plan.', '计划审核')
+        elif kind == 'v4' and key == 'review_note':
+            cell.comment = Comment('显示本行的复审备注。没有新备注时，保留上轮退回原因。修改此列不会更新复审记录。\n'
+                                   'Review note or previous return reason. Edits are ignored on import.', '计划审核')
         elif key == 'material_tags':
             cell.comment = Comment('本版物料名称下的特殊标签，多个标签用顿号分隔。可用文本筛选中的“包含”查找单个标签。空白表示无标签。','计划审核')
         elif notes.get(key): cell.comment=Comment(notes[key],'计划审核')
@@ -433,7 +450,7 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 cell.value = trend_formula(positions['avg_sales_3m']+str(index), positions['avg_sales_6m']+str(index), ratio)
                 main_cache[cell.coordinate] = row['result'].get(key)
             elif key == 'air_allowed':
-                cell.value = air_formula(code_ref)
+                cell.value = air_formula(code_ref, inp['material_code'], row['result'].get(key, '无数据'))
                 main_cache[cell.coordinate] = row['result'].get(key, '无数据')
             elif revision and key in ('sea_plan_qty', 'air_plan_qty') and has_adjustments:
                 side = 0 if key == 'sea_plan_qty' else 1
@@ -532,7 +549,10 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
                 # Frozen version dispositions must not change when someone edits a requested quantity in Excel.
                 literal(cell,audit.value,key!='plan_outcome')
             elif key=='review_note':
-                literal(cell,(row.get('decision') or {}).get('reason') or row.get('return_reason'))
+                note = (row.get('decision') or {}).get('reason')
+                literal(cell, note or row.get('return_reason'))
+                if kind == 'v4' and not note and row.get('return_reason'):
+                    cell.comment = Comment('上轮退回原因 / Previous return reason', '计划审核')
             elif audit is not None and (audit.data_type=='f' or key in results):
                 link(cell,audit,main_cache,ws_cache.get(audit.coordinate,audit.value))
             elif key in ('adjusted_plan','adjusted_decision'):

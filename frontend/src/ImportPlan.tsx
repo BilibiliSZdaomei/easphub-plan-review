@@ -10,7 +10,7 @@ import FileDownloadLink from './FileDownloadLink'
 import ImportQuantityChoice, {type AdjustedQuantity} from './ImportQuantityChoice'
 import {ImportSummary,type Preview} from './QuantityImpact'
 
-export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{warehouse:string;legacyPeriod:boolean;ver:any;onClose:()=>void;onDone:(skipped:number,adopted:number)=>void|Promise<void>}){
+export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone,resumeJob}:{resumeJob?:string;warehouse:string;legacyPeriod:boolean;ver:any;onClose:()=>void;onDone:(skipped:number,adopted:number)=>void|Promise<void>}){
  const [file,setFile]=useState<File|null>(null),[job,setJob]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [selected,setSelected]=useState<Set<number>|null>(null)
  const [airSelected,setAirSelected]=useState<Set<number>|null>(null)
@@ -47,11 +47,23 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
        const value=await api<Preview>('/imports/'+job.id+'/impact',JSON.parse(payload),'POST',undefined,controller.signal)
        if(!controller.signal.aborted)setPreview({key,value})
      }catch(e:any){if(!controller.signal.aborted)setPreview({key,error:e.message})}
-   },240)
+   },adjustments.length ? 240 : 0)
    return ()=>{window.clearTimeout(timer);controller.abort()}
- },[key,job?.id,payload])
+ },[key,job?.id,payload,adjustments.length])
  const [progress,setProgress]=useState('')
  const close=useFormExit(false,busy,onClose)
+ useEffect(()=>{
+  if(!resumeJob)return
+  const request=new AbortController()
+  setBusy(true)
+  api('/jobs/'+resumeJob,undefined,'GET',undefined,request.signal).then(result=>{
+    if(request.signal.aborted)return
+    if(result.state!=='DONE'||result.committed_id)throw new Error(tr('任务已变化，请刷新','Refresh the task list'))
+    setJob(result)
+  }).catch(e=>{if(!request.signal.aborted)setError(e.message)})
+    .finally(()=>{if(!request.signal.aborted)setBusy(false)})
+  return ()=>request.abort()
+ },[resumeJob])
  async function check(){
   if(!file||busy)return
   setBusy(true);setError('')
@@ -71,7 +83,7 @@ export default function ImportPlan({warehouse,legacyPeriod,ver,onClose,onDone}:{
  return <Modal title={systemText("导入本次计划")} closeDisabled={busy} onClose={close} wide><div className="modal-body qa-import" data-usage-target="import">
   {error&&<Notice message={error} tone="error"/>}
   {returning && !job && <p>{tr('用最新退回稿填写调整后数量，或只上传物料号和要改的调整列。','Edit the latest returned workbook or upload just material numbers and revised quantities.')}</p>}
-  <div className="upload-area"><FileSpreadsheet size={27}/><label><strong>{file?.name||tr('选择审核原表或计划文件','Choose a review workbook or plan file')}</strong><span>{systemText(".xlsx 或 UTF-8 .csv · 最多 10,000 行")}</span><input disabled={busy} type="file" accept=".xlsx,.csv" onChange={e=>{if(job)setBefore(identities);setFile(e.target.files?.[0]||null);setJob(null);setSelected(null);setAirSelected(null);setError('')}}/></label></div>
+  <div className="upload-area"><FileSpreadsheet size={27}/><label><strong>{file?.name||job?.filename||tr('选择审核原表或计划文件','Choose a review workbook or plan file')}</strong><span>{systemText(".xlsx 或 UTF-8 .csv · 最多 10,000 行")}</span><input disabled={busy} type="file" accept=".xlsx,.csv" onChange={e=>{if(job)setBefore(identities);setFile(e.target.files?.[0]||null);setJob(null);setSelected(null);setAirSelected(null);setError('')}}/></label></div>
   {ver.rule?.model==='V4'&&!job&&<small>{tr('单件价格填在「价格」表 M 列，单件体积填在「体积」表 AM 列。仅更新数量时沿用原值。','Edit unit prices in 价格 column M and volumes in 体积 column AM. Quantity-only updates keep the saved values.')}</small>}
   <div className="plan-templates"><V3TemplateDownload versionId={ver.id} chooseMonth={legacyPeriod}/></div>
   {job&&<div className="preview-box"><h3>{full?systemText("完整计划 · 含基础数据"):systemText("计划数量")} · {job.rows} {systemText("行")}</h3>

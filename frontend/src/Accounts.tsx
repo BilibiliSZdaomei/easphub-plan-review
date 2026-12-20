@@ -6,6 +6,7 @@ import {ChevronDown,Plus,Search,Users} from 'lucide-react'
 import WarehouseLabel,{orderedWarehouseCodes,WarehouseSelect,type WarehouseInfo} from './WarehouseLabel'
 import './people.css'
 import BulkAccounts from './BulkAccounts'
+import Handover,{type Work} from './Handover'
 import {api} from './api'
 import {emailAddress} from './accountEmail'
 import {Badge,Busy,Empty,Modal,Notice,useFormExit} from './ui'
@@ -24,12 +25,13 @@ function WarehouseAccess({codes}:{codes:string[]}){
 }
 
 export default function Accounts({warehouses,user,notify}:{warehouses:WarehouseInfo[];user:Person;notify:(s:string)=>void}){
+ const [handover,setHandover]=useState<Person|null>(null),[work,setWork]=useState<Work[]>([])
  const [bulk,setBulk]=useState(false),[editing,setEditing]=useState<any>(null)
  const [list,setList]=useState<Person[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState('')
  const [search,setSearch]=useState(''),[role,setRole]=useState(''),[warehouse,setWarehouse]=useState(''),[status,setStatus]=useState('')
  async function load(){
   setError('')
-  try{setList(await api('/users'))}catch(e:any){setError(e.message)}finally{setLoading(false)}
+  try{setList(await api('/users'));setWork(await api('/user-handover'))}catch(e:any){setError(e.message)}finally{setLoading(false)}
  }
  useEffect(()=>{load()},[])
  const term=search.trim().toLocaleLowerCase()
@@ -52,15 +54,19 @@ export default function Accounts({warehouses,user,notify}:{warehouses:WarehouseI
     <select aria-label={systemText("筛选账号状态")} value={status} onChange={e=>setStatus(e.target.value)}><option value="">{systemText("全部状态")}</option><option value="active">{systemText("使用中")}</option><option value="inactive">{systemText("已停用")}</option></select>
     {hasFilter&&<button className="text-button" onClick={reset}>{systemText("清除筛选")}</button>}
    </div>
-   {loading?<Busy/>:filtered.length?<div className="table-scroll"><table aria-label={systemText("人员列表")}><thead><tr><th>{systemText("姓名 / 账号")}</th><th>{systemText("角色")}</th><th>{systemText("可访问仓库")}</th><th>{tr('通知邮箱','Notification email')}</th><th>{systemText("状态")}</th><th aria-label={systemText("操作")}/></tr></thead>
+   {work.some(w=>!list.find(p=>p.id===w.owner)?.active)&&<p className="od-error">{tr('有已停用账号仍负责未结计划，请在人员列表办理交接。','Inactive users still own open work. Use Handover below.')}</p>}
+  {loading?<Busy/>:filtered.length?<div className="table-scroll"><table aria-label={systemText("人员列表")}><thead><tr><th>{systemText("姓名 / 账号")}</th><th>{systemText("角色")}</th><th>{systemText("可访问仓库")}</th><th>{tr('通知邮箱','Notification email')}</th><th>{systemText("状态")}</th><th aria-label={systemText("操作")}/></tr></thead>
     <tbody>{filtered.map(u=><tr key={u.id}>
      <td><div className="people-profile"><AccountAvatar preset={u.id===user.id?user.avatar_preset:u.avatar_preset} config={u.id===user.id?user.avatar_config:u.avatar_config}/><div><strong>{u.name}</strong><small>{u.username}{u.id===user.id?tr(' · 当前账号',' · You'):''}</small></div></div></td>
      <td><div className="role-tags"><span>{systemText(roles[u.roles[0]]||'待分配')}</span></div></td>
      <td><WarehouseAccess codes={orderedWarehouseCodes(u.warehouses,warehouses)}/></td><td className="people-email">{u.notification_email||'—'}</td><td><Badge value={u.active?'WITHIN':'VOID'} label={u.active?systemText("使用中"):systemText("已停用")}/></td>
-     <td><button className="text-button" aria-label={tr('管理权限 '+u.name,'Manage access for '+u.name)} onClick={()=>setEditing(u)}>{systemText("管理权限 →")}</button></td>
+     <td><button className="text-button" onClick={()=>setHandover(u)}>{tr('计划交接','Handover')} · {work.filter(w=>w.owner===u.id).length}</button>
+     <button className="text-button" aria-label={tr('管理权限 '+u.name,'Manage access for '+u.name)} onClick={()=>setEditing(u)}>{systemText("管理权限 →")}</button></td>
     </tr>)}</tbody></table></div>:!error&&<Empty title={hasFilter?systemText("没有符合条件的人员"):systemText("暂无已授权人员")}/>}
   </section>
   {bulk&&<BulkAccounts warehouses={warehouses} roles={roles} onClose={()=>setBulk(false)} onDone={n=>{setBulk(false);load();notify(tr(`已创建 ${n} 个账号`,`Accounts created: ${n}`))}}/>}
+  {handover&&<Handover source={handover} people={list} close={()=>setHandover(null)}
+   done={n=>{setHandover(null);load();notify(tr('已移交计划','Plans transferred')+' · '+n)}}/>}
   {editing&&<AccountForm value={editing} warehouses={warehouses} user={user} onClose={()=>setEditing(null)} onDone={()=>{setEditing(null);load();notify(tr('人员信息已保存','Account details saved'))}}/>}
  </>
 }

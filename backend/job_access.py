@@ -22,8 +22,34 @@ def import_role(kind):
     return "PLANNER" if kind == "plan" else "REVIEWER"
 
 
-def job_access(db, user, job_id):
-    j = db.get(Job, job_id)
+def job_access(db, user, job_id, *, lock=False):
+    if lock:
+        from .db import begin_report_snapshot
+        begin_report_snapshot(db, will_write=True)
+    j = db.get(Job, job_id, with_for_update=lock, populate_existing=lock)
+    return check_access(db, user, j)
+
+
+def poll_job(db, user, job_id):
+    """Poll without loading a second copy of the complete plan on every export."""
+    from types import SimpleNamespace
+    row = db.execute(select(Job.id, Job.user_id, Job.warehouse, Job.kind, Job.state, Job.attempts,
+                            Job.error, Job.committed_id, Job.payload["kind"].as_string(),
+                            Job.payload["batch_id"].as_string(), Job.payload["version_id"].as_string(),
+                            Job.payload["metadata"]["批次"].as_string(), Job.payload["storage_expired"].as_string(),
+                            Job.result["filename"].as_string(), Job.result["rows"].as_integer())
+                     .where(Job.id==job_id)).first()
+    demand(row is not None, "任务不存在", 404)
+    if row.kind=="import" and row.state=="DONE":
+        return job_access(db, user, job_id)
+    j=SimpleNamespace(id=row.id,user_id=row.user_id,warehouse=row.warehouse,kind=row.kind,
+                      state=row.state,attempts=row.attempts,error=row.error,committed_id=row.committed_id,
+                      payload=dict(kind=row[8],batch_id=row[9],version_id=row[10],metadata={"批次":row[11]},
+                                   storage_expired=row[12]),result=dict(filename=row[13],rows=row[14]))
+    return check_access(db,user,j)
+
+
+def check_access(db, user, j):
     demand(j is not None, "任务不存在", 404)
     snapshot_scope.authorize(db, user, j.warehouse)
     published = (
@@ -48,6 +74,8 @@ def job_access(db, user, job_id):
         else:
             unbound_upload = j.kind == "import" and not version_id
             demand(unbound_upload and j.user_id == user.id, "无法确认该文件的计划权限", 403)
+    if j.payload.get("storage_expired"):
+        raise HTTPException(410, "导出文件已过期，请重新导出。" if j.kind == "export" else "检查文件已过期，请重新上传。")
     return j
 
 

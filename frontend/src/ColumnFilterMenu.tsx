@@ -155,6 +155,11 @@ export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPa
     return ()=>{document.removeEventListener('pointerdown',dismiss);document.removeEventListener('focusin',dismiss)}
   },[anchor,onClose])
   function close(){anchor.focus({preventScroll:true});onClose()}
+  function applyRule(next:Record<string,unknown>|null){
+    if(isName && tags.length)next={...next,tags,...(matchAll?{tag_match:'all'}:{})}
+    anchor.focus({preventScroll:true})
+    onApply(next)
+  }
   function apply(){
     const numberValue=(s:string)=>percent?s+'%':s
     let next:Record<string,unknown>|null=null
@@ -176,9 +181,7 @@ export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPa
       }
       next=rules.length===2?{join,conditions:rules}:rules[0]||null
     }
-    if(isName && tags.length)next={...next,tags,...(matchAll?{tag_match:'all'}:{})}
-    anchor.focus({preventScroll:true})
-    onApply(next)
+    applyRule(next)
   }
   const unit=percent?(getLanguage()==='en'?' (%)':'（%）'):''
   return createPortal(<form className="column-filter-menu" data-material-name={isName || undefined} ref={menu} role="dialog" aria-label={systemText("筛选 ")+systemText(column.label)}
@@ -199,8 +202,18 @@ export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPa
       <label className="filter-check select-values"><input type="checkbox" disabled={!found.length} checked={allFound}
         ref={el=>{if(el)el.indeterminate=!allFound&&found.some(opt=>checked.has(opt.value))}}
         onChange={e=>{if(!needle&&e.target.checked)setChoice(null);else toggle(found.map(opt=>opt.value),e.target.checked)}}/>{needle?systemText("选择搜索结果"):systemText("全选")}</label>
-      <div className="filter-choices" aria-busy={loading}>{found.slice(0,limit).map(opt=><label key={opt.value} className="filter-check">
-        <input type="checkbox" checked={checked.has(opt.value)} onChange={e=>toggle([opt.value],e.target.checked)}/><span>{optionLabel(opt)}</span><small>{opt.count}</small></label>)}
+      <div className="filter-choices" aria-busy={loading}>{found.slice(0,limit).map(opt=>{
+        const label=optionLabel(opt)
+        return <div key={opt.value} className="filter-choice">
+          <label className="filter-check">
+            <input type="checkbox" checked={checked.has(opt.value)} onChange={e=>toggle([opt.value],e.target.checked)}/>
+            <span>{label}</span>
+          </label>
+          <button type="button" className="filter-only" aria-label={tr(`仅筛选此项，${label}`,`Filter only ${label}`)}
+            onClick={()=>applyRule({values:[opt.value]})}>{tr('仅筛选此项','Filter only')}</button>
+          <small>{opt.count}</small>
+        </div>
+      })}
         {found.length>limit&&<button type="button" className="text-button" onClick={()=>setLimit(limit+100)}>{tr('显示更多','Show more')}</button>}
         {loading?<span className="muted">{tr('正在读取…','Loading…')}</span>:loadError?<div role="alert">{loadError} <button type="button" className="text-button" onClick={()=>setRetry(retry+1)}>{tr('重试','Retry')}</button></div>
           :found.length===0&&<span className="muted">{systemText("没有匹配的选项")}</span>}</div>

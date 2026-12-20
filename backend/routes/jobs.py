@@ -8,12 +8,13 @@ from io import StringIO
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import select
 
 from .. import releases, snapshot_scope
 from ..adapters import ENGLISH_FIELDS, FIELDS
-from ..api_common import context, once
+from ..api_common import context, file_request_slot, once
 from ..db import (
     Audit,
     Batch,
@@ -29,7 +30,7 @@ from ..db import (
 )
 from ..exceptions import demand
 from ..import_adjustments import available_adjustments
-from ..job_access import checked_import_result, job_access
+from ..job_access import checked_import_result, job_access, poll_job
 from ..jobs import FILES
 from ..markets import MARKET_NAMES, market_key
 from ..periods import period_info
@@ -43,10 +44,47 @@ from ..workbook_language import english_workbook
 router = APIRouter()
 
 
+@router.get("/versions/{version_id}/file-jobs")
+def file_jobs(version_id: str, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    batch, version = plan_access.read_projection(db, user, version_id, rows=False)
+    return _file_headers(db, user, version.id)
+
+
+@router.get("/file-jobs")
+def my_plan_jobs(ctx=Depends(context, scope="function")):
+    db, user = ctx
+    return _file_headers(db, user)
+
+
+def _file_headers(db, user, version_id=None):
+    from ..plan_visibility import visible_batch_filter
+    # Return headers only. Recheck current access, including recently handed-over plans.
+    query = select(Job.id, Job.kind, Job.state, Job.created_at, Job.finished_at,
+                             Job.attempts, Job.error, Job.committed_id, Job.payload["filename"].as_string(),
+                             Job.payload["metadata"]["来源修订号"].as_integer(),
+                             Batch.id, Batch.number, Batch.title, Version.id, Version.seq,
+                             Job.result["issues_total"].as_integer(), Job.result["validation_total"].as_integer())
+    query = (query.select_from(Job)
+             .join(Version, Job.payload["version_id"].as_string() == Version.id)
+             .join(Batch, Batch.id == Version.batch_id)
+             .where(Job.user_id == user.id, Job.warehouse == Batch.warehouse,
+                    Job.payload["storage_expired"].as_string().is_(None), visible_batch_filter(db, user)))
+    if version_id:
+        query = query.where(Version.id == version_id)
+    jobs = db.execute(query.order_by(Job.created_at.desc(), Job.id.desc()).limit(30))
+    return [dict(id=jid, kind=kind, state=state, created=created, finished=finished, attempts=attempts,
+                 error=error, committed=bool(committed), filename=filename, revision=revision,
+                 batch_id=bid, number=number, title=title, version_id=vid, seq=seq,
+                 issues=issues, warnings=warnings)
+            for jid,kind,state,created,finished,attempts,error,committed,filename,revision,
+                bid,number,title,vid,seq,issues,warnings in jobs]
+
+
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str, ctx=Depends(context, scope="function")):
     db, user = ctx
-    j = job_access(db, user, job_id)
+    j = poll_job(db, user, job_id)
     r = j.result or {}
     result = {
         "id": j.id,
@@ -99,9 +137,9 @@ def get_job(job_id: str, ctx=Depends(context, scope="function")):
 
 
 @router.get("/jobs/{job_id}/download")
-def download(job_id: str, ctx=Depends(context, scope="function")):
+def download(job_id: str, request: Request, ctx=Depends(context, scope="function")):
     db, user = ctx
-    j = job_access(db, user, job_id)
+    j = job_access(db, user, job_id, lock=True)
     demand(j.state == "DONE", "文件尚未准备好", 409)
     if j.kind == "export":
         from ..exporting import EXECUTION_FORMAT, old_export_requires_refresh
@@ -123,8 +161,10 @@ def download(job_id: str, ctx=Depends(context, scope="function")):
     else:
         file_id = j.payload["file_id"]
         filename = j.payload["filename"]
+    from .. import file_store
+    demand(file_store.FILE.fullmatch(file_id), "文件编号无效", 404)
     file = FILES / file_id
-    demand(file.is_file(), "文件缺失，请联系管理员", 404)
+    demand(file_store.regular(file_store.stored_path(file)), "文件缺失，请联系管理员", 404)
     if j.kind == "export" and j.payload.get("version_id"):
         audit(
             db,
@@ -140,7 +180,30 @@ def download(job_id: str, ctx=Depends(context, scope="function")):
         )
     else:
         audit(db, user, "下载文件", j.warehouse, job_id=j.id)
-    return FileResponse(file, filename=filename)
+    response = FileResponse(file, filename=filename)
+    try:
+        handles, streams, length = file_store.open_download(file)
+    except (OSError, ValueError):
+        raise HTTPException(409, "文件完整性校验未通过，请联系管理员。")
+
+    def content():
+        with handles:
+            for stream in streams:
+                yield from iter(lambda: stream.read(512 * 1024), b'')
+
+    if (j.kind == "export" and request.headers.get("X-Plan-Template") == "2"
+            and 8 * 1024 * 1024 <= length <= 32 * 1024 * 1024):
+        from ..template_transfer import MEDIA, verified_transfer
+        workbook = b"".join(content())
+        packed = verified_transfer(db, workbook, request.headers.get("X-Plan-Catalog"))
+        return Response(workbook if packed is None else packed,
+                        media_type=response.media_type if packed is None else MEDIA,
+                        headers={"Content-Disposition": response.headers["Content-Disposition"],
+                                 "Cache-Control": "private, no-store",
+                                 "Vary": "X-Plan-Template, X-Plan-Catalog"})
+    return StreamingResponse(content(), media_type=response.media_type, background=BackgroundTask(handles.close),
+                             headers={"Content-Disposition": response.headers["Content-Disposition"],
+                                      "Content-Length": str(length)})
 
 
 @router.get("/imports/{job_id}/errors")
@@ -242,9 +305,11 @@ def template(
         )
         rendered = perf_counter()
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        if current and layout and request.headers.get("X-Plan-Template") == "1":
-            from ..template_transfer import MEDIA, transfer
-            packed = transfer(content, source, ref, request.headers.get("X-Plan-Catalog"))
+        protocol = request.headers.get("X-Plan-Template")
+        if current and layout and protocol in ("1", "2"):
+            from ..template_transfer import MEDIA, transfer, verified_transfer
+            cached = request.headers.get("X-Plan-Catalog")
+            packed = verified_transfer(db, content, cached) if protocol == "2" else transfer(content, source, ref, cached)
             if packed is not None:
                 content, media = packed, MEDIA
         elapsed = (rendered - started) * 1000
@@ -289,7 +354,7 @@ def template(
     )
 
 
-@router.post("/exports")
+@router.post("/exports", dependencies=[Depends(file_request_slot, scope="function")])
 def export(data: dict, request: Request, ctx=Depends(context, scope="function")):
     db, user = ctx
     begin_report_snapshot(db, will_write=True)

@@ -1,11 +1,111 @@
-# 计划审核与满足率联查 v1
+# 计划审核与满足率分析联查 v1
 
-计划员和复审员都可以在计划表的物料号、物料名称上悬停查看近期满足率，或在物料详情中展开「满足率与缺件订单」核对订单。计划审核负责计划访问权限、仓库市场和原始物料号。满足率服务负责有效订单、截止日、快照、主判定和两段统计。联查只读，不写入计划，不进入数量、预警、审核或放行规则。两个系统各自维护数据库、登录和发布周期。
+计划员和复审员在物料号或物料名称上停留 **0.3 秒**，浮层显示供货市场、本仓或合仓、数据截止日，以及近 30 天和 90 天的满足率、满足行数、总行数和未满足行数。首次查询需等待服务响应。快速划过不触发查询。移开鼠标或按 Esc 收起。点击物料名称后，可在详情中展开「满足率与缺件订单」。
+
+联查只读。满足率分析维护已发布数据和统计口径。计划审核负责权限校验，使用当前版本的仓库市场和完整料号查询。联查不写计划，不改变建议数量、预警、复审或放行条件。联查故障时，照常办理计划，单独记录联查状态。
+
+## 服务器 Agent 部署顺序
+
+**先确定现用实例，再核对满足率端，最后核对计划审核端。** 已经联通的站点升级时保留原配置，不要重建账号、轮换密钥或重发历史数据。普通应用升级仍按各自版本的发布、备份和迁移步骤执行。只调整联查配置无需导入模板或迁库。
+
+| 现网情况 | 如何处理 |
+| --- | --- |
+| 已经联通，仅升级计划审核 | 记录原目标地址和快照，保留两端密钥挂载与网络。升级计划端后执行第 4 节。满足率端已提供 v1 时无需重新部署。 |
+| 首次启用或更换源实例 | 完成第 1 至 4 节。先验证源实例和网络，再启用计划端。 |
+| 暂时缺少满足率实例、授权或网络 | 在交接单中明确写明未启用或失败原因。不要把其他站点、演示数据或不同发布目录当作替代。 |
+| 只更新满足率项目 | 保留该项目 `compose.plan-review.yml` 和原来的登录、交表、DSH 等叠加文件。更新后从计划 web 再跑一次第 4 节。 |
+
+### 1. 核对实例和网络
+
+1. 记录两个**现有** Compose 项目名、实际的环境文件、所有叠加文件、镜像版本和网络。离线版还需核实原 `STATE_DIR`。确认满足率业务人员使用的是哪套实例，记录该实例 `GET /apps/fulfillment/health/ready` 返回的 `snapshot`，并在看板核对已发布的共同截止日。上传中或处理中数据不作为验收依据。
+2. 以下命令仅查看项目、运行中的 web 和网络。按实际项目选择容器，同机存在多个实例时不要取列表第一行。跨主机时分别在两台主机执行。
+
+```sh
+sudo docker compose ls
+sudo docker ps --filter label=com.docker.compose.service=web \
+  --format '{{.ID}} {{.Names}} {{.Networks}}'
+```
+
+3. 计划 web 必须能主动访问目标满足率 web。公司 Compose 默认使用 `proxy-net`，满足率在该网络上的别名为 `fulfillment-company-web`。**计划离线包默认使用 `easphub-plan-review-proxy`**。两个网络分离时，容器别名通常无法解析。先查原 `app.env` 的 `PROXY_NETWORK` 与实际网络。确认有共同网络且别名唯一，或使用从计划 web 可达、证书受信并转发专用请求头的内网 HTTPS 地址。在走公司登录页的地址上，重定向或 HTML 不能作为联查响应。
+4. 保留现有代理入口及隔离策略。不要为联查直接替换在用网络、临时绑定容器 IP、公布 8080 端口或关闭登录。容器内的 `127.0.0.1` 指当前容器。单机网关地址和桌面端口不要填到公司容器里。
+
+### 2. 准备独立只读密钥并核对满足率端
+
+- **已配置时沿用原文件。** 首次启用时，用受控密钥管理流程生成 32 字节随机值，存成单行 64 位十六进制文本。两个项目使用相同内容。跨主机时分别安全下发文件。不要复用 `SYNC_TOKEN_HOST_FILE`、数据库密码或用户凭据。两端默认 web 用户均为 `10001:10001`，挂载后须可读。不要把密钥值放进仓库、浏览器、命令参数、日志或交接记录。
+- 分别在两套部署的**原环境文件**中设置 `PLAN_EVIDENCE_HOST_FILE`，值是各自宿主机上的密钥文件绝对路径。两个叠加文件只将它挂载给对应的 web，容器内 `PLAN_EVIDENCE_TOKEN_FILE=/run/secrets/plan_evidence`。文件路径和文件内容不能混用。
+- 满足率项目核对 `app/plan_evidence.py`、`app/service.py` 和 `deploy/compose.plan-review.yml`。参照该项目的 `SERVER_UPDATE.md`、`docs/PLAN_REVIEW.md` 及登录版 `docs/DSH_ACCOUNT_SERVER.md`。以原项目名、完整叠加文件和原发布库启动。登录版必须提供只读密钥。登录版的 `PLAN_REVIEW_URL` 用于账号认证，方向与本联查相反，保留原值。
+- 已按登录版手册定义 `SRC`、`STACK` 和 `dc` 时，在构造原有 `STACK` 的公司基础文件之后加入下面的联查文件，保留其他配置。确认后按该项目原流程更新需要变更的服务。不要用一个精简的 Compose 命令覆盖原部署。
+
+```bash
+# 合入满足率原有的 STACK，已有这一项时跳过
+STACK+=(-f "$SRC/deploy/compose.plan-review.yml")
+# 在完整 STACK 和原 dc 函数定义完成后检查
+dc config --quiet
+# 更新并就绪后，在满足率 web 中核对只读挂载
+dc exec -T web python -c 'import os, pathlib, sys; p = pathlib.Path(os.environ["PLAN_EVIDENCE_TOKEN_FILE"]); sys.exit(0 if p.is_file() and os.access(p, os.R_OK) else 1)'
+```
+
+### 3. 配置计划审核端
+
+| 变量 | 放在哪里、填什么 |
+| --- | --- |
+| `PLAN_EVIDENCE_HOST_FILE` | 两个项目的原环境文件。分别填本机密钥文件的绝对路径。计划离线脚本据此启用联查。 |
+| `PLAN_REVIEW_FULFILLMENT_URL` | 计划后端访问的服务根地址。共用网络时默认 `http://fulfillment-company-web:8080/apps/fulfillment`。自定义时带上实际前缀，不要再拼 `/api/v1/plan-evidence`、查询参数或账号口令。 |
+| `PLAN_REVIEW_FULFILLMENT_PUBLIC_PATH` | 计划浏览器同源的满足率网关路径，默认 `/apps/fulfillment`。仅供用户主动导出 CSV，仍受网关与满足率权限控制。此处不要填写域名或容器地址。 |
+
+**计划离线包。** 进入已安装且与运行版本一致的离线包目录。使用原来的 `STATE_DIR/app.env`，旧版缺少变量时补一行，每个名称只保留一行。写成 `PLAN_EVIDENCE_HOST_FILE=/实际绝对路径`，等号两侧无空格。只有密钥路径非空时，`server.sh` 才会自动叠加 `deploy/compose.fulfillment.yml`。仅填 URL 不会启用。不要用临时 shell 变量代替持久配置。
+
+```sh
+# 下行仅适用于已核实的默认状态目录。自定义安装填原目录
+STATE_DIR=/var/lib/easphub-plan-review
+# 仅调整已安装版本的配置时使用下面的启动命令
+sudo test -f "$STATE_DIR/.plan-review-offline" && sudo test -s "$STATE_DIR/app.env" &&
+  sudo env STATE_DIR="$STATE_DIR" sh server.sh start &&
+  sudo env STATE_DIR="$STATE_DIR" sh server.sh status
+```
+
+应用换版时应按离线包《服务器Agent.md》执行原升级流程。`start` 仅用于已有镜像，不会安装新版本。升级已应用配置时直接验收即可。
+
+**公司源码部署。** 在原计划审核 Compose 文件列表中保留 `deploy/compose.company.yml`、已有邮件等配置，并叠加 `deploy/compose.fulfillment.yml`。用完整文件列表、原项目名和原环境文件执行 `config --quiet`，按原流程应用到 web。不要切换项目名或创建第二套数据库。
+
+### 4. 必须单独验证联查
+
+计划审核健康检查和满足率就绪检查分别只证明各自服务可用。以下命令使用运行中的计划 web 发起只读请求，不上传计划、不触发同步、不修改审批。**任选与部署方式匹配的一条。**
+
+```sh
+# 计划离线包，自检沿用第 3 节的原 STATE_DIR
+sudo env STATE_DIR="${STATE_DIR:?请先核实原状态目录}" sh server.sh check-fulfillment
+```
+
+```sh
+# 公司源码部署，PLAN_WEB_ID 为第 1 节确认的计划 web 容器 ID
+sudo docker exec "${PLAN_WEB_ID:?请先确认计划 web 容器}" python -c 'from backend.fulfillment import check_link; raise SystemExit(check_link())'
+```
+
+- 成功时退出码为 0，输出以 `OK fulfillment v1 UK=stock DE=combined` 开头，并显示 `snapshot`、`cutoff`、`preview`。先查英国，再固定英国返回的快照查德国，验证两种口径和截止日。使用测试料号，不要求存在订单。失败返回非零，按下表排查。请勿在安装、站点健康检查或日常审批中强制执行该探针。
+- 对照第 1 节目标满足率的 `snapshot` 和共同截止日。恰逢新数据发布时，重读两边最新状态再比较。若不同，先核对是否指向另一套实例或另一份 `CURRENT`。`preview=True` 表示源数据处于预览状态，需标明，不能按正式结果交接。
+- 使用有权限的计划员在草稿、复审员在待审计划，分别选取有真实样本的物料。先快速划过，再悬停物料号 0.3 秒。核对完整料号、供货市场、截止日、近 30 和 90 天的满足行数、总行数、未满足行数和比例。与目标满足率的相同口径及物料详情逐项比对。换行后应显示新料号，移开或按 Esc 应收起。
+- 没有样本时应显示「暂无有效订单」。有缺少判定的行时比例显示「—」。切换物料或刷新后可重试。联查失败不影响计划编制、保存或复审。
+- 交接时分别记录**计划主服务状态、联查自检结果、目标快照与截止日、两种角色抽查结果**。没有权限完成的抽查应写「未验证」。省略密钥、订单和个人信息。
+
+### 5. 排查与回退
+
+| 现象或错误码 | 优先检查 |
+| --- | --- |
+| 找不到 `check-fulfillment` 或 `check_link` | 确认运行的镜像、脚本和发布目录对应本版。 |
+| `disabled` / `configuration` | 计划端原环境文件、叠加配置是否生效，密钥路径、读取权限和地址格式是否正确。 |
+| `access` | 目标服务返回 401 或 403。核对两个 web 的专用密钥是否一致、是否误用同步密钥、网关是否转发 `X-Plan-Evidence-Token`。不要打印头值。 |
+| `offline` | 检查计划容器 DNS、共同网络、端口、内网证书、服务就绪及重定向。连接和读取超时各为 4 秒。 |
+| `incompatible` / `expired` | 检查 v1 路由、反代前缀、JSON 返回、两段区间与截止日，确认固定快照仍存在。失效时重新查询最新快照。 |
+| `unmapped` / `invalid_part` | 检查仓库市场配置、完整物料号及前导零。 |
+| 浮层正常，导出失败 | 核对浏览器同源路径、网关权限和满足率登录状态，保留服务间专用凭据的使用范围。 |
+
+只回退联查时，优先恢复原来可用的配置和密钥挂载。若需停用，先从计划端移除联查叠加文件。离线版清空原 `app.env` 中的 `PLAN_EVIDENCE_HOST_FILE=`，再按原目录执行 `server.sh start`。确认没有其他计划实例使用该凭据后，才考虑移除满足率端的叠加文件。不要清理数据卷、覆盖 `CURRENT` 或回退正常的计划记录。
 
 ## 接口与口径
 
 - 浏览器使用现有会话读取 `GET {plan}/api/v1/versions/{version_id}/items/{row_id}/fulfillment`。后端核对可见范围和行归属，从计划取仓库和料号。请求中不接受用户指定的市场或料号。
-- 悬停 280 毫秒后，浏览器在上述计划接口加上 `?summary=1`，只接收供货市场、统计口径、截止日、预览标记和两个区间的计数，不带订单号或导出链接。当前用户的当前计划表最多在内存保留 48 条成功摘要，每条 30 秒。切换物料或收起浮层会取消尚未完成的请求。展开详情时独立请求最新数据。
+- 悬停 300 毫秒后，浏览器在上述计划接口加上 `?summary=1`，只接收供货市场、统计口径、截止日、预览标记和两个区间的计数，不带订单号或导出链接。当前用户的当前计划表最多在内存保留 48 条成功摘要，每条 30 秒。切换物料或收起浮层会取消尚未完成的请求。展开详情时独立请求最新数据。
 - 后端调用 `GET {fulfillment}/api/v1/plan-evidence?country=英国&sku=000123`，按需附带 `snapshot` 和 `offset`。服务间使用单独的只读凭据 `X-Plan-Evidence-Token`，只对这一条 GET 有效。桌面版可通过本机网关读取。浏览器不接触服务凭据。两端不共享数据库、会话、同步令牌或挂载业务卷。
 - 版本号为 1。一次返回两个区间及最近 50 条未满足订单行。后续按 `offset` 取下一页，固定同一快照。区间共享结束日，30 天是 90 天的子集。最近的订单在前。同一订单的不同记录分别计数。导出走满足率系统自己的浏览器网关、身份和原始 CSV 接口，固定相同快照并覆盖该料号所有有效日期。
 
@@ -20,50 +120,6 @@
 
 接口按需读取，无定时同步、游标补写或后台重试。收起、切换物料会取消前端请求。连接中断、权限异常、未配置、快照失效均不显示假比例。用户可显式重试。
 
-## Linux 公司部署
+## 桌面模式
 
-两个项目分别构建镜像。先更新满足率的 `app/plan_evidence.py` 与 `app/service.py`，再启用计划审核。原有镜像若缺少 v1 接口，工作台会提示接口不匹配。两种服务可独立升级。联查本身无需额外建表，计划主程序升级仍要按版本执行数据库迁移。以下示例假定共用已存在的 `proxy-net` 和 EASPhub 网关。
-
-1. 在公司密钥管理目录准备一个新文件，写入至少 32 字节随机值的十六进制文本。仅允许这两个 Web 容器的运行用户读取。请勿复用同步密钥、登录凭据或数据库密码。在两个项目各自的外部环境文件中设置 `PLAN_EVIDENCE_HOST_FILE` 为文件在对应主机上的绝对路径。跨主机时分发同一份只读密钥，使用内网 HTTPS 地址及受信的证书。
-2. 满足率项目用 `deploy/compose.company.yml` 叠加 `deploy/compose.plan-review.yml`。计划项目用 `deploy/compose.company.yml` 叠加 `deploy/compose.fulfillment.yml`。两个 overlay 都只将独立密钥挂到 web 的 `/run/secrets/plan_evidence`，用 `PLAN_EVIDENCE_TOKEN_FILE` 指定容器内路径。保持网关原有登录、访问范围和服务前缀。不要向公网开放容器端口。
-3. 计划审核的 `PLAN_REVIEW_FULFILLMENT_URL` 为后端访问地址，默认 `http://fulfillment-company-web:8080/apps/fulfillment`。如反向代理改变对外路径，另设 `PLAN_REVIEW_FULFILLMENT_PUBLIC_PATH`，默认 `/apps/fulfillment`，它是浏览器同源路径，仅用于用户主动导出。服务端主机名和凭据均不下发给浏览器。
-4. 在各项目根目录分别执行以下命令检查配置。两个 env 文件保留各自现有环境变量，`APP_IMAGE` 分别指向新构建的对应镜像。按原有发布流程依次更新两个项目的 web。保持原有卷、数据库和工作进程不变。
-
-```sh
-# 满足率目录
-docker compose --env-file "$FFR_ENV" -f deploy/compose.company.yml -f deploy/compose.plan-review.yml config --quiet
-# 计划审核目录
-docker compose --env-file "$PLAN_ENV" -f deploy/compose.company.yml -f deploy/compose.fulfillment.yml config --quiet
-```
-
-## 验收与排查
-
-新容器就绪后，可在计划项目根目录用下列只读探针检查 DNS、凭据、接口版本和快照。示例料号可以没有订单。探针只打印口径和快照信息，不打印密钥、客户、订单或料号。
-
-```sh
-docker compose --env-file "$PLAN_ENV" -f deploy/compose.company.yml -f deploy/compose.fulfillment.yml exec -T web \
-  python -c 'from backend.fulfillment import lookup; d=lookup("UK","CHECK-NO-ORDERS"); print({k:d[k] for k in ("version","scope","cutoff","snapshot","preview")})'
-```
-
-再以有权限的计划员或复审员登录，打开英国和德国各一条有样本的物料。在详情里展开「满足率与缺件订单」，切换 30 天和 90 天。按相同截止日和审核日期筛选导出的有效行，比对满足、未满足和缺少判定数量。若订单超过 50 行，加载下一页时快照号应保持不变。关闭再展开可读取最新快照。计划员对草稿的改动不参与查询。
-
-| 结果 | 处理 |
-| --- | --- |
-| disabled / configuration | 检查 overlay、服务地址和只读密钥路径、权限。 |
-| access | 核对密钥是否一致，不能使用同步密钥代替。 |
-| incompatible | 检查接口版本、前缀、返回范围和截止日。 |
-| offline | 检查 DNS、端口、证书以及满足率服务的就绪状态，连接和读取超时均为 4 秒。 |
-| expired | 源快照已不可用，重新查询最新快照。 |
-| unmapped / invalid_part | 核对仓库的市场代码以及物料号。 |
-
-恢复单独运行时先撤掉计划端的联查 overlay 并更新 web，再撤掉满足率端的 overlay。不可用时，用户仍可编制、保存和复审。轮换密钥后验证两端均能读取新文件。常规健康检查保持独立。
-
-桌面模式下，计划审核默认走同机的 `http://127.0.0.1:18086/apps/fulfillment`，由本机满足率服务提供网关身份。若该服务未运行，浮层和详情会提示暂时无法连接。启动本机满足率服务后，移开鼠标再悬停，或在详情点「重试」。此回环地址仅用于桌面模式。
-
-## 计划审核离线包
-
-离线包已包含 `deploy/compose.fulfillment.yml`。默认关闭联查。启用前先确认满足率服务已支持上述 v1 接口。
-
-1. 在计划服务的 `STATE_DIR/app.env` 中设置 `PLAN_EVIDENCE_HOST_FILE`，旧版配置缺少该行时可以追加。只填写宿主机上只读密钥文件的绝对路径。两个 Web 服务必须互相可达。默认离线网络与 `proxy-net` 分离，只有在两个 Web 容器共享网络时才使用默认别名。否则填写计划容器可访问的内网 HTTPS 地址 `PLAN_REVIEW_FULFILLMENT_URL`，带上服务前缀。
-2. 从新版解压目录使用原来的 `STATE_DIR` 执行 `sudo sh server.sh start`。脚本有密钥路径时自动加载联查配置。使用非默认状态目录时请执行 `sudo env STATE_DIR=/实际状态目录 sh server.sh start`。
-3. 若要关闭，清空 `PLAN_EVIDENCE_HOST_FILE` 并再次执行上述启动命令。已有数据库、计划和审核规则保持不变。
+桌面模式下，计划审核默认走同机的 `http://127.0.0.1:18086/apps/fulfillment`，由本机满足率服务提供网关身份。若该服务未运行，浮层和详情会提示暂时无法连接。启动本机满足率服务后，移开鼠标再悬停，或在详情点「重试」。此回环地址仅用于桌面模式。本机登录交表版可能维护另一份发布目录。公司服务器应以部署确认的满足率实例为准。

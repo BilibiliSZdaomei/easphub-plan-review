@@ -5,7 +5,7 @@ from sqlalchemy.orm import aliased, defer
 from .auth import role, scope
 from .db import (
     Audit, Batch, Job, MaterialEvent, Notification, NotificationEvent, PlanRedo, PlanUndo,
-    User, Version, Warehouse, WorkflowMail, audit, begin_report_snapshot,
+    User, Version, Warehouse, WorkflowMail, audit, begin_report_snapshot, now,
 )
 from .models import OrderEntry, OrderRound, ReleaseObservation, ReviewVisit
 from .exceptions import demand
@@ -121,14 +121,26 @@ def restore(db, user, batch_id, data):
     return {"id": batch.id, "state": batch.state}
 
 
-def purge(db, batches):
+def purge(db, batches, user):
     ids = [b.id for b in batches]
     versions = select(Version.id).where(Version.batch_id.in_(ids))
-    # Remove only jobs attached to these plans. Source files may also be used by
-    # copied plans or templates, so existing file retention remains independent.
-    jobs = or_(Job.payload["batch_id"].as_string().in_(ids), Job.payload["version_id"].as_string().in_(versions),
-               Job.committed_id.in_(versions),
-               Job.payload["metadata"]["批次"].as_string().in_([b.number for b in batches]))
+    # Copies need both the source file AND the job's digest, layout and catalog edits.
+    # Keep committed imports private even after their originating plan is purged.
+    from .storage_inventory import PURGED, belongs, category
+    jobs = Job.committed_id.is_(None) & or_(
+        Job.payload["batch_id"].as_string().in_(ids), Job.payload["version_id"].as_string().in_(versions),
+        Job.payload["metadata"]["批次"].as_string().in_([b.number for b in batches]))
+    detached = []
+    for jid, kind, state, finished, source, output in db.execute(select(
+            Job.id, Job.kind, Job.state, Job.finished_at, Job.payload['file_id'].as_string(),
+            Job.result['file_id'].as_string()).where(jobs).with_for_update()):
+        name = source if kind == 'import' else output
+        if belongs(name, jid):
+            group = category(kind, 'FAILED' if state == 'QUEUED' else state, None, False)
+            if group != 'protected':
+                detached.append([name, group, finished or now()])
+    if detached:
+        audit(db, user, PURGED, files=detached)
     events = NotificationEvent.payload["batch_id"].as_string().in_(ids)
     for model, predicate in ((Job, jobs), (NotificationEvent, events)):
         busy = db.scalar(select(model.id).where(predicate, model.state == "RUNNING").limit(1).with_for_update())
@@ -151,5 +163,5 @@ def empty(db, user, data):
         batches = [b for b, *_ in rows[start:start + 200]]
         audit(db, user, "清空计划回收站", shared=has_role(user, "ADMIN"),
               plans=[{"number": b.number, "id": b.id} for b in batches])
-        purge(db, batches)
+        purge(db, batches, user)
     return {"count": len(rows)}

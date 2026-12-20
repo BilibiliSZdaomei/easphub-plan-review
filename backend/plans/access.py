@@ -11,7 +11,7 @@ from ..db import Batch, User, Version, Warehouse, begin_report_snapshot
 from ..exceptions import demand
 from ..periods import period_info
 from ..plan_visibility import TRASHED, visible_batch_filter
-from ..review_recipients import eligible_reviewer
+from ..review_recipients import eligible_reviewer, prior_owners
 from ..version_rows import hydrate_read_rows
 from .counts import summary, version_counts
 
@@ -103,7 +103,7 @@ def version_access(db, user, version_id, lock=True, *, reuse_rows=False):
 
 def editable(user, batch, version, revision):
     role(user, "PLANNER")
-    demand(batch.owner == user.id, "只有该计划创建人可以修改", 403)
+    demand(batch.owner == user.id, "只有当前计划负责人可以修改", 403)
     demand(
         version.state == "DRAFT" and batch.current_id == version.id,
         "已提交版本不可修改，请在退回后的新草稿中处理",
@@ -165,7 +165,7 @@ def assignment(db, batch, ver):
 
 def effective_assignment(batch, ver, reviewer):
     # A disabled reviewer or a removed warehouse permission must not strand an active plan.
-    if ver.reviewer_id and ver.state in ACTIVE_REVIEW_STATES and not eligible_reviewer(reviewer, batch):
+    if ver.reviewer_id and ver.state in ACTIVE_REVIEW_STATES and not eligible_reviewer(reviewer, batch, check_previous=False):
         return {"reviewer_id": None, "reviewer_name": None}
     return {"reviewer_id": ver.reviewer_id, "reviewer_name": ver.reviewer_name}
 
@@ -173,7 +173,7 @@ def effective_assignment(batch, ver, reviewer):
 def review_access(db, user, version_id, revision, *, require_claim=True, decision_edit=False):
     role(user, "REVIEWER")
     batch, ver = version_access(db, user, version_id, reuse_rows=decision_edit)
-    demand(user.id != batch.owner, "不能审批自己创建的计划", 403)
+    demand(user.id != batch.owner and user.id not in prior_owners(db, batch), "不能审批自己创建或负责过的计划", 403)
     demand(ver.state in ACTIVE_REVIEW_STATES and batch.current_id == ver.id, "当前版本不在复审中", 409)
     demand(revision == ver.revision, "复审内容已更新，请刷新后重试", 409)
     if require_claim:

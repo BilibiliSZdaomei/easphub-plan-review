@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from . import reference_archive, v4_sources as vs
+from . import catalog_transfer, reference_archive, v4_sources as vs
 from .plan_values import export_reference, template_source
 
 
@@ -46,8 +46,9 @@ def uploaded_book(ref, files):
     name = ref["file_id"]
     if re.fullmatch(r"[a-f0-9]{32}\.xlsx", name):
         path = files / name
-        if path.is_file() and path.stat().st_size <= vs.LIMIT_BYTES:
-            data = path.read_bytes()
+        from . import file_store
+        if file_store.regular(file_store.stored_path(path)):
+            data = file_store.read(path, vs.LIMIT_BYTES)
             if sha256(data).hexdigest() == ref["sha256"]:
                 return data
     raise ValueError("原计划的价格、体积工作表缺失或已变更，请重新导入完整工作簿")
@@ -55,13 +56,15 @@ def uploaded_book(ref, files):
 
 # A second export often follows immediately after changing a filter. The
 # authenticated file's exact bytes, not its name, are the cache key.
-_uploaded_archive = lru_cache(maxsize=1)(reference_archive.extract)
+_uploaded_archive = lru_cache(maxsize=1)(catalog_transfer.extract)
 
 
 def catalog_source(db, ref, files, rows):
     """Use the exact original sheets, not a reconstruction from the lookup index."""
     if ref.get("file_id"):
-        return SimpleNamespace(archive=_uploaded_archive(uploaded_book(ref, files)), overrides=ref.get('overrides'))
+        data = uploaded_book(ref, files)
+        archive = catalog_transfer.installed(db) if ref.get("standard") == vs.SOURCE_1217 else None
+        return SimpleNamespace(archive=_uploaded_archive(data, archive), overrides=ref.get('overrides'))
     digest = ref.get("standard")
     source = vs.source_record(db, digest) if digest else None
     if source:

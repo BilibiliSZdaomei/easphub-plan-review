@@ -7,7 +7,7 @@ from backend import v4
 from backend.db import SessionLocal, Version
 from backend.rules import calculate, default_package, validate_package
 from test_template_1217 import download_1217
-from test_api import P, clients, post
+from test_api import P, claim, clients, post
 from test_dms import publish
 from test_export_layout import export_bytes, workbook_bytes
 from test_optimization import bound
@@ -122,6 +122,45 @@ def import_file(p, path, blob):
     return ok(post(p, job + '/commit', dict(version_id=draft['id'], revision=draft['revision'], mode='replace')))
 
 
+def test_planner_export_keeps_review_notes_separate_from_plan_notes(clients):
+    p, r = clients[:2]
+    _, batch, path = create_v4_draft(p)
+    vid = batch['current_id']
+    source = load_workbook(BytesIO(example_book()))
+    source.active['AT2'] = '活动备货'
+    import_file(p, path, workbook_bytes(source))
+    report = ok(p.get(P + path + '/confirmation'))
+    ok(post(p, path + '/submit', dict(revision=ok(p.get(P + path))['revision'], issue_hash=report['issue_hash'])))
+
+    def exported(**options):
+        book = load_workbook(BytesIO(export_bytes(p, vid, **options)))
+        sheet = book['审核表']
+        headers = [c.value for c in sheet[1]]
+        assert headers[45:47] == ['计划备注', '复审备注']
+        assert headers.count('复审备注') == 1 and not sheet.column_dimensions['AU'].hidden
+        assert headers[-1] == '特殊物料标签' and sheet.auto_filter.ref == sheet.dimensions
+        rows = {row[0].value: row for row in sheet.iter_rows(min_row=2)}
+        book.close()
+        return rows
+
+    pending = exported(scope='filtered', filter='pending')
+    assert len(pending) == 5
+    assert [pending['TEST-2'][i].value for i in (41, 45, 46)] == ['待复审', '活动备货', None]
+    columns = ok(post(p, path + '/table', {}))['columns']
+    assert [(c['label'], c['english'], c['sheet']) for c in columns if c['key'] == 'review_note'] == [
+        ('复审备注', 'Review note', True)]
+    signed = claim(r, path)
+    target = table(r, path)['TEST-2']
+    ok(post(r, path + '/reviews', dict(revision=signed['revision'], ids=[target['id']],
+                                      decision='REJECTED', reason='=核对在途数量')))
+    rows = exported()
+    assert [rows['TEST-2'][i].value for i in (41, 45, 46)] == ['不批准', '活动备货', '=核对在途数量']
+    assert rows['TEST-2'][46].data_type == 's' and rows['TEST-3'][46].value is None
+    assert set(exported(scope='filtered', filter='pending')) == set(pending) - {'TEST-2'}
+    assert exported(scope='filtered', filter='reviewed')['TEST-2'][46].value == '=核对在途数量'
+    assert not exported(scope='filtered', q='NO_MATCH')
+
+
 def test_eligibility_filter_export_and_reimport(clients):
     p, r = clients[:2]
     publish(r, ('dms.csv', ('物料编码,DMS备件名称,不可运输方式\nTEST-3,测试三,AIR\n'
@@ -159,6 +198,9 @@ def test_eligibility_filter_export_and_reimport(clients):
     edit = load_workbook(BytesIO(content))
     sheet = edit.active
     assert [c.value for c in sheet[1][42:46]] == ['海运调整后数量', '空运调整后数量', '调整后是否同意', '计划备注']
+    assert sheet['AU1'].value == '复审备注' and sheet['AU2'].value == '核对'
+    assert '上轮退回原因' in sheet['AU2'].comment.text
+    sheet['AU2'] = '手改内容不能覆盖原复审意见'
     # A previously downloaded workbook may contain an obsolete or incorrect total.
     sheet.insert_cols(45)
     sheet['AS1'] = '下单总数量'
@@ -173,6 +215,8 @@ def test_eligibility_filter_export_and_reimport(clients):
     assert amounts(rows['TEST-3'])[-2:] == ['1', '11']
     out = load_workbook(BytesIO(export_bytes(r, ret['version_id'])), read_only=True, data_only=True)
     assert '下单总数量' not in [c.value for c in out.active[1]]
+    assert [c.value for c in out.active[1]].count('复审备注') == 1
+    assert out.active['AU2'].value == '核对'
     revised = {row[0]: row[42:44] for row in out.active.iter_rows(min_row=2, values_only=True)}
     assert revised['TEST-2'] == (4, 0) and revised['TEST-3'] == (None, 1)
     out.close()

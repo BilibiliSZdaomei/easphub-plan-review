@@ -295,3 +295,4 @@
 .plan-confirmation .confirmation-issues[open]>div:not(.list-toolbar) { background:var(--ea-base); padding:0 10px; border-radius:8px; }
 .plan-confirmation .confirmation-issues[open] article:last-child { border:none; }
 .plan-confirmation>details:not(.confirmation-issues) summary { color:var(--ea-secondary); cursor:pointer; font-size:13px; }
+.plan-confirmation > .modal-actions { position:sticky; bottom:0; z-index:3; background:var(--ea-surface,var(--paper,#fff)); padding-bottom:12px; flex-wrap:wrap; }

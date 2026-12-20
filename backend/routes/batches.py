@@ -49,7 +49,32 @@ plan_reads = APIRouter(route_class=PlanReadRoute)
 
 @plan_reads.get("/batches")
 def batches(ctx=Depends(context, scope="function")):
-    db, user = ctx
+    return summaries(*ctx)
+
+
+@plan_reads.get("/order-queue")
+def order_queue(ctx=Depends(context, scope="function")):
+    db,user=ctx
+    begin_report_snapshot(db)
+    released=select(Version.batch_id).where(Version.state.in_(("APPROVED",releases.SPLIT)))
+    return [b for b in summaries(db,user,released) if b.get("orders")]
+
+
+@plan_reads.get("/batch-page")
+def queue_page(view: str="home", page: int=Query(1,ge=1), category: str="all", state: str="all",
+               owner: str="", warehouse: str="", period: str="", start: str="", end: str="",
+               search: str=Query("", max_length=512), aliases: list[str]=Query(default=[]),
+               ctx=Depends(context, scope="function")):
+    from ..queue_page import select_page
+    db,user=ctx
+    begin_report_snapshot(db)
+    translations = dict(x.split("=",1) for x in aliases if "=" in x)
+    ids,meta=select_page(db,user,view,page,category,state,owner,warehouse,period,start,end,search,translations)
+    by_id={b["id"]:b for b in summaries(db,user,ids)} if ids else {}
+    return {**meta,"rows":[by_id[i] for i in ids if i in by_id]}
+
+
+def summaries(db,user,ids=None):
     reviewer = aliased(User)
     plans = (
         select(Batch, Version, User.name, Warehouse.name, reviewer)
@@ -64,6 +89,8 @@ def batches(ctx=Depends(context, scope="function")):
         .where(plan_visibility.visible_batch_filter(db, user))
         .order_by(Batch.updated_at.desc())
     )
+    if ids is not None:
+        plans = plans.where(Batch.id.in_(ids))
     rows = [
         dict(
             plan_access.batch_summary(
@@ -75,6 +102,14 @@ def batches(ctx=Depends(context, scope="function")):
         )
         for b, v, owner, warehouse, assigned in db.execute(plans)
     ]
+    reviewable = [b["id"] for b in rows if b["state"] in plan_access.ACTIVE_REVIEW_STATES]
+    if reviewable:
+        previous = set(db.scalars(select(Audit.batch_id).where(
+            Audit.batch_id.in_(reviewable), Audit.action == "移交计划",
+            Audit.detail["from_id"].as_string() == user.id)))
+        for row in rows:
+            if row["id"] in previous:
+                row["previous_owner"] = True
     review_reminders.add_nudge_status(db, user, rows)
     review_workflow.queue(db, user, rows)
     orders.attach(db, rows)

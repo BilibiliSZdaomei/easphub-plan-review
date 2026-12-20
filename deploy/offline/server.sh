@@ -5,10 +5,11 @@ umask 077
 release_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 state_dir=${STATE_DIR:-/var/lib/easphub-plan-review}
 action=${1:-install}
+backup=''
 die() { printf '%s\n' "$*" >&2; exit 1; }
 if [ "$(id -u)" != 0 ]; then die '请使用 sudo sh server.sh 运行。'; fi
 case "$state_dir" in /|*/../*|*/..|*/./*|*//*|*[!A-Za-z0-9_./-]*|'') die 'STATE_DIR 须为专用绝对路径。';; /*) ;; *) die 'STATE_DIR 需要绝对路径。';; esac
-case "$action" in install|start|stop|status|logs|restore-accounts|init-catalogs|init-v4|import-volumes) ;; *) die '支持 install、start、stop、status、logs、restore-accounts、init-catalogs、init-v4、import-volumes。';; esac
+case "$action" in install|start|stop|status|check-fulfillment|logs|restore-accounts|init-catalogs|init-v4|import-volumes) ;; *) die '支持 install、start、stop、status、check-fulfillment、logs、restore-accounts、init-catalogs、init-v4、import-volumes。';; esac
 account_bundle=''
 account_key=''
 case "$action" in
@@ -83,6 +84,96 @@ import_images() {
     app_image=$(awk '$1 ~ /^easphub-plan-review-app:[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$/ {print $1}' "$release_dir/IMAGE-IDS")
     [ -n "$app_image" ] && [ "$(printf '%s\n' "$app_image" | wc -l)" -eq 1 ] || die '包内缺少唯一的应用镜像版本。'
 }
+check_backup_space() {
+    # Use apparent bytes. Tar may expand sparse files. Check while services still run.
+    sizes=$(cd / && du -sk --apparent-size -- "$@") || die '不能估算冷备大小，未停止服务。'
+    need=$(printf '%s\n' "$sizes" | awk '{n+=$1} END{printf "%.0f", n}')
+    avail=$(df -Pk -- "$backup_dir" | awk 'END{print $4}')
+    case "$avail" in ''|*[!0-9]*) die '不能确认备份盘剩余空间，未停止服务。';; esac
+    required=$((need + need / 10 + 1048576))
+    [ "$need" -gt 0 ] && [ "$avail" -ge "$required" ] ||
+        die "升级冷备空间不足，需要约 $required KiB，剩余 $avail KiB。未停止服务或清理旧备份。"
+}
+verified_set() (
+    base=${1##*/}
+    printf '%s\n' "$base" | LC_ALL=C grep -Eq '^pre-upgrade-[0-9]{8}T[0-9]{6}Z-[a-zA-Z0-9]{8}\.tar\.gz$' || exit 1
+    [ "${#base}" -eq 44 ] || exit 1
+    for part in "$1" "$1.sha256" "$1.managed"; do
+        [ -f "$part" ] && [ ! -L "$part" ] && [ "$(stat -c %h -- "$part")" -eq 1 ] || exit 1
+    done
+    [ "$(stat -c %s -- "$1.managed")" -le 128 ] && [ "$(stat -c %s -- "$1.sha256")" -le 160 ] || exit 1
+    [ "$(cat "$1.managed")" = "plan-review-v1 $base" ] || exit 1
+    cd -- "$(dirname -- "$1")" || exit 1
+    sum=$(sha256sum -- "$base") || exit 1
+    [ "$sum" = "$(cat "$base.sha256")" ]
+)
+archive_set() (
+    # No copy leaves the backup directory unless a separate private mount is configured.
+    remote=$1
+    original=$2
+    base=${original##*/}
+    [ -d "$remote" ] && [ ! -L "$remote" ] && [ "$(realpath "$remote")" = "$remote" ] || exit 1
+    [ "$(stat -c %a -- "$remote")" = 700 ] && [ "$(stat -c %u -- "$remote")" = 0 ] || exit 1
+    [ "$(stat -c %d -- "$remote")" != "$(stat -c %d -- "$backup_dir")" ] || exit 1
+    if ! verified_set "$remote/$base"; then
+        for suffix in '' .sha256 .managed; do
+            dst="$remote/$base$suffix"
+            [ ! -e "$dst" ] && [ ! -L "$dst" ] || exit 1
+            (set -C; cat -- "$original$suffix" > "$dst") || exit 1
+        done
+        verified_set "$remote/$base" || exit 1
+    fi
+    cmp -s -- "$original.sha256" "$remote/$base.sha256"
+)
+finish_backups() (
+    # Only called after migration and the new web/worker health checks succeeded.
+    set -eu
+    export LC_ALL=C
+    keep=3
+    copied=0
+    archive_dir=${PLAN_REVIEW_BACKUP_ARCHIVE_DIR:-}
+    base=${backup##*/}
+    (set -C; printf 'plan-review-v1 %s\n' "$base" > "$backup.managed")
+    verified_set "$backup" || exit 1
+    if [ -n "$archive_dir" ]; then
+        archive_set "$archive_dir" "$backup" || exit 1
+        copied=1
+    fi
+    # Visit known-good older archives newest first. Protect this run even if a clock changed.
+    set --
+    for old in "$backup_dir"/pre-upgrade-*.tar.gz; do
+        [ "$old" != "$backup" ] && [ -f "$old.managed" ] || continue
+        set -- "$old" "$@"
+    done
+    kept=1
+    for old do
+        if ! verified_set "$old"; then
+            printf '%s\n' '旧冷备未通过校验，已保留。' >&2
+            continue
+        fi
+        if [ "$kept" -lt "$keep" ]; then
+            kept=$((kept+1))
+        else
+            if [ -n "$archive_dir" ]; then archive_set "$archive_dir" "$old" || exit 1; fi
+            rm -- "$old" "$old.sha256" "$old.managed"
+        fi
+    done
+    count=0
+    bytes=0
+    for old in "$backup_dir"/pre-upgrade-*.tar.gz; do
+        [ -f "$old" ] && [ ! -L "$old" ] || continue
+        n=$(stat -c %s -- "$old")
+        bytes=$((bytes+n))
+        count=$((count+1))
+    done
+    app_data=$(sed -n 's/^APP_DATA_HOST_PATH=//p' "$config")
+    [ -d "$app_data" ] && [ "$(realpath "$app_data")" = "$app_data" ] || exit 1
+    report=$(mktemp "$app_data/.upgrade-storage.XXXXXXXX")
+    printf '{"count":%s,"bytes":%s,"verified_at":%s,"keep":%s,"copied":%s}\n' "$count" "$bytes" "$(date -u +%s)" "$keep" "$copied" > "$report"
+    chmod 644 "$report"
+    mv -T -- "$report" "$app_data/upgrade-storage.json"
+    printf '冷备盘点共 %s 份，合计 %s 字节。仅轮换本功能校验并管理的备份。\n' "$count" "$bytes"
+)
 backup_before_upgrade() {
     backup_dir="${state_dir}.backups"
     [ ! -L "$backup_dir" ] || die '冷备目录须为实际路径。'
@@ -98,13 +189,15 @@ backup_before_upgrade() {
         case "$backup_dir/" in "$input/"*) die '冷备目录位于业务数据路径内。';; esac
         case "$input" in "$state_dir"|"$state_dir"/*) ;; *) set -- "$@" "${input#/}";; esac
     done
+    check_backup_space "$@"
     tmp=$(mktemp "$backup_dir/.pending.XXXXXXXX")
     running_services=$(compose ps --services --status running)
     compose stop web worker database
-    if tar -C / -czf "$tmp" "$@" && tar -tzf "$tmp" >/dev/null; then
-        backup="$backup_dir/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)-${tmp##*.}.tar.gz"
-        mv "$tmp" "$backup"
-        (cd "$backup_dir" && sha256sum "${backup##*/}" > "${backup##*/}.sha256")
+    backup="$backup_dir/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)-${tmp##*.}.tar.gz"
+    if tar -C / -czf "$tmp" "$@" && tar -tzf "$tmp" >/dev/null &&
+       [ ! -e "$backup" ] && [ ! -L "$backup" ] && mv -T -- "$tmp" "$backup" &&
+       (cd "$backup_dir" && set -C && sha256sum "${backup##*/}" > "${backup##*/}.sha256" &&
+        sha256sum -c --status "${backup##*/}.sha256"); then
         printf '升级前冷备已保存 %s\n' "$backup"
     else
         rm -f "$tmp"
@@ -232,6 +325,11 @@ if not existing:
     fi
     compose up -d --wait --wait-timeout 300 database web worker
     printf '%s\n' '服务已就绪。'
+    if [ -n "$backup" ]; then
+        trap 'printf "%s\n" "服务已就绪，备份轮换未完成。请检查冷备和可选归档盘。" >&2' EXIT
+        finish_backups
+        trap - EXIT
+    fi
     if [ -z "$account_bundle" ] && [ -s "$state_dir/secrets/initial-admin-password" ]; then
         printf '%s\n' '独立初始化的站点可由管理员读取初始密码文件。' "$state_dir/secrets/initial-admin-password"
     fi
@@ -245,6 +343,8 @@ else
         start) compose up -d --wait --wait-timeout 300 database web worker ;;
         stop) compose stop web worker database ;;
         status) compose ps ;;
+        check-fulfillment)
+            compose exec -T web python -c 'from backend.fulfillment import check_link; raise SystemExit(check_link())' ;;
         logs) compose logs --tail 80 web worker database ;;
     esac
 fi

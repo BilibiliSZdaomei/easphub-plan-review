@@ -37,10 +37,18 @@ def reference_formula(code, price):
     return f'=IF({code}="",0,IFERROR(0+{value},0))'
 
 
-def air_formula(code):
+def air_formula(code, material=None, status=None):
+    """Keep the plan decision on recalculation. A changed SKU only has local workbook data."""
     value = f"VLOOKUP({code},'体积'!$A$2:$AZ$80000,52,FALSE)"
-    return (f'=IF({code}="","",IF(IFERROR({value},"#无")="#无","无数据",'
-            f'IF(ISNUMBER(SEARCH("AIR",{value})),"否","是")))')
+    local = (f'IF(IFERROR({value},"#无")="#无","无数据",'
+             f'IF(ISNUMBER(SEARCH("AIR",{value})),"否","是"))')
+    if material is not None and status in ("是","否","冲突","无数据"):
+        # Escape as Excel string literals, including long material identifiers.
+        raw = str(material)
+        quoted = "&".join('"' + raw[i:i+100].replace('"','""') + '"' for i in range(0,len(raw),100))
+        if quoted:
+            local = f'IF(EXACT({code}&"",{quoted}),"{status}",{local})'
+    return f'=IF({code}="","",{local})'
 
 
 def label_formula(price,vol,high,medium,large):

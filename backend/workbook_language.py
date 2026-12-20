@@ -10,7 +10,7 @@ from zipfile import ZipFile
 COPY = json.loads((Path(__file__).parent / "templates" / "workbook-en.json").read_text("utf-8"))
 HEADERS = COPY["headers"]
 HEADERS.update({'销量趋势':'Sales trend', '是否可以空运':'Air freight allowed', '海运调整后数量':'Revised sea quantity', '空运调整后数量':'Revised air quantity', '下单总数量':'Total order quantity',
-                '首次审批是否同意':'Initial review decision','计划备注':'Planner notes','未清（在途+在订-缺货）':'Net outstanding quantity',
+                '首次审批是否同意':'Initial review decision','计划备注':'Planner notes','复审备注':'Review note','未清（在途+在订-缺货）':'Net outstanding quantity',
                 '目标库存---稳态更换率':'Replacement-based stock target','目标库存---销量':'Sales-based stock target'})
 REASONS = {en: zh for zh, en in COPY["reasons"].items()}
 

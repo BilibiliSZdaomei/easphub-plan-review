@@ -1,5 +1,6 @@
 """Warehouse data, import previews and commit endpoints."""
 
+import hashlib
 import json
 from collections import Counter
 from copy import deepcopy
@@ -8,13 +9,15 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import defer
+from sqlalchemy.exc import IntegrityError
 
 from . import plan_undo, snapshot_scope
 from .adapters import FIELDS, MAX_BYTES, PLAN_QUANTITIES, normalize
-from .api_common import context, once
+from .api_common import context, file_request_slot, once
 from .auth import role, scope
 from .db import (
     Job,
+    Idempotency,
     Mapping,
     Rule,
     Snapshot,
@@ -137,8 +140,10 @@ def create_mapping(data: dict, request: Request, ctx=Depends(context, scope="fun
     return once(db, user, request, data, do)
 
 
-@router.post("/imports")
-async def upload(
+@router.post("/imports", dependencies=[Depends(file_request_slot, scope="function")])
+# Keep the entire sequence on a worker thread. Waiting for an idempotency
+# write lock on the event loop could stall the in-flight request that owns it.
+def upload(
     request: Request,
     file: UploadFile = File(...),
     warehouse: str = Form(...),
@@ -169,7 +174,7 @@ async def upload(
         if kind in ("plan", "standard", "v3") and (file.filename or "").lower().endswith(".xlsx")
         else MAX_BYTES
     )
-    blob = await file.read(limit + 1)
+    blob = file.file.read(limit + 1)
     demand(len(blob) <= limit, f"文件超过{limit // 1024 // 1024}MiB", 413)
     if kind == "plan" and version_id:
         batch, ver = plan_access.version_access(db, user, version_id, lock=False)
@@ -182,14 +187,17 @@ async def upload(
             if kind in ("v3", "v2", "legacy", "standard", "plan")
             else None
         )
-    from .import_transfer import MEDIA, restore_upload
+    from .import_transfer import MEDIA, REUSE_MEDIA, needs_reference, restore_upload
     original_hash = None
-    if file.content_type == MEDIA:
-        from starlette.concurrency import run_in_threadpool
+    if file.content_type in (MEDIA, REUSE_MEDIA):
         demand(kind == "plan" and version_id and (file.filename or "").lower().endswith(".xlsx"),
                "压缩上传仅适用于计划工作簿", 415)
+        reuse = file.content_type == REUSE_MEDIA
+        demand(blob[:4] == (b"PRU2" if reuse else b"PRU1"), "请使用普通方式重新上传", 415)
+        from .catalog_transfer import for_upload
+        archive = for_upload(db, validation_rule) if reuse and needs_reference(blob) else None
         try:
-            blob, original_hash = await run_in_threadpool(restore_upload, blob)
+            blob, original_hash = restore_upload(blob, archive)
         except ValueError as exc:
             raise HTTPException(415, "请使用普通方式重新上传") from exc
     if validation_rule:
@@ -197,8 +205,31 @@ async def upload(
         available = db.scalar(select(Rule.id).where(Rule.id == validation_rule.id).with_for_update(read=True))
         demand(available is not None, "校验标准已更新，请重新导入", 409)
     job_id = uid()
+    from . import capacity, file_store
+    capacity.require_space()
     file_id = job_id + Path(file.filename or "").suffix.lower()
-    (FILES / file_id).write_bytes(blob)
+    demand(file_store.FILE.fullmatch(file_id), "文件扩展名无效")
+    token = request.headers.get("Idempotency-Key", "")
+    if token:
+        demand(len(token) <= 100, "操作标识过长")
+        key = hashlib.sha256((user.id + request.url.path + token).encode()).hexdigest()
+        digest = fingerprint([warehouse, kind, version_id, file.filename, map_values, net_mode,
+                              sheet_name, original_hash or hashlib.sha256(blob).hexdigest()])
+        saved = db.get(Idempotency, key)
+        if saved is None:
+            db.add(Idempotency(key=key,digest=digest,response={"id":job_id,"state":"QUEUED"}))
+            try:
+                db.flush()
+            except IntegrityError:
+                db.rollback()
+                saved = db.get(Idempotency,key)
+                if saved is None:
+                    raise
+        if saved:
+            demand(saved.digest == digest, "同一操作对应不同的上传内容", 409)
+            prior = job_access(db, user, saved.response["id"])
+            return {"id": prior.id, "state": prior.state}
+    file_store.save(FILES / file_id, blob)
     job = Job(
         id=job_id,
         kind="import",
@@ -311,7 +342,7 @@ def import_impact(job_id: str, data: dict, ctx=Depends(context, scope="function"
 @router.post("/imports/{job_id}/commit")
 def commit_import(job_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
     db, user = ctx
-    j = job_access(db, user, job_id)
+    j = job_access(db, user, job_id, lock=True)
 
     def do():
         demand(j.state == "DONE", "文件检查尚未完成")

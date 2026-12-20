@@ -1,0 +1,33 @@
+.storage-center {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.storage-center .page-heading, .storage-center .sc-row, .storage-center .actions, .storage-center .sc-note {
+  display:flex;
+  align-items:center;
+  gap: 10px;
+  flex-wrap:wrap;
+}
+.storage-center .page-heading, .storage-center .sc-row { justify-content: space-between }
+.storage-center .sc-space { padding: clamp(14px, 2vw, 24px); margin: 0 0 16px; }
+.storage-center .sc-space h2 { font-size: 16px; margin: 0; color: var(--ea-ink) }
+.storage-center .sc-space p, .storage-center .sc-row, .storage-center .sc-stats {font-size:13px; color:var(--ea-secondary); line-height:1.55}
+.storage-center .sc-space p {margin:12px 0 0}
+.storage-center [data-level] { color:var(--ea-action) }
+.storage-center [data-level=critical], .storage-center [data-level=stop] { color:var(--ea-danger) }
+.storage-center [data-level=warning] { color:var(--ea-warning) }
+.storage-center .sc-meter { height: 8px; background:var(--ea-line); border-radius: 6px; overflow:hidden; margin: 14px 0 9px }
+.storage-center .sc-meter div { background: currentColor; height:100% }
+.storage-center .sc-stats {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; padding-top:16px; margin-top:16px; border-top: 1px solid var(--ea-line)}
+.storage-center .sc-stats strong {display:block; font-size:clamp(17px,2vw,22px); color:var(--ea-ink); margin-top:3px; font-weight:600}
+.storage-center .sc-scroll {overflow:auto; margin-top: 14px}
+.storage-center table {width:100%;border-collapse:collapse; font-size:13px; white-space:nowrap; table-layout:auto}
+.storage-center .sc-scroll :is(td,th) {position:static; padding: 10px 12px; text-align:right; border-bottom:1px solid var(--ea-line)}
+.storage-center .sc-scroll :is(td,th):nth-child(-n+2) {text-align:left}
+.storage-center .sc-scroll th { color:var(--ea-secondary); background:var(--ea-base); font-weight:500 }
+.storage-center .sc-note svg { flex:none; color:var(--ea-action) }
+@media(max-width:720px){
+  .storage-center .sc-stats {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .storage-center .sc-note {flex-wrap:nowrap; align-items:flex-start}
+}

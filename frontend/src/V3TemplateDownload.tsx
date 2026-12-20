@@ -7,7 +7,7 @@ const rowOptions = [100, 500, 1000, 2000]
 
 export default function V3TemplateDownload({versionId,warehouse,chooseMonth=false}: {versionId?:string;warehouse?:string;chooseMonth?:boolean}){
   const [month,setMonth]=useState(()=>localDay(new Date().toISOString()).slice(0,7))
-  const [rows,setRows]=useState(String(rowOptions[0]))
+  const [rows,setRows]=useState('1000')
   const params=new URLSearchParams({kind:'v3',rows})
   const quantity=new URLSearchParams({kind:'plan',rows})
   if(getLanguage()==='en'){

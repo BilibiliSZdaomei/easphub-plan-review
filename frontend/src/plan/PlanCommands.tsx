@@ -2,6 +2,7 @@ import {
   Download,
   Ellipsis,
   FileDown,
+  Files,
   History,
   ListChecks,
   Plus,
@@ -82,6 +83,9 @@ export function PlanCommands({
             >
               <ListChecks size={16} />
               {tr('操作记录', 'Activity history')}
+            </button>
+            <button onClick={()=>{close();open('files')}}>
+              <Files size={16}/>{tr('文件任务','File tasks')}
             </button>
             <button
               onClick={() => {
