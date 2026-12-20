@@ -273,6 +273,9 @@
   .plan-view .plan-subtitle { gap:2px 4px; }
 }
 /* Whole-plan actions remain explicit even after filtering the table. */
+.quick-row-actions .quick-air { color:var(--ea-warning); }
+.air-attention .actions { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:4px; }
+.plan-confirmation > .modal-actions { position:sticky; bottom:0; z-index:3; background:var(--ea-surface,var(--paper,#fff)); padding-bottom:12px; flex-wrap:wrap; }
 .plan-confirmation .qa-impact.confirmation-scope {
   background:transparent; padding:0; border:0; margin:0 0 18px; color:var(--ea-ink);
 }

@@ -112,7 +112,8 @@ def test_two_split_releases_two_reimports_and_order_registration(clients):
     assert [cancelled[i].value for i in (27,28,42,43)] == [10,0,4,0]
     exported.close()
     assert amounts(table(r, path)[code]) == ['10','0','6','2','8']
-    approved = review(r, third, [x['id'] for x in last.values()], 'APPROVED')
+    for item in last.values():
+        approved = review(r, third, [item['id']], 'APPROVED')
     ok(post(r, third + '/finalize', dict(revision=approved['revision'])))
     report = ok(p.get(P + url + '/orders'))
     pending = excel(p, url, report['totals']['stamp'])

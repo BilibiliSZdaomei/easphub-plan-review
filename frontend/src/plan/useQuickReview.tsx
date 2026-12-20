@@ -1,4 +1,4 @@
-import { Ban, Check } from 'lucide-react'
+import { Ban, Check, ClipboardCheck, CircleAlert } from 'lucide-react'
 import type { RefObject } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { systemText, tr } from '../i18n'
@@ -18,9 +18,9 @@ type RowFeedback = {
 
 type QuickRow = {
   id: string
-  input: { material_code: string }
+  input: { material_code: string; air_plan_qty?: string | number | null }
   decision?: { status: string } | null
-  table_values: { decision: string }
+  table_values: { decision: string; air_allowed?: string | null }
 }
 type QuickContext = {
   reviewNotes: Map<string, string>
@@ -34,6 +34,7 @@ type QuickContext = {
   detailId?: string
   focused: boolean
   onQuickEnter: (id: string) => void
+  onAirReview: (row: QuickRow, trigger: HTMLButtonElement) => void
   submit: (data: RowReview) => Promise<SaveReceipt>
   setError: (message: string) => void
 }
@@ -49,6 +50,7 @@ export function useQuickReview({
   detailId,
   focused,
   onQuickEnter,
+  onAirReview,
   submit,
   setError,
 }: QuickContext) {
@@ -223,12 +225,17 @@ export function useQuickReview({
         </span>
       )
     }
+    const state = row.table_values.air_allowed
+    const reviewAir = Number(row.input.air_plan_qty) > 0 && (state === '否' || state === '冲突' || state === '无数据')
     return (
       <span className="quick-row-actions">
         {(['APPROVED', 'REJECTED'] as const).map((decision) => {
           const approve = decision === 'APPROVED',
-            Icon = approve ? Check : Ban
-          const label = approve ? systemText('批准') : tr('不批准', 'Reject')
+            followUp = approve && reviewAir,
+            Icon = followUp ? (state === '无数据' ? ClipboardCheck : CircleAlert) : approve ? Check : Ban
+          const label = followUp
+            ? state === '无数据' ? tr('核实空运', 'Verify air shipment') : tr('查看空运限制', 'View air restriction')
+            : approve ? systemText('批准') : tr('不批准', 'Reject')
           const saving = pendingQuickRows.get(row.id) === decision
           const expanded = !approve && rejectDraft?.id === row.id
           const hasDraft = !approve && !expanded && !!reviewNotes.get(noteKey(row.id))?.trim()
@@ -236,7 +243,7 @@ export function useQuickReview({
             <button
               key={decision}
               type="button"
-              className={approve ? 'quick-approve' : 'quick-reject'}
+              className={followUp ? 'quick-air' : approve ? 'quick-approve' : 'quick-reject'}
               data-reason-draft={hasDraft || undefined}
               data-usage-target={approve ? 'approve' : 'reject'}
               data-quick-decision={decision}
@@ -244,7 +251,8 @@ export function useQuickReview({
               onPointerEnter={() => onQuickEnter(row.id)}
               onFocus={() => onQuickEnter(row.id)}
               aria-busy={saving || undefined}
-              aria-haspopup={approve ? undefined : 'dialog'}
+              aria-haspopup={approve && !followUp ? undefined : 'dialog'}
+              disabled={followUp && (busy || pendingQuickRows.size > 0)}
               aria-expanded={approve ? undefined : expanded}
               aria-controls={expanded ? 'reject-reason-' + row.id : undefined}
               data-unconfirmed={(feedback?.stage === 'error' && feedback.decision === decision) || undefined}
@@ -269,6 +277,14 @@ export function useQuickReview({
                 const repeated = repeatsQuickPress(lastPress.current, press)
                 lastPress.current = press
                 if (repeated) return
+                if (followUp) {
+                  if (!busy && !quickWrites.current) {
+                    setRejectDraft(null)
+                    setRowFeedback(null)
+                    onAirReview(row, event.currentTarget)
+                  }
+                  return
+                }
                 requestQuickDecision(row, decision, event.currentTarget, detail === 0)
               }}
             >

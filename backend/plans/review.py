@@ -160,7 +160,8 @@ def review(db, user, version_id, data, *, access=None):
     flags_input = data.get("ack_flags", [])
     demand(isinstance(flags_input, list) and all(isinstance(f, str) for f in flags_input), "关注项格式无效")
     ack = set(flags_input)
-    air = data.get("air_confirmed") is True
+    from ..air_review import enforce, restriction
+    air_verified = data.get("air_confirmed") is True
     reason_code = canonical_reason(data.get("reason_code"))
     demand(
         not reason_code or (isinstance(reason_code, str) and reason_code in REASON_LABELS),
@@ -194,8 +195,10 @@ def review(db, user, version_id, data, *, access=None):
             "reviewer_id": user.id,
             "reviewer_name": user.name,
             "ack_flags": sorted((flags - {"AIR"}) & ack),
-            "air_confirmed": "AIR" in flags and air,
+            "air_confirmed": air_verified and ("AIR" in flags or restriction(row) == "无数据"),
         }
+        if approve:
+            enforce(row, decision, single=not only_pending)
         previous = {k: v for k, v in (row.get("decision") or {}).items() if k != "reviewed_at"}
         if trial_rule:
             prior_sea, prior_air = v4.recorded_adjustments(row)

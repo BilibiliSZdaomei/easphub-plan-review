@@ -15,7 +15,13 @@ type IssueRow = {
   flags: string[]
 }
 type SubmissionRecipients = { options: { value: string; name: string | null }[]; default: string }
+import { AirAttention, type AirItem } from './plan/AirAttention'
+import {PlanOverlap,type Overlap} from './PlanOverlap'
 export type Report = {
+  air_attention?: AirItem[]
+  approved_air_attention?: AirItem[]
+  overlaps?:Overlap[]
+  approved_overlaps?:Overlap[]
   pool_names?: string[]
   pool_hash?: string
   warehouse: string
@@ -72,7 +78,8 @@ function IssueList({
           {tr(report.affected_count + ' 行有审核提醒', report.affected_count + ' rows with alerts')}
         </strong>
         <span>
-          {submitting ? tr('可继续提交', 'You can still submit') : tr('可继续终审', 'You can still finalize')}
+          {submitting ? tr('可继续提交', 'You can still submit') : report.air_attention?.length
+            ? tr('先处理空运', 'Resolve air lines first') : tr('可继续终审', 'You can still finalize')}
         </span>
         <span className="confirm-toggle">
           <span className="show-alerts">{tr('查看提醒', 'View alerts')}</span>
@@ -208,6 +215,8 @@ export default function ConfirmationDialog({
     hasIssues = !!report && report.affected_count > 0
   const staleAction =
     !!report && (report.revision !== ver.revision || (!submitting && rejecting !== report.approval_blocked))
+  const air = report?.air_attention ?? []
+  const needsAir = !submitting && !rejecting && air.length > 0
   const title = submitting
     ? tr('提交复审', 'Submit for review')
     : rejecting
@@ -233,7 +242,7 @@ export default function ConfirmationDialog({
   }
   async function confirm(e: React.FormEvent) {
     e.preventDefault()
-    if (saving.current || !report || staleAction || (submitting && !recipient)) return
+    if (saving.current || !report || staleAction || needsAir || (submitting && !recipient)) return
     saving.current = true
     setPending('confirm')
     setError('')
@@ -274,7 +283,7 @@ export default function ConfirmationDialog({
               <>
                 <div className="qa-impact confirmation-scope">
                   <strong>
-                    {submitting
+                    {needsAir ? tr('先处理空运，再整单通过', 'Resolve air shipments before approval') : submitting
                       ? tr('提交整份计划，共 ' + report.total + ' 行', 'Submit all ' + report.total + ' rows')
                       : rejecting
                         ? tr(
@@ -325,7 +334,7 @@ export default function ConfirmationDialog({
                       </p>
                     </>
                   )}
-                  {!submitting && !rejecting && report.unreviewed > 0 && (
+                  {!submitting && !rejecting && !needsAir && report.unreviewed > 0 && (
                     <p className="confirmation-filter">
                       {tr(
                         '尚有 ' +
@@ -353,10 +362,12 @@ export default function ConfirmationDialog({
                   {!rejecting && (
                     <FreightLine
                       data={report.quantities}
-                      title={submitting ? tr('申报', 'Declared') : tr('本次放行', 'To release')}
+                      title={submitting || needsAir ? tr('申报', 'Declared') : tr('本次放行', 'To release')}
                     />
                   )}
                   {!rejecting && <QuantityChecks data={report.checks} />}
+                  {!rejecting && <AirAttention items={air} planner={submitting} busy={busy} onOpen={editIssue} />}
+                  {!rejecting && <PlanOverlap rows={report.overlaps}/> }
                   <div className="confirmation-basis">
                     {ver.rule.name} · {ver.snapshot?.as_of || tr('本版基础数据', 'Version data')}
                   </div>
@@ -411,9 +422,11 @@ export default function ConfirmationDialog({
                 )}
               </>
             )}
-            {!staleAction && (
+            {!staleAction && !needsAir && (
               <details>
-                <summary>{systemText('添加备注（选填）')}</summary>
+                <summary>{!rejecting && report?.overlaps?.length
+                  ? tr('同期补货说明（选填）', 'Additional demand this period (optional)')
+                  : systemText('添加备注（选填）')}</summary>
                 <label>
                   {systemText('备注')}
                   <textarea
@@ -437,7 +450,12 @@ export default function ConfirmationDialog({
           >
             {systemText('返回明细')}
           </button>
-          <button
+          {needsAir && !staleAction ? (
+            <button type="button" className="primary" disabled={busy}
+              onClick={() => editIssue(air[0].id, air.map(i => i.id))}>
+              {tr('处理空运 ' + air.length + ' 行', 'Review air lines (' + air.length + ')')}
+            </button>
+          ) : <button
             className={rejecting ? 'primary reject-entire-plan' : 'primary'}
             disabled={busy || !report || staleAction || (submitting && !recipient)}
             aria-busy={pending === 'confirm' || undefined}
@@ -452,7 +470,7 @@ export default function ConfirmationDialog({
                   ? systemText('确认整单不批准')
                   : systemText('确认整单通过')}
             </ReviewPendingLabel>
-          </button>
+          </button>}
         </div>
       </form>
     </Modal>

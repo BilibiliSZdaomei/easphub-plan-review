@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { AirAttention, type AirItem } from './AirAttention'
+import { PlanOverlap } from '../PlanOverlap'
 import { type Report } from '../ConfirmationDialog'
 import { systemText, tr } from '../i18n'
 import { FreightLine, QuantityChecks } from '../QuantityImpact'
@@ -12,6 +14,8 @@ export default function ActionDialog({
   count,
   splitCount,
   reviewMeta,
+  onItem,
+  onSubset,
   onClose,
   onConfirm,
 }: {
@@ -19,6 +23,8 @@ export default function ActionDialog({
   splitCount: number
   kind: string
   reviewMeta: any
+  onItem: (id: string, ids: string[]) => Promise<void>
+  onSubset: (ids: string[]) => void
   count: number
   onClose: () => void
   onConfirm: (v: any) => Promise<void>
@@ -66,11 +72,23 @@ export default function ActionDialog({
       })
     return () => controller.abort()
   }, [ver.id, ver.revision, isSplit, splitCount, count, retry])
+  const air: AirItem[] = kind === 'review' ? reviewMeta.air_attention ?? [] : split?.approved_air_attention ?? []
+  const otherCount = kind === 'review' ? reviewMeta.count - air.length : 0
+  function leaveSelection() {
+    return !(text || reviewDirty) || window.confirm(tr('放弃未保存的复审内容？', 'Discard unsaved review changes?'))
+  }
+  async function resolveAir(id: string, ids: string[]) {
+    if (busy || !leaveSelection()) return
+    setBusy(true)
+    try { await onItem(id, ids) } catch (e: any) { setError(e.message) } finally { setBusy(false) }
+  }
   const canSave =
-    (!isSplit || split?.revision === ver.revision) && (kind !== 'reason' || Object.keys(changes).length > 0)
+    (!isSplit || (split?.revision === ver.revision && !air.length)) && (kind !== 'reason' || Object.keys(changes).length > 0)
   const names: Record<string, string> = {
     return: splitCount ? tr('放行并退回', 'Release and return') : systemText('退回计划'),
-    review: tr(`复审所选 ${count} 行`, `Review ${count} selected rows`),
+    review: kind === 'review' && reviewMeta.preserved > 0
+      ? tr('本次复审 ' + reviewMeta.count + ' 行', 'Review ' + reviewMeta.count + ' pending lines')
+      : tr(`复审所选 ${count} 行`, `Review ${count} selected rows`),
     resetReview: tr(
       `将 ${reviewMeta.reviewed} 行恢复为待审？`,
       reviewMeta.reviewed === 1 ? 'Reopen this row for review?' : `Reopen ${reviewMeta.reviewed} rows for review?`,
@@ -87,12 +105,24 @@ export default function ActionDialog({
           <>
             <div className="qa-impact">
               <FreightLine title={tr('所选待审', 'Selected pending')} data={reviewMeta.quantities} />
-              <p>
+              {!air.length && <p>
                 {tr('批准时', 'On approval')} · {tr('普通批准', 'Regular')}{' '}
                 {reviewMeta.count - reviewMeta.exception_count} · {tr('例外批准', 'Exception')}{' '}
                 {reviewMeta.exception_count}
-              </p>
+              </p>}
+              <AirAttention items={air} busy={busy} onOpen={resolveAir} />
+              {air.length > 0 && otherCount > 0 && (
+                <button type="button" className="secondary compact" disabled={busy}
+                  onClick={() => {
+                    if (!leaveSelection()) return
+                    const omitted = new Set(air.map(item => item.id))
+                    onSubset(reviewMeta.ids.filter((id: string) => !omitted.has(id)))
+                  }}>
+                  {tr('先审其余 ' + otherCount + ' 行', 'Review the other ' + otherCount + ' lines')}
+                </button>
+              )}
               <QuantityChecks data={reviewMeta.checks} />
+              <PlanOverlap rows={reviewMeta.overlaps} />
             </div>
             <p className="muted">
               {systemText('待复审')} {reviewMeta.count} {systemText('行')}
@@ -119,6 +149,7 @@ export default function ActionDialog({
               />
             )}
             <ReviewForm
+              airHold={air.length > 0}
               flags={reviewMeta.flags}
               exceptionCount={reviewMeta.exception_count}
               onDirty={setReviewDirty}
@@ -213,7 +244,9 @@ export default function ActionDialog({
                   {split.returned_quantities && (
                     <FreightLine title={tr('退回修改', 'Return')} data={split.returned_quantities} />
                   )}
+                  <AirAttention items={air} busy={busy} onOpen={resolveAir} />
                   <QuantityChecks data={split.approved_checks} />
+                  <PlanOverlap rows={split.approved_overlaps} />
                 </div>
               ))}
             {kind === 'void' && <p>{systemText('确认作废这份计划？作废后无法继续提交。')}</p>}

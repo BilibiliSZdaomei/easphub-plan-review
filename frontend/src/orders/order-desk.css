@@ -76,6 +76,7 @@
 .od-footer:empty { min-height: 12px; }
 .od-empty { display:flex; align-items:center; justify-content:center; gap:10px; min-height:170px; color:var(--ea-secondary); }
 .od-info { padding: 9px 12px; margin: 12px 0 0; border-radius: 9px; background: var(--ea-action-soft); }
+.od-info.od-duplicate { background: var(--ea-warning-soft); border-inline-start: 3px solid var(--ea-warning); }
 .od-info .notice { margin: 0; flex: 1; }
 .od-legacy { background: color-mix(in srgb, var(--ea-warning) 8%, transparent); }
 .od-legacy .text-button { margin-inline-start:auto; }

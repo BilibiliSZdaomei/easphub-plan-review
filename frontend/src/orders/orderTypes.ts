@@ -17,6 +17,7 @@ export type Round = Counts & {
 export type OrderSummary = Counts & { latest: Round; stamp: string }
 export type Line = {
   id: string
+  air_check?: string[]
   code: string
   name: string
   unit: string
@@ -38,7 +39,7 @@ export type Entry = {
   reference?: string
   note?: string
   reverses?: string
-  lines: Array<{ id: string; code: string; unit: string; sea: string; air: string }>
+  lines: Array<{ erp_line?:string; confirmed_split?:boolean; id: string; code: string; unit: string; sea: string; air: string }>
 }
 export type Report = {
   version_id: string

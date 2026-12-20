@@ -27,7 +27,7 @@ def row_warnings(source, rule, snapshot_id):
     required_fields = {err["field"] for err in required}
     result = plan_result(source, rule, snapshot_id)
     advisory = [
-        issue for issue in business_warnings({"result": result}) if issue["field"] not in required_fields
+        issue for issue in business_warnings({"input": source, "result": result}) if issue["field"] not in required_fields
     ]
     return required, advisory
 

@@ -23,8 +23,12 @@ def approval_status(result):
 
 
 def business_warnings(row):
+    from .air_review import MESSAGES, restriction, unresolved
     result = row["result"]
     issues = list(result["errors"])
+    air = unresolved(row)
+    if air in MESSAGES:
+        issues.append({"field": "air_allowed", "message": MESSAGES[air]})
     issues.extend({"field": "data", "message": message} for message in result.get("warnings", []))
     quantity = {"BELOW": "低于库存下限", "ABOVE": "高于库存上限"}.get(result["quantity_status"])
     if quantity:
@@ -34,6 +38,8 @@ def business_warnings(row):
     if result.get("turnover_warning"):
         issues.append({"field": "turnover_warning", "message": result["turnover_warning"]})
     for flag in result["manual_flags"]:
+        if flag == "AIR" and (air or restriction(row) or (row.get("decision") or {}).get("air_confirmed")):
+            continue
         issues.append({"field": flag, "message": FLAG_LABELS.get(flag, flag)})
     if (
         result["review_mode"] == "MANUAL"

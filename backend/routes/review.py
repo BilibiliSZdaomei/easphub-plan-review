@@ -10,7 +10,7 @@ from .. import (
     review_recipients,
     review_reminders,
 )
-from .. import quantity_review as qr
+from .. import air_review, overlap, quantity_review as qr
 from ..adapters import MAX_ROWS
 from ..api_common import context, once
 from ..auth import role
@@ -86,6 +86,8 @@ def get_confirmation(
         number=batch.number,
         quantities=qr.stage_quantities(db, ver, rows),
         checks=qr.decision_facts(rows),
+        air_attention=air_review.attention(rows),
+        overlaps=overlap.summary(db, batch, rows),
     )
     if stage == "finalize" and report["rejected"]:
         approved = [r for r in rows if releases.status(r) in releases.APPROVED]
@@ -93,6 +95,8 @@ def get_confirmation(
         report.update(
             approved_quantities=qr.stage_quantities(db, ver, approved),
             approved_checks=qr.decision_facts(approved),
+            approved_air_attention=air_review.attention(approved),
+            approved_overlaps=overlap.summary(db, batch, approved),
             returned_quantities=qr.stage_quantities(db, ver, rejected),
         )
     if stage == "submit":
@@ -150,6 +154,8 @@ def review_summary(version_id: str, data: dict, ctx=Depends(context, scope="func
         summary.update(
             revision=ver.revision,
             checks=qr.decision_facts(rows),
+            air_attention=air_review.attention(rows),
+            overlaps=overlap.summary(db, batch, rows),
             quantities=qr.quantities(qr.effective_input(r) for r in rows),
             preserved=len(selected) - len(rows),
             preserved_rejected=sum(releases.status(r) in releases.REJECTED for r in selected),

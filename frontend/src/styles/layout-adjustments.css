@@ -83,6 +83,10 @@
   border-radius: 8px;
   cursor: pointer;
 }
+.review-form .review-outcomes label:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
 .review-form .review-outcomes input {
   width: 13px;
   height: 13px;

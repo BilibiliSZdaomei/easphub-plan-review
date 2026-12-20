@@ -6,7 +6,7 @@ from copy import deepcopy
 from fastapi import HTTPException
 from sqlalchemy import select
 
-from .. import orders, releases
+from .. import air_review, orders, releases
 from ..db import User, Version, audit, now, uid
 from ..exceptions import approval_status, confirmation, demand, warning_record
 from ..ledger_query import status_groups
@@ -28,6 +28,9 @@ def finalize(db, user, version_id, data):
         demand(report["approval_blocked"], "当前没有不批准的物料，不能整单不批准")
     else:
         demand(not report["approval_blocked"], "存在不批准的物料，请退回计划，或选择整单不批准")
+    if outcome == "APPROVED":
+        for row in ver.items:
+            air_review.enforce(row)
     at = now()
     record = warning_record(data, report, user, at)
     completed_ids = []
@@ -119,6 +122,9 @@ def return_batch(db, user, version_id, data):
         demand(approved and rejected, "放行并退回需要同时存在已批准和不批准的行")
         demand(not requested, "系统按逐行决定分配放行和退回物料")
         releases.ensure_new_materials(db, batch, (r["input"]["material_code"] for r in old.items))
+        for row in old.items:
+            if releases.status(row) in releases.APPROVED:
+                air_review.enforce(row)
         old.state = releases.SPLIT
         old.finalized_at = now()
         orders.start_round(db, old)

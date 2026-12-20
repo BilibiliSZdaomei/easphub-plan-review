@@ -211,9 +211,9 @@ def read_plan_references(book, items, standard=None, *, full_catalog=False):
         pair = list(default[:2]) if default else [None, None]
         for field in supplied:
             pair[field] = raw[field]
-        if len(default) > 2 and default[2]:
-            pair.append(default[2])
-        elif len(raw) > 2 and raw[2]:
+        # Keep the uploaded restriction independent. The rule is resolved
+        # separately in basis(), including when only the workbook forbids air.
+        if len(raw) > 2 and raw[2]:
             pair.append(raw[2])
         item["v4_lookup"] = pair
         if key in euros:
@@ -229,8 +229,10 @@ def read_plan_references(book, items, standard=None, *, full_catalog=False):
     edits = {}
     for key, fields in provided.items():
         default = (standard or {}).get(key, [None, None])
-        if key in euros or any(local[key][i] != default[i] for i in fields):
-            edits[key] = [local[key][:2], sorted(fields), euros.get(key)]
+        source = local[key]
+        changed_air = len(source) > 2 and source[2] and (len(default) < 3 or source[2] != default[2])
+        if changed_air or key in euros or any(source[i] != default[i] for i in fields):
+            edits[key] = [source[:3 if changed_air else 2], sorted(fields), euros.get(key)]
     return {"full_catalog": True, "catalog_edits": edits}
 
 
@@ -299,15 +301,11 @@ def prepare_air(rule, items):
     from .dms_source import unpack as variants
     from .models import DmsItem
 
-    table = reference(db, rule.package["v4_source"])
     cache = db.info.setdefault("dms_air", {})
     wanted = set()
     for item in items:
         key = sku(item.get("material_code"))
-        known = table.get(key, ())
-        local = item.get("v4_lookup") or ()
-        if (key and key not in cache and not (len(known) > 2 and known[2])
-                and not (len(local) > 2 and local[2])):
+        if key and key not in cache:
             wanted.add(key)
     keys = list(wanted)
     for pos in range(0, len(keys), 500):
@@ -334,10 +332,16 @@ def basis(item, rule):
         if len(raw) > 2 and raw[2]:
             result.update(air_allowed=raw[2], air_source="standard")
     if v4.has_indicators(rule.package):
-        if not result.get("air_allowed") and db is not None:
-            air = db.info.get("dms_air", {}).get(key)
-            if air:
-                result.update(air_allowed=air, air_source="dms")
+        # Compare all available evidence, including DMS when a workbook matched a blank cell.
+        candidates = {"standard": raw[2] if lookup and len(raw) > 2 else None,
+                      "workbook": local_basis(item).get("air_allowed"),
+                      "dms": db.info.get("dms_air", {}).get(key) if db is not None else None}
+        known = {name: value for name, value in candidates.items() if value}
+        if len(set(known.values())) > 1:
+            result.update(air_allowed="冲突", air_source="+".join(known), air_evidence=known)
+        elif known:
+            name = next(iter(known))
+            result.update(air_allowed=known[name], air_source=name)
     else:
         result.pop("air_allowed", None)
         result.pop("air_source", None)

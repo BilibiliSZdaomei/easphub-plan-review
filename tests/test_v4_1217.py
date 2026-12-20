@@ -86,7 +86,7 @@ def test_upgrade_preserves_pinned_rules_and_legacy_lookup():
         assert v4_sources.resolved_digest(db, digest) == old_key
         _, blob = v4_sources.pack({'x': ['200', '30', '是']})
         v4_sources.store(db, (digest, blob, 1))
-        assert v4_sources.basis(test, active)['air_allowed'] == '是'
+        assert v4_sources.basis(test, active)['air_allowed'] == '冲突'
         assert v4_sources.resolved_digest(db, digest) == digest
     engine.dispose()
 
@@ -131,7 +131,7 @@ def test_eligibility_filter_export_and_reimport(clients):
     submit(p, r, path)
     rows = table(r, path)
     assert [rows['TEST-'+str(i)]['table_values']['air_allowed'] for i in range(2, 7)] == [
-        '否', '是', '是', '否', '无数据']
+        '否', '冲突', '是', '否', '无数据']
     assert [rows['TEST-'+str(i)]['table_values']['sales_trend'] for i in range(2, 7)] == [
         '增加50%以上', '持平', '减少50%以上', '无销量', '增加']
     assert ok(post(r, path+'/table', {'air_allowed': {'values': ['否']}}))['total'] == 2

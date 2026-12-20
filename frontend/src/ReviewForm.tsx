@@ -27,6 +27,7 @@ export default function ReviewForm({
   onConfirm,
   onDirty,
   hasNext = false,
+  airHold = false,
   previous,
   trialPath,
   row,
@@ -38,9 +39,14 @@ export default function ReviewForm({
   exceptionCount: number
   onDirty?: (v: boolean) => void
   hasNext?: boolean
+  airHold?: boolean
   onConfirm: (v: any, next: boolean) => Promise<void>
 }) {
-  const initialDecision = ['REJECTED', 'RETURNED'].includes(previous?.status) ? 'REJECTED' : 'APPROVED'
+  const airStatus = (row?.result as any)?.air_allowed
+  const restricted = Number(row?.input.air_plan_qty) > 0 && ['否', '冲突'].includes(airStatus)
+  const blocked = airHold || restricted
+  const verifyAir = Number(row?.input.air_plan_qty) > 0 && airStatus === '无数据'
+  const initialDecision = ['REJECTED', 'RETURNED'].includes(previous?.status) ? 'REJECTED' : blocked ? '' : 'APPROVED'
   const [decision, setDecision] = useState(initialDecision),
     [reasonCode, setReasonCode] = useState(previous?.reason_code || '')
   const [approvalReason, setReason] = useState(initialDecision === 'APPROVED' ? previous?.reason || '' : '')
@@ -105,6 +111,8 @@ export default function ReviewForm({
     return () => onDirty?.(false)
   }, [dirty, onDirty])
   const rejected = decision === 'REJECTED'
+  const needsProof = !rejected && verifyAir && (!airConfirmed || !reason.trim())
+  const cannotSave = !decision || (!rejected && blocked) || needsProof
   const mismatch = !!row && !!trialPath && (
     (sea !== '' && Number(sea) !== Number(declaredSea)) ||
     (air !== '' && Number(air) !== Number(declaredAir))
@@ -114,7 +122,7 @@ export default function ReviewForm({
   const [savingNext, setSavingNext] = useState(false)
   async function confirm(e: FormEvent) {
     e.preventDefault()
-    if (saving.current) return
+    if (saving.current || cannotSave) return
     saving.current = true
     const next = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement)?.value === 'next'
     setSavingNext(next)
@@ -142,7 +150,10 @@ export default function ReviewForm({
   return (
     <form data-usage-target="save" className="review-form" onSubmit={confirm}>
       {error && <Notice message={error} tone="error" />}
-      {flags.length > 0 && <p className="muted">{flags.map((f) => flagLabels[f] || f).join(' · ')}</p>}
+      {!blocked && !verifyAir && flags.length > 0 && <p className="muted">{flags.map((f) => flagLabels[f] || f).join(' · ')}</p>}
+      {blocked && !rejected && <p className="confirmation-filter">{airHold
+        ? tr('选中行含需单独处理的空运，暂不能批量批准。', 'Review flagged air shipments separately before bulk approval.')
+        : tr('本行不能批准。请选“不批准”，由计划员修改后重提。', 'Select Reject and ask the planner to revise the line.')}</p>}
       {trialPath && (
         <details className="adjustment transport-adjustment" open={initialSea || initialAir ? true : undefined}>
           <summary>{tr('复审建议数量', 'Reviewer suggestions')}</summary>
@@ -182,6 +193,7 @@ export default function ReviewForm({
                 name="review-outcome"
                 value={value}
                 checked={decision === value}
+                disabled={blocked && value === 'APPROVED'}
                 onChange={() => {
                   setDecision(value)
                   setError('')
@@ -192,7 +204,7 @@ export default function ReviewForm({
           ))}
         </div>
       </fieldset>
-      {!rejected && exceptionCount > 0 && (
+      {!rejected && !blocked && exceptionCount > 0 && (
         <p className="muted">
           {systemText('批准后，')}
           {exceptionCount} {systemText('行将记为例外批准。')}
@@ -256,8 +268,8 @@ export default function ReviewForm({
           <RejectionReasonEditor value={rejectReason} onChange={setRejectReason} disabled={busy} />
         </>
       ) : (
-        <details open={previous ? true : undefined}>
-          <summary>{systemText('补充复审记录（选填）')}</summary>
+        !blocked && <details open={previous?.status || verifyAir ? true : undefined}>
+          <summary>{verifyAir ? tr('缺少运输资料，请核实空运并填写依据','Verify air eligibility and enter evidence') : systemText('补充复审记录（选填）')}</summary>
           {exceptionCount > 0 && (
             <label>
               {systemText('原因类别')}
@@ -281,15 +293,16 @@ export default function ReviewForm({
                 </span>
               </label>
             ))}
-          {flags.includes('AIR') && (
+          {(verifyAir || flags.includes('AIR')) && (
             <label className="check-row">
               <input type="checkbox" checked={airConfirmed} onChange={(e) => setAirConfirmed(e.target.checked)} />
-              <span>{systemText('已单独确认空运必要性')}</span>
+              <span>{verifyAir ? tr('已核实允许空运','Air transport verified') : systemText('已单独确认空运必要性')}</span>
             </label>
           )}
           <label>
-            {systemText('复审备注')}
+            {verifyAir ? tr('复审备注（必填）', 'Review note (required)') : systemText('复审备注')}
             <textarea
+              required={verifyAir}
               aria-label={systemText('复审备注')}
               maxLength={2000}
               rows={2}
@@ -302,7 +315,7 @@ export default function ReviewForm({
       <div className="modal-actions">
         <button
           className={hasNext ? 'secondary' : 'primary'}
-          disabled={busy}
+          disabled={busy || cannotSave}
           aria-busy={(busy && !savingNext) || undefined}
         >
           <ReviewPendingLabel busy={busy && !savingNext} waiting={systemText('正在保存…')}>
@@ -314,7 +327,7 @@ export default function ReviewForm({
         {hasNext && (
           <button
             className="primary"
-            disabled={busy}
+            disabled={busy || cannotSave}
             aria-busy={(busy && savingNext) || undefined}
             value="next"
           >

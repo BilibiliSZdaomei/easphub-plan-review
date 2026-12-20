@@ -1,5 +1,7 @@
 计划审核 2.9.6 · UI 118 · Windows x64 离线版
 
+试验分支 · v2.9.6 · UI 124　此分支仅用于单独试验空运审核限制、同期物料提示和 ERP 查重。按原版本的启动方式从当前源码构建，仅在测试计划中验证。已发布安装包不包含本分支的改动。
+
 首次使用
 1. 从 GitHub Release 下载 PlanReview-v2.9.6-Windows-x64.zip，完整解压到本机可写的短路径目录，例如 C:\Apps\PlanReview。
 2. 双击 Start.cmd。保留运行窗口，浏览器会打开 http://127.0.0.1:3350/plan-review/ 。

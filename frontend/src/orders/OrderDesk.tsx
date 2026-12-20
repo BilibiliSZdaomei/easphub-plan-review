@@ -231,7 +231,8 @@ export default function OrderDesk({ plans, batch, version, close, changed }: Pro
     setBusy(true)
     lock.current = true
     try {
-      await api(endpoint, { ...data, revision: current.revision, version_id: current.id })
+      const payload={ ...data, revision: current.revision, version_id: current.id }
+      await api(endpoint, payload)
       setReport(null)
       setNote(success)
       setEditing(false)
@@ -239,6 +240,7 @@ export default function OrderDesk({ plans, batch, version, close, changed }: Pro
       setStep((i) => i + 1)
       changed()
     } catch (e: any) {
+      if (e.detail?.code === 'duplicate_order') return e.detail
       setError(
         e.status === 409
           ? tr(

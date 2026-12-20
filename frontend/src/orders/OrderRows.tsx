@@ -1,14 +1,19 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, Undo2 } from 'lucide-react'
 import { formatReviewTime, localDay } from '../api'
 import { tr } from '../i18n'
 import PageNavigator from '../PageNavigator'
 import { isPending, pending, type Entry, type Line, type Report, type Round } from './orderTypes'
 
+type Duplicate = {
+  count: number
+  matches?: {code: string; match: 'line' | 'quantity'; side: 'sea' | 'air'}[]
+  message: string
+}
 type Props = {
   report: Report
   round: Round
-  submit: (data: object, success: string) => Promise<void>
+  submit: (data: object, success: string) => Promise<Duplicate | void>
   busy: boolean
   editing: (on: boolean) => void
 }
@@ -87,6 +92,7 @@ function Materials({
             </th>
             {fields ? (
               <>
+                <th>{tr('ERP 行号','ERP line')}</th>
                 <th>{tr('本次海运', 'Sea now')}</th>
                 <th>{tr('本次空运', 'Air now')}</th>
               </>
@@ -112,6 +118,7 @@ function Materials({
               <td className="od-material">
                 <strong>{row.code}</strong> <span>{row.unit}</span>
                 <small title={row.name}>{row.name}</small>
+                {Number(row.air)>0 && !!row.air_check?.[0] && <small>{tr('可空运','Air allowed')} · {row.air_check.filter(Boolean).join(' · ')}</small>}
               </td>
               <td data-label={tr('放行', 'Released')}>
                 {row.sea ?? '—'} <i>/</i> {row.air ?? '—'}
@@ -194,7 +201,7 @@ function EntryDetails({ entry }: { entry: Entry }) {
         <>
           {entry.lines.slice(0, limit).map((r) => (
             <div key={r.id} className="od-history-line">
-              <b>{r.code}</b>
+              <b>{r.code}{r.erp_line && ' · #'+r.erp_line}{r.confirmed_split && tr(' · 分批确认',' · Split confirmed')}</b>
               <span>
                 {tr('海运 ', 'Sea ')}
                 {r.sea} {r.unit}
@@ -226,6 +233,18 @@ function Recording({
   rows: Line[]
   cancel: () => void
 }) {
+  const [erp, setErp] = useState<Record<string, string>>({})
+  const [duplicate, setDuplicate] = useState<Duplicate>()
+  const referenceInput = useRef<HTMLInputElement>(null)
+  const noteInput = useRef<HTMLInputElement>(null)
+  const firstMatch = duplicate?.matches?.[0]
+  useEffect(() => {
+    if (duplicate) noteInput.current?.focus()
+  }, [duplicate])
+  function resetCheck() {
+    setError('')
+    setDuplicate(undefined)
+  }
   const [values, setValues] = useState<Map<string, Amounts>>(() => new Map())
   const [date, setDate] = useState(() => localDay(new Date().toISOString()))
   const [ref, setRef] = useState('')
@@ -252,13 +271,19 @@ function Recording({
           onChange={(e) => {
             const next = { ...current, [method]: e.target.value.trim() }
             setValues((prev) => new Map(prev).set(row.id, next))
-            setError('')
+            resetCheck()
           }}
         />
       </td>
     )
   }
-  function save() {
+  async function save() {
+    if (busy || (duplicate && !note.trim())) return
+    if (!ref.trim() && Object.values(erp).some(value => value.trim())) {
+      setError(tr('已填 ERP 行号，请补充单号或清空行号。', 'Enter the ERP order number or clear the line number.'))
+      referenceInput.current?.focus()
+      return
+    }
     const lines = []
     for (const [index, r] of rows.entries()) {
       const pair = amount(r)
@@ -279,11 +304,12 @@ function Recording({
         setPage(Math.floor(index / size) + 1)
         return
       }
-      lines.push({ id: r.id, ...pair })
+      lines.push({ id: r.id, ...pair, erp_line:erp[r.id]?.trim()||'' })
     }
-    void submit(
+    const conflict = await submit(
       {
         kind: 'record',
+        ...(duplicate ? { confirm_duplicate: true } : {}),
         order_date: date,
         offset_minutes: -new Date().getTimezoneOffset(),
         reference: ref.trim(),
@@ -292,15 +318,32 @@ function Recording({
       },
       tr('已登记 ', 'Recorded ') + rows.length + tr(' 行，可在下单记录中查看。', ' rows. See order history.'),
     )
+    if (conflict) {
+      const index = rows.findIndex(row => row.code === conflict.matches?.[0]?.code)
+      if (index >= 0) setPage(Math.floor(index / size) + 1)
+      setDuplicate(conflict)
+    }
   }
   return (
     <>
-      <p className="od-info">
+      {duplicate ? (
+        <div className="od-info od-duplicate" role="alert">
+          <strong>{tr('疑似重复登记', 'Possible duplicate')} · {duplicate.count} {tr('行', 'lines')}</strong>
+          <span>{firstMatch ? <>
+            {firstMatch.code} · {firstMatch.side === 'sea' ? tr('海运', 'Sea') : tr('空运', 'Air')} · {
+              firstMatch.match === 'line' ? tr('相同单号和行号已有登记。', 'The order and line already have a record.')
+                : ref.trim() ? tr('相同单号已登记过同样数量。', 'Same order and quantity already recorded.')
+                : tr('本版当天已登记过相同数量且均未填单号。', 'Same date and quantity with no order number.')}
+            {(duplicate.matches?.length ?? 0) > 1 && ' ' + duplicate.matches!.slice(1).map(m => m.code).join('、')}
+            {duplicate.count > 5 && ' …'}
+          </> : duplicate.message} {tr('请核对录入内容。确为分批时，填写备注后确认。', 'Check the entry. For a split, add a note and confirm.')}</span>
+        </div>
+      ) : <p className="od-info">
         {tr(
           '默认填入所选行的全部剩余量。请按 ERP 实际下单量修改，未下单的运输方式填 0。',
           'Defaults are the full balances. Enter actual ERP quantities. Use 0 for a transport mode not ordered.',
         )}
-      </p>
+      </p>}
       <div className="od-fields">
         <label>
           {tr('下单日期', 'Order date')}
@@ -311,27 +354,30 @@ function Recording({
             value={date}
             min={round.at ? localDay(round.at) : undefined}
             max={localDay(new Date().toISOString())}
-            onChange={(e) => setDate(e.target.value)}
+            onChange={(e) => { setDate(e.target.value); resetCheck() }}
           />
         </label>
         <label>
           {tr('ERP 单号', 'ERP order no.')}
           <input
             disabled={busy}
+            ref={referenceInput}
             value={ref}
             maxLength={100}
-            onChange={(e) => setRef(e.target.value)}
+            onChange={(e) => { setRef(e.target.value); resetCheck() }}
             placeholder={tr('选填', 'Optional')}
           />
         </label>
         <label>
-          {tr('备注', 'Note')}
+          {duplicate ? tr('分批备注（必填）', 'Split note (required)') : tr('备注', 'Note')}
           <input
+            ref={noteInput}
+            required={!!duplicate}
             disabled={busy}
             value={note}
             maxLength={200}
             onChange={(e) => setNote(e.target.value)}
-            placeholder={tr('选填', 'Optional')}
+            placeholder={duplicate ? tr('填写分批原因', 'Reason for split') : tr('选填', 'Optional')}
           />
         </label>
       </div>
@@ -345,6 +391,10 @@ function Recording({
         rows={rows.slice((page - 1) * size, page * size)}
         fields={(r) => (
           <>
+            <td className="od-field" data-label={tr('ERP 行号','ERP line')}>
+              <input aria-label={r.code+tr(' ERP 行号', ' ERP line')} value={erp[r.id]||''} maxLength={50} disabled={busy}
+                placeholder={tr('选填','Optional')} onChange={e=>{setErp({...erp,[r.id]:e.target.value});resetCheck()}}/>
+            </td>
             {field(r, 'sea')}
             {field(r, 'air')}
           </>
@@ -362,6 +412,7 @@ function Recording({
             className="primary compact"
             disabled={
               busy ||
+              (!!duplicate && !note.trim()) ||
               !date ||
               date > localDay(new Date().toISOString()) ||
               (!!round.at && date < localDay(round.at))
@@ -369,7 +420,7 @@ function Recording({
             onClick={save}
           >
             <Check size={15} />
-            {tr('确认登记 ', 'Record ')}
+            {duplicate ? tr('确认分批登记 ', 'Confirm split for ') : tr('确认登记 ', 'Record ')}
             {rows.length}
             {tr(' 行', ' rows')}
           </button>

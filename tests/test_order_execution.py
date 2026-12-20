@@ -106,7 +106,11 @@ def test_new_release_never_reorders_prior_lines(clients):
              "reason_code": "特殊物料", "reason": "核实需求", "air_reason": "急件"}) for x in current["items"]]
     saved = ok(p.patch(P + path + "/items", json={"revision": current["revision"], "changes": edits}))
     ok(post(p, path + "/submit", {"revision": saved["revision"]}))
-    ok(post(r, path + "/finalize", {"revision": claim(r, path)["revision"]}))
+    signed = claim(r, path)
+    for row in signed["items"]:
+        signed = ok(post(r, path + "/reviews", dict(revision=signed["revision"], ids=[row["id"]],
+                         decision="APPROVED", air_confirmed=True, reason="已核对运输限制")))
+    ok(post(r, path + "/finalize", {"revision": signed["revision"]}))
     new = ok(p.get(P + url + "/orders"))
     assert new["version_id"] == draft and new["totals"]["latest"]["total"] == 5
     assert new["totals"]["done"] == 45 and new["totals"]["pending"] == 5

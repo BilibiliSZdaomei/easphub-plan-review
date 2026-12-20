@@ -356,8 +356,8 @@ function displayValue(row: any, col: Column, draftTotal?: number | null) {
   }
   if (col.key === 'air_allowed') {
     const label = tableDisplay(col.key, v)
-    const restricted = v === '否'
-    const hint = restricted ? tr('不可运输方式包含 AIR，请核对空运计划', 'AIR is excluded. Check the air quantity.')
+    const restricted = v === '否' || v === '冲突'
+    const hint = v === '冲突' ? tr('运输资料冲突，空运需退回核实','Conflicting restrictions. Return for review.') : restricted ? tr('不可运输方式包含 AIR，请核对空运计划', 'AIR is excluded. Check the air quantity.')
       : v === '无数据' ? tr('缺少运输限制数据，请核实', 'Transport restrictions unavailable. Please verify.') : label
     return <span className={restricted ? 'text-coral' : v === '是' ? '' : 'muted'} title={hint}>{label || '—'}</span>
   }

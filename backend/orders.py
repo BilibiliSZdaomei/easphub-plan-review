@@ -9,9 +9,9 @@ from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.utils import get_column_letter
-from sqlalchemy import select
+from sqlalchemy import select, func
 
-from . import releases
+from . import air_review, releases
 from .db import Batch, Version, uid
 from .exceptions import demand
 from .governance import effective_input
@@ -113,11 +113,13 @@ def balances(events):
 
 def material_rows(version, events, verified):
     used = balances(events)
+    source_rows = {r["id"]: r for r in version.items}
     for rid, item, amounts in authorized(version):
         consumed = used[rid]
         status = state(amounts, consumed, verified)
         sea, air = amounts
         yield {
+            "air_check": air_review.evidence(source_rows[rid]),
             "id": rid, "code": item["material_code"], "name": item.get("material_name") or "",
             "unit": unit(item), "state": status, "sea": serial(sea), "air": serial(air),
             "ordered_sea": serial(consumed[0]), "ordered_air": serial(consumed[1]),
@@ -168,7 +170,56 @@ def requested_lines(rows, choices):
         demand(sea <= Decimal(row["left_sea"]) and air <= Decimal(row["left_air"]),
                "本次登记超过剩余海运量或空运量，请重新核对", 409)
         result.append(dict(id=rid, code=row["code"], unit=row["unit"], sea=serial(sea), air=serial(air)))
+        if choice.erp_line.strip():
+            result[-1]["erp_line"] = choice.erp_line.strip()
     return result
+
+
+def check_duplicates(db, batch, data, lines, events):
+    from fastapi import HTTPException
+    reference = data.reference.strip().lower()
+    if reference:
+        records = db.scalars(select(OrderEntry).join(Version, Version.id == OrderEntry.version_id)
+                             .join(Batch, Batch.id == Version.batch_id)
+                             .where(Batch.warehouse == batch.warehouse, OrderEntry.kind == "record",
+                                    func.lower(func.trim(OrderEntry.reference)) == reference)
+                             .with_for_update()).all()
+        undone = set()
+        for start in range(0, len(records), 500):
+            ids = [r.id for r in records[start:start+500]]
+            undone.update(db.scalars(select(OrderEntry.reverses)
+                                     .where(OrderEntry.reverses.in_(ids)).with_for_update()))
+    else:
+        demand(not any(r.get("erp_line") for r in lines), "填写 ERP 行号时请同时填写单号")
+        records = [e for e in events if e.kind=="record" and not e.reference and e.order_date==data.order_date]
+        undone = {e.reverses for e in events if e.reverses}
+
+    def modes(row):
+        for side in ("sea", "air"):
+            qty = Decimal(row[side])
+            if qty > 0:
+                yield (row["code"].strip().casefold(), row["unit"], side), qty
+
+    prior = defaultdict(list)
+    for record in records:
+        if record.id not in undone:
+            for row in record.lines:
+                for key, qty in modes(row):
+                    prior[key].append((row.get("erp_line", "").casefold(), qty))
+    duplicates = []
+    for row in lines:
+        current = row.get("erp_line", "").casefold()
+        for key, qty in modes(row):
+            by_line = bool(current and any(old == current for old, _ in prior[key]))
+            by_qty = any((not old or not current) and qty == used for old, used in prior[key])
+            if by_line or by_qty:
+                duplicates.append(dict(code=row["code"], match="line" if by_line else "quantity", side=key[-1]))
+                row["confirmed_split"] = True
+                break
+    if duplicates and not (data.confirm_duplicate and data.note.strip()):
+        codes = "、".join(item["code"] for item in duplicates[:5])
+        raise HTTPException(409, {"code":"duplicate_order","count":len(duplicates), "matches":duplicates[:5],
+            "message":"疑似重复登记 · " + codes + "。请核对单号和行号，分批登记请填写备注并确认。"})
 
 
 def change(db, user, batch, data):
@@ -193,6 +244,7 @@ def change(db, user, batch, data):
             demand(data.order_date >= earliest, "下单日期早于本次放行，请核对")
         rows = material_rows(version, events, marker.verified)
         entry.lines = requested_lines(rows, data.lines)
+        check_duplicates(db, batch, data, entry.lines, events)
         entry.order_date = data.order_date
         entry.reference = data.reference
     elif data.kind == "undo":
@@ -219,7 +271,7 @@ def pending_excel(db, batch, expected, vid, lang):
     en = lang == "en"
     sheet = book.create_sheet("To order" if en else "待下单")
     sheet.freeze_panes = "E2"
-    for i, width in enumerate((28, 17, 15, 23, 40, 14, 18, 18, 16, 16, 17, 17, 30, 30), 1):
+    for i, width in enumerate((28, 17, 15, 23, 40, 14, 18, 18, 16, 16, 17, 17, 30, 18, 24, 38, 30), 1):
         sheet.column_dimensions[get_column_letter(i)].width = width
     header = (["Plan", "Warehouse", "Release", "Material", "Description", "Unit", "Sea to order",
                "Air to order", "Sea released", "Air released", "Sea ordered", "Air ordered", "Released (UTC)",
@@ -227,6 +279,7 @@ def pending_excel(db, batch, expected, vid, lang):
               if en else ["计划编号", "仓库", "放行版本", "物料号", "物料名称", "单位", "待下单海运量",
                           "待下单空运量", "核准海运量", "核准空运量", "已下单海运量", "已下单空运量", "放行时间（UTC）",
                           "特殊物料标签"])
+    header[-1:-1] = ["Air allowed","Source","Air check"] if en else ["是否可以空运","限制来源","空运核实"]
     chosen = [r for r in rounds if (not vid or r["id"] == vid) and r["verified"] and (r["pending"] or r["partial"])]
     demand(chosen, "没有可导出的待下单物料", 409)
     sheet.append(header)
@@ -239,7 +292,7 @@ def pending_excel(db, batch, expected, vid, lang):
                 continue
             values = [batch.number, batch.warehouse, version.seq, row["code"], row["name"], row["unit"]]
             values.extend(Decimal(row[k]) for k in ("left_sea", "left_air", "sea", "air", "ordered_sea", "ordered_air"))
-            values.extend((version.finalized_at, "、".join(material_tags(sources[row["id"]], package))))
+            values.extend((version.finalized_at, *air_review.evidence(sources[row["id"]], en), "、".join(material_tags(sources[row["id"]], package))))
             cells = []
             for value in values:
                 if isinstance(value, str):

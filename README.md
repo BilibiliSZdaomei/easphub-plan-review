@@ -1,5 +1,11 @@
 # EASPhub 计划审核
 
+**试验分支 · v2.9.6 · UI 124**　此分支仅用于单独试验空运审核限制、同期物料提示和 ERP 查重。按原版本的启动方式从当前源码构建，仅在测试计划中验证。已发布安装包不包含本分支的改动。
+
+[查看试验范围与操作方法](操作手册.md#本分支的操作变化)
+
+## 原版本信息
+
 [下载正式版 v2.9.6](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.6) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
@@ -12,7 +18,7 @@
 
 ## 核对运行版本
 
-本次源码使用 **UI 118、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+基础版本使用 **UI 118、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
 
 ## v2.9.6 · UI 118
 

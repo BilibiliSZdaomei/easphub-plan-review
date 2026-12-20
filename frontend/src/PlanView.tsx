@@ -357,6 +357,7 @@ export default function PlanView({
     detailId: detail?.id,
     focused: focus.active,
     onQuickEnter: visit.enter,
+    onAirReview: openDetail,
     submit: (data) => execute(() => saveReviews(data)),
     setError,
   })
@@ -611,7 +612,7 @@ export default function PlanView({
     setSelected(new Set())
     setBulkMode(false)
   }
-  async function readSelection(kind: 'allRows' | 'selection' | 'resetReview') {
+  async function readSelection(kind: 'allRows' | 'selection' | 'resetReview', subset?: string[]) {
     if (busy || selectionRequest.current || staleRows) return
     const request = new AbortController()
     selectionRequest.current = request
@@ -626,7 +627,7 @@ export default function PlanView({
         if (!signal.aborted && seq === requestSeq.current) setSelected(new Set(result.ids))
         return
       }
-      const ids = [...selected]
+      const ids = subset ?? [...selected]
       const resetting = kind === 'resetReview'
       const meta = await api(
         '/versions/' + ver.id + '/review-summary',
@@ -648,6 +649,7 @@ export default function PlanView({
         )
         return
       }
+      if (subset) setSelected(new Set(subset))
       setReviewMeta({ ...meta, ids })
       setDialog(resetting ? 'resetReview' : 'review')
     } catch (e: any) {
@@ -1789,6 +1791,11 @@ export default function PlanView({
           splitCount={splitReady ? approvedCount : 0}
           kind={dialog}
           reviewMeta={reviewMeta}
+          onItem={openIssue}
+          onSubset={(ids) => {
+            setDialog('')
+            void readSelection('selection', ids)
+          }}
           count={dialog === 'return' ? rejectedCount : selected.size}
           onClose={() => setDialog('')}
           onConfirm={confirmAction}

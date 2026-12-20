@@ -362,10 +362,14 @@ export default function ItemDrawer({
             {r.sales_trend && (
               <div className="review-indicators">
                 <span>{tr('销量趋势', 'Sales trend')} <strong>{tableDisplay('sales_trend', r.sales_trend)}</strong></span>
-                <span>{tr('是否可以空运', 'Air freight allowed')} <strong className={r.air_allowed === '否' ? 'text-coral' : ''}>
+                <span>{tr('是否可以空运', 'Air freight allowed')} <strong className={['否','冲突'].includes(r.air_allowed) ? 'text-coral' : ''}>
                   {tableDisplay('air_allowed', r.air_allowed)}</strong></span>
-                {r.air_allowed !== '是' && Number(values.air_plan_qty) > 0 && (
-                  <span className="text-coral">{r.air_allowed === '否'
+                {r.air_allowed === '无数据' && row.decision?.air_confirmed && row.decision?.reason
+                  ? <span>{tr('已人工核实', 'Verified by reviewer')}</span>
+                  : r.air_allowed !== '是' && Number(values.air_plan_qty) > 0 && (
+                  <span className="text-coral">{r.air_allowed === '冲突'
+                    ? tr('运输资料冲突，请退回核实。','Conflicting restrictions. Return for review.')
+                    : r.air_allowed === '否'
                     ? tr('不可运输方式包含 AIR，请核对空运数量。', 'AIR is excluded. Check the air quantity.')
                     : tr('缺少运输限制数据，请核实空运条件。', 'No transport data. Verify air eligibility.')}</span>
                 )}
