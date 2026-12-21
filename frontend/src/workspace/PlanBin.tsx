@@ -111,8 +111,8 @@ export function PlanConfirmation({ action, admin, notify, refresh, close }: Prop
   )
 }
 
-export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & { manageFirst: boolean }) {
-  const [manage, setManage] = useState(admin && manageFirst)
+export function PlanBin({ admin, notify, refresh, close }: Props) {
+  const [manage, setManage] = useState(false)
   const [renaming, setRenaming] = useState<Active | null>(null)
   const [moving, setMoving] = useState<Active | null>(null)
   const [search, setSearch] = useState('')

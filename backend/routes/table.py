@@ -26,7 +26,7 @@ from ..exceptions import demand
 from ..governance import apply_governance
 from ..http_compression import PlanReadRoute
 from ..jobs import FILES
-from ..material_tags import TAG_ORDER
+from ..material_tags import TAG_COLUMNS, TAG_ORDER
 from ..plan_table import TABLE_WINDOW, table_page
 from ..plans import access as plan_access
 from ..plans.counts import version_counts
@@ -40,6 +40,7 @@ from ..version_rows import cached_rows, read_snapshot
 
 router = APIRouter()
 plan_reads = APIRouter(route_class=PlanReadRoute)
+RULE_COLUMNS = (*TAG_COLUMNS, "adjusted_decision")
 
 
 @router.get("/versions/{version_id}/review-head")
@@ -286,10 +287,8 @@ def plan_column_options(
     _, version = plan_access.read_projection(db, user, version_id, rows=True)
     # Choices contain only JSON primitives. Avoid recursively re-encoding every
     # field of up to 10,000 entries before writing the response.
-    tags = Counter() if column == "material_name" else None
-    needs_rule = column in ("material_name", "adjusted_decision") or any(
-        key in column_filters for key in ("material_name", "adjusted_decision")
-    )
+    tags = Counter() if column in TAG_COLUMNS else None
+    needs_rule = column in RULE_COLUMNS or any(key in column_filters for key in RULE_COLUMNS)
     package = plan_calculation.plan_rule(db, version.rule_id).package if needs_rule else None
     result = {"options": column_choices(
         version.items, column, q, filter, column_filters, version.state, package=package, tag_counts=tags
@@ -370,7 +369,7 @@ def select_rows(
                     reviewing=has_role(user, "REVIEWER") and ver.state in ("SUBMITTED", "IN_REVIEW"),
                     version_state=ver.state,
                     package=plan_calculation.plan_rule(db, ver.rule_id).package
-                    if sort_key == "adjusted_decision" or any(k in column_filters for k in ("material_name", "adjusted_decision"))
+                    if sort_key == "adjusted_decision" or any(k in column_filters for k in RULE_COLUMNS)
                     else None,
                     snapshot=read_snapshot(db, ver),
                 )

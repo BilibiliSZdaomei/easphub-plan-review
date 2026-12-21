@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   CalendarRange,
-  ListChecks,
   RotateCcw,
   Warehouse as WarehouseIcon,
   ChartColumn,
@@ -30,7 +29,7 @@ import { periodLabel } from '../periods'
 import type { PlanDestination } from '../plan/workflow'
 import FileJobs from '../FileJobs'
 import PlanOverview from '../PlanOverview'
-import RefreshButton, { type RefreshResult } from '../RefreshButton'
+import type { RefreshResult } from '../RefreshButton'
 import SearchField from '../SearchField'
 import { Badge, Empty } from '../ui'
 import WarehouseLabel, { WarehouseOption, WarehouseSelect } from '../WarehouseLabel'
@@ -74,7 +73,7 @@ export default function PlanQueue({
 }: Props) {
   const { filters, change, clearScope, clearFilters } = queue
   const [files, setFiles] = useState(false)
-  const [bin, setBin] = useState<'manage' | 'trash' | null>(null)
+  const [binOpen, setBinOpen] = useState(false)
   const [renaming, setRenaming] = useState<BatchSummary | null>(null)
   const [ordering, setOrdering] = useState<string | null>(null)
   const due = pageData?.due||0
@@ -108,7 +107,7 @@ export default function PlanQueue({
     () => collectQueue({ filters, user, view, planner, reviewer, batches, pageData }),
     [filters, user, view, planner, reviewer, batches, pageData, language],
   )
-  const showResults = showApproval && !files && !bin && !renaming && ordering === null && !removing && planner && view !== 'history' && !refresh
+  const showResults = showApproval && !files && !binOpen && !renaming && ordering === null && !removing && planner && view !== 'history' && !refresh
   usePlannerApproval(user.id, showResults ? pagination.rows : null, notify)
 
   // The inbox also refreshes when returning to a tab. Re-read a stale queue once per result.
@@ -217,22 +216,11 @@ export default function PlanQueue({
               <ShoppingCart size={16} />{tr('待下单', 'To order')}{due > 0 && <b>{due}</b>}
             </button>
           )}
-          {admin && (
-            <button className="secondary plan-bin-open" onClick={() => setBin('manage')}>
-              <ListChecks size={16} />{tr('管理全部计划', 'Manage all plans')}
-            </button>
-          )}
           {planner && (
-            <button className="secondary plan-bin-open" onClick={() => setBin('trash')}>
+            <button className="secondary plan-bin-open" onClick={() => setBinOpen(true)}>
               <Trash2 size={15} />{tr('回收站', 'Recycle bin')}
             </button>
           )}
-          <RefreshButton
-            key={view}
-            label={systemText('刷新计划')}
-            pending={refresh}
-            onRefresh={() => load(true)}
-          />
           {planner && (
             <button
               data-usage-target="create"
@@ -511,7 +499,7 @@ export default function PlanQueue({
         openPlan={(id, round) => {if (openBatch(id, false, { section: 'round', round, files: true })) setFiles(false)}} />}
       {ordering !== null && <OrderDesk loadAll batch={ordering}
         close={() => setOrdering(null)} changed={() => void load(false)} />}
-      {bin && <PlanBin admin={admin} manageFirst={bin === 'manage'} notify={notify} close={() => setBin(null)} refresh={() => void load(true)} />}
+      {binOpen && <PlanBin admin={admin} notify={notify} close={() => setBinOpen(false)} refresh={() => void load(true)} />}
       {renaming && <RenamePlan plan={renaming} notify={notify} close={() => setRenaming(null)}
         saved={() => void load(true)} refresh={() => void load(true)} />}
       {removing && <PlanConfirmation action={{ kind: 'move', plan: removing }} admin={admin}

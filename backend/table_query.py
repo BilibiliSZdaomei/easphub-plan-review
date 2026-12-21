@@ -6,7 +6,7 @@ from collections import Counter
 from fastapi import HTTPException
 from .adapters import MAX_ROWS
 from .rules import number, FLAG_LABELS, submission_issues
-from .material_tags import material_tags, with_material_matches
+from .material_tags import TAG_COLUMNS, material_tags, with_material_matches
 from .exceptions import approval_status, business_warnings
 from .governance import effective_input
 from .return_feedback import review_note
@@ -154,7 +154,7 @@ def parse_filters(filters):
     except (ValueError,TypeError):raise HTTPException(422,'表头筛选格式无效')
     if not isinstance(filters,dict) or set(filters)-set(TYPES):raise HTTPException(422,'筛选字段无效')
     for key,rule in filters.items():
-        if key == 'material_name' and isinstance(rule, dict) and ('tags' in rule or 'tag_match' in rule):
+        if key in TAG_COLUMNS and isinstance(rule, dict) and ('tags' in rule or 'tag_match' in rule):
             tags = rule.get('tags')
             if (not isinstance(tags, list) or not 1 <= len(tags) <= MAX_ROWS
                     or any(not isinstance(t, str) or len(t) > 32767 for t in tags)
@@ -323,9 +323,8 @@ def _search_terms(items):
 def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_direction='asc',reviewing=False,version_state=None,facets=None,*,snapshot=None,package=None):
     filters={key:({**rule,'values':{option_key(v,TYPES[key]) for v in rule['values']}} if 'values' in rule else rule)
              for key,rule in parse_filters(column_filters).items()}
-    name_filter = filters.get('material_name', {})
-    selected_tags = set(name_filter.get('tags', ()))
-    require_all = name_filter.get('tag_match') == 'all'
+    tag_rules = [(key, set(rule['tags']), rule.get('tag_match') == 'all')
+                 for key, rule in filters.items() if 'tags' in rule]
     if sort_key and sort_key not in TYPES:raise HTTPException(422,'排序字段无效')
     if sort_direction not in ('asc','desc'):raise HTTPException(422,'排序方向无效')
     group,_,review_filter=filter.partition('/')
@@ -371,11 +370,15 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
         # Selecting several displayed labels is a union, as for other checklists.
         status_labels=tuple(dict.fromkeys(v for v in (values['status'],r.get('turnover_warning'),'建议延迟补货' if r.get('delay_replenishment') else None) if v)) if 'status' in fields else ()
         failed=[key for key,rule in filters.items() if not matches_rule(status_labels if key=='status' else values.get(key), TYPES[key], rule)]
-        if selected_tags and 'material_name' not in failed and (not failed or facets):
+        if tag_rules and (not failed or (facets and len(failed) == 1)):
+            # Compute the row labels once. Each column keeps its own AND/OR rule.
             tags = material_tags(row, package, source=i) or ('',)
-            matched = selected_tags.issubset(tags) if require_all else not selected_tags.isdisjoint(tags)
-            if not matched:
-                failed.append('material_name')
+            for key, selected_tags, require_all in tag_rules:
+                if key in failed:
+                    continue
+                matched = selected_tags.issubset(tags) if require_all else not selected_tags.isdisjoint(tags)
+                if not matched:
+                    failed.append(key)
         if facets is not None and len(failed) <= 1:
             # Each dropdown reflects the other active conditions while allowing its own selection to be changed.
             for key in failed or facets:
@@ -408,12 +411,13 @@ def column_choices(items, key, search, tab, rules, version_state, *, package=Non
         raise HTTPException(422,'筛选字段无效')
     counts = Counter()
     other_rules = {k:v for k,v in rules.items() if k!=key}
-    if key == 'material_name' and tag_counts is not None:
-        # Name choices and tag counts both exclude this column's own filter.
+    if key in TAG_COLUMNS and tag_counts is not None:
+        # Ignore only this column's filter. The other column can also filter by tags.
         candidates = query_items(items, search, tab, other_rules, version_state=version_state, package=package)
         for row in candidates:
             source = effective_input(row)
-            counts[str(source.get(key) or '')] += 1
+            value = row['result'].get(key, source.get(key))
+            counts['' if value is None else str(value)] += 1
             tag_counts.update(material_tags(row, package, source=source) or ('',))
     elif not other_rules and not search and tab == 'all' and key in _SOURCE_COLUMNS:
         for item in items:

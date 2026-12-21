@@ -1,10 +1,11 @@
-"""Material labels shared by the name cells, column filters and exported rows."""
+"""Material labels shared by the type and name cells, filters and exported rows."""
 import re
 
 from .governance import effective_input
 from .rules import match_material_type
 
 
+TAG_COLUMNS = ('material_name', 'material_type')
 # Order also defines the five indicator columns in the calculation sheet.
 CLASS_GROUPS = (('small','小件'),('no_stock','不备货'),('manual','用品精品'),('maintenance','保养件'),('dangerous','危包'))
 TAG_ORDER = [label for _, label in CLASS_GROUPS] + ['大体积', '大金额', '中金额', '高单价', '高单价大体积']

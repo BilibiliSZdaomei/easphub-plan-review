@@ -10,6 +10,18 @@
   gap: 16px;
 }
 
+.queue-refresh {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--ea-secondary);
+}
+.queue-refresh:hover {
+  background: var(--ea-subtle);
+}
+
 /* A larger hit area sits around the same 32px track on touch screens. */
 .preference-pair {
   position: relative;
@@ -127,13 +139,15 @@
     gap: 10px;
     margin-inline-start: auto;
   }
-  .ea-topbar .inbox-bell {
-    width: 44px;
-    height: 44px;
-  }
   .ea-topbar .inbox-bell b {
     top: 3px;
     right: 0;
+  }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .ea-topbar :is(.queue-refresh, .inbox-bell) {
+    width: 44px;
+    height: 44px;
   }
 }
 @media (max-width: 440px) {
@@ -143,6 +157,19 @@
   .app-shell > .ea-topbar {
     padding-inline: 8px 12px;
     gap: 6px;
+  }
+  .ea-topbar:has(.queue-refresh) {
+    padding-inline: 4px 8px;
+    gap: 4px;
+  }
+  .ea-topbar:has(.queue-refresh) .ea-topbar__crumb {
+    display: none;
+  }
+  .ea-topbar .ea-topbar__actions:has(.queue-refresh) {
+    gap: 4px;
+  }
+  .queue-refresh ~ .display-controls .preference-pair {
+    width: clamp(70px, 50vw - 90px, 88px);
   }
   .sign-in .sign-in__header {
     padding-inline: 12px;
