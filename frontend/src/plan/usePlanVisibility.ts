@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import { api } from '../api'
-import { missingPlanIds } from './visibility'
+import { labelsChanged, missingPlanIds, type PlanLabel, type VisibilityResult } from './visibility'
 
 // Watch an open view without resetting the timer on every edit. Superseded
 // responses must never remove rows from the next page or the next version.
@@ -37,12 +37,20 @@ export function useVisibleCheck(identity: string, check: (signal: AbortSignal) =
   }, [identity])
 }
 
-export function usePlanVisibility(ids: string[], onLost: (missing: Set<string>) => void, management = false) {
+export function usePlanVisibility(
+  ids: string[],
+  onChange: (missing: Set<string>) => void,
+  { management = false, labels = [] }: { management?: boolean; labels?: PlanLabel[] } = {},
+) {
   const identity = ids.length ? JSON.stringify([management, ...new Set(ids)]) : ''
   useVisibleCheck(identity, async signal => {
-    const missing = await missingPlanIds(ids, page =>
-      api<{ visible_ids: string[] }>('/plan-visibility', { ids: page, management }, 'POST', undefined, signal),
-    )
-    if (!signal.aborted && missing.size) onLost(missing)
+    let changed = false
+    const missing = await missingPlanIds(ids, async page => {
+      const result = await api<VisibilityResult>('/plan-visibility',
+        { ids: page, management, include_labels: !!labels.length }, 'POST', undefined, signal)
+      changed ||= labelsChanged(labels, result)
+      return result
+    })
+    if (!signal.aborted && (missing.size || changed)) onChange(missing)
   })
 }

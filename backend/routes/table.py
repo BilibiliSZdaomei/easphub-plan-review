@@ -48,12 +48,15 @@ def review_head(version_id: str, ctx=Depends(context, scope="function")):
     db, user = ctx
     # An already open review tab can detect a handoff without reloading thousands of rows.
     row = db.execute(
-        select(Version.revision, Batch.current_id)
+        select(Version.revision, Batch.current_id, Batch.title, Batch.warehouse)
         .join(Batch, Batch.id == Version.batch_id)
         .where(Version.id == version_id, plan_visibility.visible_batch_filter(db, user))
     ).first()
     demand(row is not None, "没有该计划的访问权限", 403)
-    return {"revision": row.revision, "current_id": row.current_id}
+    # Renames deliberately preserve the line revision. A country correction
+    # can also affect the header of a frozen historical round.
+    return {"revision": row.revision, "current_id": row.current_id,
+            "batch_title": row.title, "batch_warehouse": row.warehouse}
 
 
 @router.get("/versions/{version_id}")

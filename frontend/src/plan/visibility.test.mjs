@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { accessLost, missingPlanIds } from './visibility.ts'
+import { accessLost, labelsChanged, missingPlanIds } from './visibility.ts'
+
+test('label changes are matched by plan id and do not count as deletion', () => {
+  const rows = [{ id: 'a', title: 'Same title', warehouse: 'UK_MAIN' },
+                { id: 'b', title: 'Same title', warehouse: 'ES_NSC' }]
+  const result = { visible_ids: ['b'], labels: { b: { title: 'Same title', warehouse: 'ES_NSC' } } }
+  assert.equal(labelsChanged(rows, result), false)
+  assert.equal(labelsChanged(rows, { visible_ids: [] }), false)
+  result.labels.b.title = 'New title'
+  assert.equal(labelsChanged(rows, result), true)
+  result.labels.b = { title: 'Same title', warehouse: 'UK_MAIN' }
+  assert.equal(labelsChanged(rows, result), true)
+})
 
 test('only a denied or missing plan read closes an open detail', () => {
   for (const status of [403, 404]) assert.equal(accessLost(Object.assign(new Error(), { status })), true)

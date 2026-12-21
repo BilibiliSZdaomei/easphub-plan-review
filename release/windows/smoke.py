@@ -186,6 +186,14 @@ def smoke(archive, workdir, reference=None):
                 assert work['counts']['involved'] == 0 and not work['first_round']['plans']
                 assert len(json.loads(fetch('api/v1/work-records/people'))) == 1
                 assert json.loads(fetch('api/v1/mail-delivery/status'))['smtp_configured'] is False
+                # The read-only diagnostic must run with the packaged interpreter alone.
+                probe = subprocess.run(
+                    [str(app/'runtime'/'python.exe'), '-B', str(app/'scripts'/'check_return_feedback.py'), 'PR-SMOKE'],
+                    cwd=app, env={**env, 'APP_DATA_DIR': str(data), 'PLAN_REVIEW_DATA': str(data),
+                                  'PLAN_REVIEW_DATABASE_URL': 'sqlite:///' + (data/'plan-review.sqlite3').as_posix()},
+                    capture_output=True, timeout=30)
+                assert probe.returncode == 1 and json.loads(probe.stdout) == {
+                    'batch': 'PR-SMOKE', 'error': 'plan or version not found'}, probe.stderr
                 fetch('api/v1/sessions/current',headers={'X-CSRF-Token':session['csrf']},method='DELETE')
                 with sqlite3.connect((data/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as db:
                     assert db.execute('SELECT count(*) FROM users').fetchone()[0] == 1

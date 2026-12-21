@@ -181,7 +181,7 @@ export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & 
     if (moving && missing.has(moving.id)) setMoving(null)
     if (action?.kind === 'move' && missing.has(action.plan.id)) setAction(null)
     update()
-  }, true)
+  }, { management: true, labels: result.rows })
   const disabled = !!restoring || loading
   return (
     <Modal wide title={manage ? tr('管理全部计划', 'Manage all plans') : admin ? tr('管理员共享回收站', 'Shared admin recycle bin') : tr('我的回收站', 'My recycle bin')}

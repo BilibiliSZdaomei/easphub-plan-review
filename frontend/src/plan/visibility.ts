@@ -4,9 +4,19 @@ export function accessLost(error: unknown) {
   return error instanceof Error && 'status' in error && (error.status === 403 || error.status === 404)
 }
 
+export type PlanLabel = { id: string; title: string; warehouse: string }
+export type VisibilityResult = { visible_ids: string[]; labels?: Record<string, Omit<PlanLabel, 'id'>> }
+
+export function labelsChanged(expected: PlanLabel[], result: VisibilityResult) {
+  return expected.some(plan => {
+    const actual = result.labels?.[plan.id]
+    return actual && (actual.title !== plan.title || actual.warehouse !== plan.warehouse)
+  })
+}
+
 export async function missingPlanIds(
   ids: string[],
-  read: (page: string[]) => Promise<{ visible_ids: string[] }>,
+  read: (page: string[]) => Promise<VisibilityResult>,
 ) {
   const missing = new Set<string>()
   const unique = [...new Set(ids)]

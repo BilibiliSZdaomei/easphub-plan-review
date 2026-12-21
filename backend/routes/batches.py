@@ -123,6 +123,7 @@ def summaries(db,user,ids=None):
 class PlanVisibilityRequest(BaseModel):
     ids: list[str] = Field(min_length=1, max_length=100)
     management: bool = False
+    include_labels: bool = False
 
 
 @router.post("/plan-visibility")
@@ -131,8 +132,12 @@ def plan_visibility_check(data: PlanVisibilityRequest, ctx=Depends(context, scop
     db, user = ctx
     allowed = (plan_bin.management_filter(user) if data.management
                else plan_visibility.visible_batch_filter(db, user))
-    ids = db.scalars(select(Batch.id).where(Batch.id.in_(data.ids), allowed)).all()
-    return {"visible_ids": ids}
+    query = select(Batch.id).where(Batch.id.in_(data.ids), allowed)
+    if data.include_labels:
+        rows = db.execute(query.add_columns(Batch.title, Batch.warehouse)).all()
+        return {"visible_ids": [r.id for r in rows],
+                "labels": {r.id: {"title": r.title, "warehouse": r.warehouse} for r in rows}}
+    return {"visible_ids": db.scalars(query).all()}
 
 
 @router.get("/plan-management")

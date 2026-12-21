@@ -118,13 +118,17 @@ export function useWorkspaceData(
     ...(inboxPreview?.items.map(item => item.batch_id) ?? []),
   ] : []
   usePlanVisibility(watched, missing => {
+    if (!missing.size) {
+      void load(false, true)
+      return
+    }
     setInboxPreview(old => old && ({ ...old, items: old.items.filter(n => !missing.has(n.batch_id)) }))
     if (listVisible) {
       setBatches(rows => rows.filter(b => !missing.has(b.id)))
       setPageData(old => old && ({ ...old, rows: old.rows.filter(b => !missing.has(b.id)) }))
       void load(true)
     } else void refreshInbox()
-  })
+  }, { labels: listVisible ? batches : [] })
 
   const cancel = useCallback(() => {
     plans.current?.abort()

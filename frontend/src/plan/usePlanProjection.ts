@@ -259,7 +259,10 @@ export function usePlanProjection({
     batch,
     unavailable,
     markUnavailable,
-    setPlanTitle: (title: string) => setBatch((current: any) => ({ ...current, title })),
+    setPlanTitle: (title: string) => {
+      setBatch((current: any) => ({ ...current, title }))
+      setVer((current: any) => current && ({ ...current, batch_title: title }))
+    },
     ver,
     versionId,
     setVersionId,
