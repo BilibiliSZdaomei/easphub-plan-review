@@ -26,9 +26,13 @@ def can_move(user, batch, version):
             and version.seq == 1 and not version.submitted_at)
 
 
+def management_filter(user):
+    role(user, "ADMIN")
+    return Batch.state != TRASHED
+
+
 def management(db, user):
     """Minimal cross-warehouse index. This does not grant access to a plan's content."""
-    role(user, "ADMIN")
     stmt = (
         select(Batch.id, Batch.number, Batch.title, Batch.warehouse, Warehouse.name.label("warehouse_name"),
                Batch.owner, User.name.label("owner_name"), Batch.period, Batch.state, Batch.updated_at,
@@ -36,7 +40,7 @@ def management(db, user):
         .join(User, User.id == Batch.owner)
         .join(Warehouse, Warehouse.code == Batch.warehouse)
         .join(Version, (Version.id == Batch.current_id) & (Version.batch_id == Batch.id))
-        .where(Batch.state != TRASHED)
+        .where(management_filter(user))
         .order_by(Batch.updated_at.desc(), Batch.id)
     )
     return [dict(row) for row in db.execute(stmt).mappings()]

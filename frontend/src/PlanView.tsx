@@ -214,6 +214,8 @@ export default function PlanView({
   )
   const {
     batch,
+    unavailable,
+    markUnavailable,
     setPlanTitle,
     ver,
     versionId,
@@ -318,9 +320,9 @@ export default function PlanView({
     })
   }
   const editable =
-    ver?.state === 'DRAFT' && ver?.owner === user.id && batch?.current_id === ver?.id && canPlan(user.roles)
+    !unavailable && ver?.state === 'DRAFT' && ver?.owner === user.id && batch?.current_id === ver?.id && canPlan(user.roles)
   const { reviewStage, canClaim, reviewing } = reviewAccess(
-    ver,
+    unavailable ? null : ver,
     user.id,
     canReview(user.roles),
     batch?.current_id === ver?.id,
@@ -425,7 +427,8 @@ export default function PlanView({
     }
   }, [reviewing, ver?.id])
   const dirty = Object.keys(edits).length > 0
-  const unsaved = dirty || drawerDirty || quickPending
+  const [stoppedWithEdits, setStoppedWithEdits] = useState(false)
+  const unsaved = dirty || drawerDirty || quickPending || stoppedWithEdits
   useEffect(() => {
     if (!editable || !dirty) return
     function saveShortcut(event: KeyboardEvent) {
@@ -448,7 +451,7 @@ export default function PlanView({
   }, [editable, dirty, busy])
 
   useReviewSync(
-    ver,
+    unavailable ? null : ver,
     !staleRows && !busy && !unsaved && !detail && !dialog && !history && !ledgerOpen && !pending,
     lock,
     queryIdentity,
@@ -456,7 +459,15 @@ export default function PlanView({
       if (id !== ver.id) selectVersion()
       else await load(id, true, undefined, signal)
     },
+    markUnavailable,
   )
+  useEffect(() => {
+    if (!unavailable) return
+    // The drawer resets its dirty flag on unmount. Keep the warning after
+    // removing the editor, without retaining its contents in the page.
+    setStoppedWithEdits(unsaved)
+    onUpdate()
+  }, [unavailable])
   useEffect(() => {
     onDirty(unsaved)
     return () => onDirty(false)
@@ -498,7 +509,7 @@ export default function PlanView({
         )
       else setError(e.message)
       setIssueRows(e.detail?.issues || [])
-      if (!keepEditor && [403, 409].includes(e.status)) {
+      if (!keepEditor && [403, 404, 409].includes(e.status)) {
         await load(ver.id)
         onUpdate()
       }
@@ -876,6 +887,19 @@ export default function PlanView({
     if (!columns.length || (hidden.includes(CHECK_COLUMN) && !hiddenTools.includes(CHECK_COLUMN))) clearSelection()
     setView(next)
   }
+  if (unavailable)
+    return (
+      <>
+        <Notice message={tr(
+          '这份计划已移入回收站或你已无权查看，已停止办理。',
+          'This plan was removed or you no longer have access. Work on this plan has stopped.',
+        )} />
+        {unsaved && <Notice message={tr('刚才的修改未保存到计划中。恢复办理后，请重新核对。', 'Your last edits were not saved. Check them again if work resumes.')} />}
+        <button className="secondary" onClick={() => {
+          if (!unsaved || window.confirm(tr('刚才的修改未保存，确定返回？', 'Your edits were not saved. Go back?'))) onBack()
+        }}>{backLabel}</button>
+      </>
+    )
   if (!ver || !batch)
     return readError || error ? (
       <>

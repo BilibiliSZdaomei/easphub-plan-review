@@ -21,6 +21,7 @@ import './home.css'
 import { MotionGroup } from '../MotionGroup'
 import PageNavigator from '../PageNavigator'
 import { DeletePlanButton, PlanBin, PlanConfirmation } from './PlanBin'
+import { usePlanVisibility } from '../plan/usePlanVisibility'
 import { RenameButton, RenamePlan } from './RenamePlan'
 import OrderDesk, { OrderLink } from '../orders/OrderDesk'
 
@@ -78,6 +79,12 @@ export default function PlanQueue({
   const [ordering, setOrdering] = useState<string | null>(null)
   const due = pageData?.due||0
   const [removing, setRemoving] = useState<BatchSummary | null>(null)
+  const activePlan = renaming || removing
+  usePlanVisibility(activePlan ? [activePlan.id] : [], () => {
+    setRenaming(null)
+    setRemoving(null)
+    void load(true)
+  })
   const toolbar = useRef<HTMLDivElement>(null)
   const admin = user.roles.includes('ADMIN')
   const { category, scopeOwner, scopeWarehouse, scopePeriod, fromDay, toDay, search, state } = filters

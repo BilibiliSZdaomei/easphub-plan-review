@@ -5,6 +5,7 @@ import { systemText } from '../i18n'
 import { type HistoryDirection } from '../PlanUndo'
 import { TableState } from '../ReviewTable'
 import { followsWorkflow, type PlanDestination } from './workflow'
+import { accessLost } from './visibility'
 type ProjectionContext = {
   batchId: string
   initialVersion?: string
@@ -52,6 +53,11 @@ export function usePlanProjection({
   const runSearch = useRef<(() => void) | null>(null)
   const loadedPath = useRef('')
   const [readError, setReadError] = useState('')
+  const [unavailable, setUnavailable] = useState(false)
+  function markUnavailable() {
+    ++requestSeq.current
+    setUnavailable(true)
+  }
   const staleRows = Boolean(ver && loadedPath.current !== versionId + queryIdentity)
   const draftBase = useRef<{ scope: string; revision: number } | null>(null)
   const dirtyRef = useRef(false)
@@ -146,10 +152,13 @@ export function usePlanProjection({
       const last = Math.max(1, Math.ceil(version.total / version.page_size))
       if (page > last) setPage(last)
     } catch (e: any) {
-      if (!signal?.aborted && seq === requestSeq.current) setReadError(e.message)
+      if (signal?.aborted || seq !== requestSeq.current) return
+      if (ver && accessLost(e)) markUnavailable()
+      else setReadError(e.message)
     }
   }
   useEffect(() => {
+    if (unavailable) return
     const typing = Boolean(q && ver && typedQuery.current === q && lastSearch.current !== q)
     typedQuery.current = ''
     if (ver?.id === versionId && loadedPath.current === versionId + queryIdentity) {
@@ -178,7 +187,7 @@ export function usePlanProjection({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [batchId, versionId, queryIdentity])
+  }, [batchId, versionId, queryIdentity, unavailable])
   function applySavedPage(update: any, priorRevision: number, affected: Set<string>) {
     ++requestSeq.current
     if (draftBase.current) draftBase.current.revision = update.revision
@@ -238,14 +247,18 @@ export function usePlanProjection({
           }
         })
     } catch (e: any) {
-      if (!signal.aborted && loadedPath.current === identity && e.status === 409 && !lock.current)
-        void load(initial.id, true)
+      if (!signal.aborted && loadedPath.current === identity) {
+        if (accessLost(e)) markUnavailable()
+        else if (e.status === 409 && !lock.current) void load(initial.id, true)
+      }
       throw e
     }
   }
 
   return {
     batch,
+    unavailable,
+    markUnavailable,
     setPlanTitle: (title: string) => setBatch((current: any) => ({ ...current, title })),
     ver,
     versionId,

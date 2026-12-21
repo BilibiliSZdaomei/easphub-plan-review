@@ -120,6 +120,21 @@ def summaries(db,user,ids=None):
     return rows
 
 
+class PlanVisibilityRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+    management: bool = False
+
+
+@router.post("/plan-visibility")
+def plan_visibility_check(data: PlanVisibilityRequest, ctx=Depends(context, scope="function")):
+    """Recheck only displayed IDs. Missing, deleted and inaccessible plans are indistinguishable."""
+    db, user = ctx
+    allowed = (plan_bin.management_filter(user) if data.management
+               else plan_visibility.visible_batch_filter(db, user))
+    ids = db.scalars(select(Batch.id).where(Batch.id.in_(data.ids), allowed)).all()
+    return {"visible_ids": ids}
+
+
 @router.get("/plan-management")
 def plan_management(ctx=Depends(context, scope="function")):
     return plan_bin.management(*ctx)

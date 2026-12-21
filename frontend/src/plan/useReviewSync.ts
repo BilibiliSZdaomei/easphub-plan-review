@@ -1,47 +1,36 @@
 import type { RefObject } from 'react'
-import { useEffect } from 'react'
+import { useEffectEvent } from 'react'
 import { api } from '../api'
-import { followsWorkflow, syncTarget, type ReviewCursor } from './workflow'
+import { syncTarget, type ReviewCursor } from './workflow'
+import { useVisibleCheck } from './usePlanVisibility'
+import { accessLost } from './visibility'
+
 export function useReviewSync(
   ver: ReviewCursor | null,
   enabled: boolean,
   lock: RefObject<boolean>,
   queryIdentity: string,
   reload: (id: string, signal: AbortSignal) => Promise<void>,
+  onLost: () => void,
 ) {
-  useEffect(() => {
-    if (!enabled || !ver || !followsWorkflow(ver)) return
-    const cursor = ver
-    const controller = new AbortController()
-    let checking = false
-    async function sync() {
-      if (document.visibilityState !== 'visible' || checking || lock.current) return
-      checking = true
-      try {
-        const head = await api<{ revision: number; current_id: string }>(
-          '/versions/' + cursor.id + '/review-head',
-          undefined,
-          'GET',
-          undefined,
-          controller.signal,
-        )
-        const target = syncTarget(cursor, head)
-        if (target && !controller.signal.aborted && !lock.current)
-          await reload(target, controller.signal)
-      } catch {
-        /* The next focus or timer retries quietly. */
-      } finally {
-        checking = false
-      }
+  // A drawer, historical round or unsaved edit pauses automatic reloads only.
+  // Read the latest state again after the network round trip.
+  const follow = useEffectEvent(async (head: { revision: number; current_id: string }, query: string, signal: AbortSignal) => {
+    if (!enabled || !ver || lock.current || query !== queryIdentity) return
+    const target = syncTarget(ver, head)
+    if (target) await reload(target, signal)
+  })
+  useVisibleCheck(ver?.id ?? '', async signal => {
+    if (!ver || lock.current) return
+    let head
+    try {
+      head = await api<{ revision: number; current_id: string }>(
+        '/versions/' + ver.id + '/review-head', undefined, 'GET', undefined, signal,
+      )
+    } catch (error) {
+      if (!signal.aborted && accessLost(error)) onLost()
+      return
     }
-    const timer = window.setInterval(sync, 15000)
-    window.addEventListener('focus', sync)
-    document.addEventListener('visibilitychange', sync)
-    return () => {
-      controller.abort()
-      clearInterval(timer)
-      window.removeEventListener('focus', sync)
-      document.removeEventListener('visibilitychange', sync)
-    }
-  }, [enabled, ver?.id, ver?.revision, ver?.state, ver?.batch_current_id, ver?.batch_state, queryIdentity])
+    if (!signal.aborted) await follow(head, queryIdentity, signal)
+  })
 }

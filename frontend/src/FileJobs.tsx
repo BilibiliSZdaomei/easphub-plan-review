@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react'
+import { usePlanVisibility } from './plan/usePlanVisibility'
 import {api, BASE} from './api'
 import {tr} from './i18n'
 import FileDownloadLink from './FileDownloadLink'
@@ -14,6 +15,10 @@ export default function FileJobs({version,editable,close,resume,openPlan}:{
   const [tasks,setTasks]=useState<Task[]>()
   const [error,setError]=useState('')
   const [refresh,setRefresh]=useState(0)
+  usePlanVisibility(!version && tasks ? tasks.map(t => t.batch_id) : [], missing => {
+    setTasks(rows => rows?.filter(task => !missing.has(task.batch_id)))
+    setRefresh(n => n + 1)
+  })
   useEffect(()=>{
     const request=new AbortController()
     let timer:number|undefined

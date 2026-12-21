@@ -20,6 +20,7 @@ import { canReview } from './roles'
 import { Modal, Notice } from './ui'
 import './usage-insights.css'
 import { useRefreshQuery } from './useRefreshQuery'
+import { usePlanVisibility } from './plan/usePlanVisibility'
 import WarehouseLabel, { WarehouseSelect } from './WarehouseLabel'
 import { AnalysisFilters, AnalysisTabs } from './AnalysisControls'
 import { restricted, type Query, type Lens, type Choices, type Analysis } from './insightFields'
@@ -429,6 +430,14 @@ export default function UsageInsights({ scope, user, warehouses, onLocate }: Pro
   }, [fresh, summaryKey])
   const response = fresh ?? (path && !error && summaryKey === lastSummary.current ? lastData : undefined)
   const data = response && 'counts' in response ? response : undefined
+  usePlanVisibility(data ? [
+    ...data.oldest.map(r => r.batch),
+    ...(recordsOpen ? data.detail.rows.map(r => r.batch) : []),
+    ...(fill ? [fill.batch] : []),
+  ] : [], missing => {
+    if (fill && missing.has(fill.batch)) setFill(null)
+    if (!pending) void refresh()
+  })
   const dirs = response ?? lastData
   const marketName = (code: string) =>
     /^[A-Z]{2}$|^\d{3}$/.test(code)

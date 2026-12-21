@@ -7,6 +7,7 @@ import { Badge, Empty, Modal, Notice } from '../ui'
 import PageNavigator from '../PageNavigator'
 import SearchField from '../SearchField'
 import { planPage, planSearch } from './planSearch'
+import { usePlanVisibility } from '../plan/usePlanVisibility'
 import type { BatchSummary } from './types'
 import { RenameButton, RenamePlan } from './RenamePlan'
 import { ChangeCountry, CountryButton } from './ChangeCountry'
@@ -82,7 +83,10 @@ export function PlanConfirmation({ action, admin, notify, refresh, close }: Prop
         {action.kind === 'move' ? (
           <>
             <PlanIdentity plan={action.plan} />
-            <p>{tr('计划将移入「' + name + '」，恢复后保留原有状态和记录。', 'The plan will move to ' + name + '. Restoring keeps its status and history.')}</p>
+            <p>{tr('删除后，所有人的计划列表都会移除这份计划。', 'This plan will disappear from everyone’s plan list.')}</p>
+            <p>{admin
+              ? tr('任一管理员都能从「' + name + '」恢复原状态和记录。', 'Any administrator can restore its status and history from the ' + name + '.')
+              : tr('只有你能从「' + name + '」恢复原状态和记录。', 'Only you can restore its status and history from ' + name + '.')}</p>
             {['SUBMITTED', 'IN_REVIEW'].includes(action.plan.state) &&
               <Notice message={tr('删除后将暂停这份计划的复审和提醒。', 'Review and reminders will stop for this plan.')} />}
           </>
@@ -171,6 +175,13 @@ export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & 
   const filtered = source.filter((b) => find([b.title, b.number, b.warehouse, b.warehouse_name,
     warehouseName(b.warehouse_name), b.period, b.owner_name, planStateLabel(b.state), 'deleted_by' in b ? b.deleted_by : '']))
   const result = planPage(filtered, page, 8)
+  usePlanVisibility(manage ? result.rows.map(plan => plan.id) : [], missing => {
+    setIndex(rows => rows.filter(plan => !missing.has(plan.id)))
+    if (renaming && missing.has(renaming.id)) setRenaming(null)
+    if (moving && missing.has(moving.id)) setMoving(null)
+    if (action?.kind === 'move' && missing.has(action.plan.id)) setAction(null)
+    update()
+  }, true)
   const disabled = !!restoring || loading
   return (
     <Modal wide title={manage ? tr('管理全部计划', 'Manage all plans') : admin ? tr('管理员共享回收站', 'Shared admin recycle bin') : tr('我的回收站', 'My recycle bin')}
