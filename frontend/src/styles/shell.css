@@ -82,6 +82,7 @@ body {
 }
 .main-nav nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
   gap: 2px;
   width: 100%;
@@ -135,6 +136,7 @@ body {
 .main-nav .management[open] .dropdown {
   position: static;
   width: 100%;
+  min-width: 0;
   margin: 3px 0 7px;
   border: 0;
   background: transparent;
@@ -148,7 +150,7 @@ body {
 .nav-right {
   width: 100%;
   margin: auto 0 0;
-  padding: 16px 8px 2px;
+  padding: 16px 0 2px;
   gap: 10px;
   border-top: 1px solid var(--ea-line);
 }
@@ -158,6 +160,7 @@ body {
 .nav-right .account summary {
   width: 100%;
   min-height: 44px;
+  padding-inline: 8px;
 }
 .nav-right .account summary > svg {
   margin-left: auto;
@@ -185,10 +188,17 @@ body {
   border-radius: 8px;
 }
 .nav-right .dropdown {
+  /* The resizable sidebar can leave less room than the shared menu minimum. */
+  min-width: min(160px, 100%);
+  max-width: 100%;
   left: 0;
   right: auto;
   bottom: calc(100% + 8px);
   top: auto;
+}
+.main-nav .dropdown button {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .nav-right .platform-back {
   display: none;
