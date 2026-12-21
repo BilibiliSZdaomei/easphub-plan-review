@@ -391,6 +391,19 @@ function displayValue(row: any, col: Column, draftTotal?: number | null) {
       </>
     )
   }
+  if (col.key === 'review_note' && row.return_feedback) {
+    const feedback = row.return_feedback
+    const source = [tr('历史', 'Prior') + ' V' + feedback.seq, feedback.reviewer_name].filter(Boolean).join(' · ')
+    const text = feedback.reason || feedback.reason_code || ''
+    const separate = d || (row.return_reason && row.return_reason !== text)
+    return (
+      <span className="feedback-cell" title={[separate && v, source, text].filter(Boolean).join('\n')}>
+        {separate && <span>{v || '—'}</span>}
+        <small className="feedback-origin">{source}</small>
+        {!separate && <span>{v}</span>}
+      </span>
+    )
+  }
   if (col.key === 'decision') {
     const reason = d ? d.reason : row.return_requested ? row.return_reason : ''
     return (

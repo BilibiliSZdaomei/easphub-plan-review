@@ -4,6 +4,8 @@ export type PlanDestination =
 
 export type PlanDialog =
   | ''
+  | 'rename'
+  | 'country'
   | 'submit'
   | 'transfer'
   | 'rejectPlan'
@@ -42,7 +44,11 @@ export type ReviewCursor = {
   state: string
   batch_current_id: string
   batch_state: string
+  batch_title?: string
+  batch_warehouse?: string
 }
+
+export type ReviewHead = Pick<ReviewCursor, 'revision' | 'batch_title' | 'batch_warehouse'> & { current_id: string }
 
 // Returning creates a new draft. Submitting that draft changes its revision, not its id.
 export function followsWorkflow(round: ReviewCursor | null) {
@@ -54,10 +60,16 @@ export function followsWorkflow(round: ReviewCursor | null) {
   )
 }
 
-export function syncTarget(round: ReviewCursor, head: { revision: number; current_id: string }) {
-  if (!followsWorkflow(round)) return null
-  if (head.current_id !== round.id) return head.current_id
-  return head.revision !== round.revision ? round.id : null
+export function syncTarget(round: ReviewCursor, head: ReviewHead) {
+  if (followsWorkflow(round)) {
+    if (head.current_id !== round.id) return head.current_id
+    if (head.revision > round.revision) return round.id
+  }
+  // An administrator can correct a label even on a closed plan. A reader
+  // looking at history must stay on the selected round.
+  if ((head.batch_title !== undefined && head.batch_title !== round.batch_title) ||
+      (head.batch_warehouse !== undefined && head.batch_warehouse !== round.batch_warehouse)) return round.id
+  return null
 }
 
 export type ReviewCounts = {

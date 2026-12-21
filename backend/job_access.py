@@ -70,7 +70,8 @@ def check_access(db, user, j):
         elif not batch_id and number:
             batch_id = db.scalar(select(Batch.id).where(Batch.number == number))
         if batch_id:
-            plan_access.batch_access(db, user, batch_id)
+            batch = plan_access.batch_access(db, user, batch_id)
+            demand(batch.warehouse == j.warehouse, "计划国家已更正，请重新导入或导出", 409)
         else:
             unbound_upload = j.kind == "import" and not version_id
             demand(unbound_upload and j.user_id == user.id, "无法确认该文件的计划权限", 403)

@@ -18,6 +18,11 @@
 .qa-response table{width:100%;font-size:13px}
 .qa-response td,.qa-response th{white-space:normal;overflow-wrap:anywhere;max-width:22em;min-width:80px}
 .qa-response td small{display:block}
+.feedback-summary{display:flex;align-items:center;gap:4px 14px;flex-wrap:wrap;margin:8px 0;font-size:13px;color:var(--ea-secondary)}
+.feedback-summary .text-button{font-size:inherit;font-weight:600}
+.feedback-detail p{white-space:pre-wrap;overflow-wrap:anywhere}
+.plan-table .feedback-cell,.plan-table .feedback-cell>*{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.qa-response td .feedback-origin,.plan-table .feedback-origin{font-size:11px;font-weight:600;color:var(--ea-primary);line-height:1.35}
 .qa-handoff{font-size:13px;gap:12px}
 .qa-handoff b{color:var(--ea-primary,#3369cd)}
 .qa-purpose{font-size:13px;color:var(--muted,inherit);line-height:1.6}

@@ -20,6 +20,8 @@ import { api, completedStates, date, planStateLabel, waitJob } from './api'
 import BasisDialog from './BasisDialog'
 import ConfirmationDialog from './ConfirmationDialog'
 import CopyPlan from './CopyPlan'
+import { RenameButton, RenamePlan } from './workspace/RenamePlan'
+import { ChangeCountry, CountryButton } from './workspace/ChangeCountry'
 import { ReviewNudge } from './plan/ReviewNudge'
 import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
@@ -212,6 +214,9 @@ export default function PlanView({
   )
   const {
     batch,
+    unavailable,
+    markUnavailable,
+    setPlanTitle,
     ver,
     versionId,
     setVersionId,
@@ -315,9 +320,9 @@ export default function PlanView({
     })
   }
   const editable =
-    ver?.state === 'DRAFT' && ver?.owner === user.id && batch?.current_id === ver?.id && canPlan(user.roles)
+    !unavailable && ver?.state === 'DRAFT' && ver?.owner === user.id && batch?.current_id === ver?.id && canPlan(user.roles)
   const { reviewStage, canClaim, reviewing } = reviewAccess(
-    ver,
+    unavailable ? null : ver,
     user.id,
     canReview(user.roles),
     batch?.current_id === ver?.id,
@@ -422,7 +427,8 @@ export default function PlanView({
     }
   }, [reviewing, ver?.id])
   const dirty = Object.keys(edits).length > 0
-  const unsaved = dirty || drawerDirty || quickPending
+  const [stoppedWithEdits, setStoppedWithEdits] = useState(false)
+  const unsaved = dirty || drawerDirty || quickPending || stoppedWithEdits
   useEffect(() => {
     if (!editable || !dirty) return
     function saveShortcut(event: KeyboardEvent) {
@@ -445,7 +451,7 @@ export default function PlanView({
   }, [editable, dirty, busy])
 
   useReviewSync(
-    ver,
+    unavailable ? null : ver,
     !staleRows && !busy && !unsaved && !detail && !dialog && !history && !ledgerOpen && !pending,
     lock,
     queryIdentity,
@@ -453,7 +459,15 @@ export default function PlanView({
       if (id !== ver.id) selectVersion()
       else await load(id, true, undefined, signal)
     },
+    markUnavailable,
   )
+  useEffect(() => {
+    if (!unavailable) return
+    // The drawer resets its dirty flag on unmount. Keep the warning after
+    // removing the editor, without retaining its contents in the page.
+    setStoppedWithEdits(unsaved)
+    onUpdate()
+  }, [unavailable])
   useEffect(() => {
     onDirty(unsaved)
     return () => onDirty(false)
@@ -495,7 +509,7 @@ export default function PlanView({
         )
       else setError(e.message)
       setIssueRows(e.detail?.issues || [])
-      if (!keepEditor && [403, 409].includes(e.status)) {
+      if (!keepEditor && [403, 404, 409].includes(e.status)) {
         await load(ver.id)
         onUpdate()
       }
@@ -873,6 +887,19 @@ export default function PlanView({
     if (!columns.length || (hidden.includes(CHECK_COLUMN) && !hiddenTools.includes(CHECK_COLUMN))) clearSelection()
     setView(next)
   }
+  if (unavailable)
+    return (
+      <>
+        <Notice message={tr(
+          '这份计划已移入回收站或你已无权查看，已停止办理。',
+          'This plan was removed or you no longer have access. Work on this plan has stopped.',
+        )} />
+        {unsaved && <Notice message={tr('刚才的修改未保存到计划中。恢复办理后，请重新核对。', 'Your last edits were not saved. Check them again if work resumes.')} />}
+        <button className="secondary" onClick={() => {
+          if (!unsaved || window.confirm(tr('刚才的修改未保存，确定返回？', 'Your edits were not saved. Go back?'))) onBack()
+        }}>{backLabel}</button>
+      </>
+    )
   if (!ver || !batch)
     return readError || error ? (
       <>
@@ -907,6 +934,13 @@ export default function PlanView({
       !tableState.sortKey ||
       !ver.items.some((item: any) => item.id === recent.id && item.decision))
   const counts = ver.summary
+  const renameButton = batch.can_rename && (editable || user.roles.includes('ADMIN')) && (
+    <RenameButton plan={batch} disabled={busy || staleRows} open={() => setDialog('rename')} />
+  )
+  const countryButton = batch.can_change_country && ver.id === batch.current_id && (
+    <CountryButton plan={batch} disabled={busy || staleRows} open={() => proceed(() => setDialog('country'))} />
+  )
+  const feedbackCount = ver.feedback_counts?.history ?? 0
   const showReturned = returnedDraft && counts.return_requested > 0
   const outcome = reviewOutcome(counts)
   const { rejectedCount, approvedCount, splitReady, progress } = outcome
@@ -991,6 +1025,7 @@ export default function PlanView({
   const tabs = [
     ['all', systemText('全部'), counts.total],
     ...(showReturned ? [['returned', systemText('需修改'), counts.return_requested]] : []),
+    ...(feedbackCount > 0 ? [['feedback', tr('有历史意见', 'Prior feedback'), feedbackCount]] : []),
     ...(counts.return_marked > 0 ? [['return_marked', systemText('退回修改'), counts.return_marked]] : []),
     ...(reviewStage || counts.rejected > 0 ? [['rejected', systemText('不批准'), counts.rejected || 0]] : []),
     ['attention', systemText('需关注'), counts.attention],
@@ -1158,7 +1193,8 @@ export default function PlanView({
             <div className="page-heading plan-heading">
               <div>
                 <div className="heading-inline">
-                  <h1>{batch.title}</h1>
+                  <h1 title={batch.title}>{batch.title}</h1>
+                  {renameButton}
                   <Badge
                     value={ver.state}
                     label={reviewStage && !ver.reviewer_id ? systemText('待领取') : planStateLabel(ver.state)}
@@ -1166,6 +1202,7 @@ export default function PlanView({
                 </div>
                 <p>
                   <WarehouseLabel code={batch.warehouse} name={batch.warehouse_name} />
+                  {countryButton}
                   <span className="separator">/</span>
                   {batch.number}
                   <span className="separator">/</span>
@@ -1227,11 +1264,13 @@ export default function PlanView({
                 <div className="plan-identity-copy">
                   <div className="heading-inline">
                     <h1 title={batch.title}>{batch.title}</h1>
+                    {renameButton}
                     <Badge value={ver.state} label={planStateLabel(ver.state)} />
                   </div>
 
                   <div className="plan-subtitle">
                     <WarehouseLabel code={batch.warehouse} name={batch.warehouse_name} />
+                    {countryButton}
                     <span>{periodLabel(batch.period, batch.period_info?.label)}</span>
                     <span>{tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}</span>
                     <button
@@ -1366,10 +1405,25 @@ export default function PlanView({
           )}
         />
       )}
+      {returnedDraft && feedbackCount > 0 && (
+        <div className="feedback-summary">
+          <span>
+            {tr(
+              `${feedbackCount} 行有历史退回意见，请按标注的版本和复审人核对。`,
+              `${feedbackCount} rows have prior feedback. Check the version and reviewer shown.`,
+            )}
+          </span>
+          <button type="button" className="text-button" disabled={busy}
+            onClick={() => chooseFilter(filter === 'feedback' ? 'all' : 'feedback')}>
+            {filter === 'feedback' ? tr('查看全部', 'Show all') : tr('查看有意见的行', 'Show these rows')}
+          </button>
+        </div>
+      )}
       {editable &&
         batch.state === 'RETURNED' &&
         batch.events?.find((e: any) => e.action === '退回修改')?.detail.reason && (
-          <Notice raw message={batch.events.find((e: any) => e.action === '退回修改').detail.reason} />
+          <Notice raw message={tr('本次整单说明 · ', 'Return message · ') +
+            batch.events.find((e: any) => e.action === '退回修改').detail.reason} />
         )}
       {error && <Notice message={error} tone="error" />}
       {readError && (
@@ -1789,6 +1843,14 @@ export default function PlanView({
           onReview={(v, next) => finishItem(v, next, true)}
         />
       )}
+      {dialog === 'country' && <ChangeCountry plan={batch} notify={notify} close={() => setDialog('')}
+        saved={(canOpen) => {
+          if (canOpen) { void load(ver.id, true); onUpdate() } else onBack()
+        }}
+        refresh={() => { void load(ver.id, true); onUpdate() }} />}
+      {dialog === 'rename' && <RenamePlan plan={batch} notify={notify} close={() => setDialog('')}
+        saved={(title) => { setPlanTitle(title); onUpdate() }}
+        refresh={() => { void load(ver.id, true); onUpdate() }} />}
       {['return', 'review', 'resetReview', 'reason', 'delete', 'void'].includes(dialog) && (
         <ActionDialog
           ver={ver}

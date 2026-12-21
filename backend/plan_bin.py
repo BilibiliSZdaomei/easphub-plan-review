@@ -26,9 +26,13 @@ def can_move(user, batch, version):
             and version.seq == 1 and not version.submitted_at)
 
 
+def management_filter(user):
+    role(user, "ADMIN")
+    return Batch.state != TRASHED
+
+
 def management(db, user):
     """Minimal cross-warehouse index. This does not grant access to a plan's content."""
-    role(user, "ADMIN")
     stmt = (
         select(Batch.id, Batch.number, Batch.title, Batch.warehouse, Warehouse.name.label("warehouse_name"),
                Batch.owner, User.name.label("owner_name"), Batch.period, Batch.state, Batch.updated_at,
@@ -36,7 +40,7 @@ def management(db, user):
         .join(User, User.id == Batch.owner)
         .join(Warehouse, Warehouse.code == Batch.warehouse)
         .join(Version, (Version.id == Batch.current_id) & (Version.batch_id == Batch.id))
-        .where(Batch.state != TRASHED)
+        .where(management_filter(user))
         .order_by(Batch.updated_at.desc(), Batch.id)
     )
     return [dict(row) for row in db.execute(stmt).mappings()]
@@ -59,6 +63,7 @@ def move(db, user, batch_id, data):
                                                     Audit.action == "提交复审").limit(1))
         demand(not submitted, "已提交过的计划仅管理员可删除", 403)
     demand(version.revision == data.get("revision"), CHANGED, 409)
+    demand(data.get("expected_title", batch.title) == batch.title, CHANGED, 409)
     audit(db, user, MOVE, batch.warehouse, batch.id, version.id,
           previous_state=batch.state, shared=admin)
     batch.state = TRASHED

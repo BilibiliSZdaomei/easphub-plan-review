@@ -1,4 +1,4 @@
-import {tr, systemText} from './i18n'
+import {tr, systemText, warehouseName} from './i18n'
 import {useLayoutEffect,useRef,useState} from 'react'
 import {ChevronLeft,ChevronRight} from 'lucide-react'
 import {labels,planStateLabel} from './api'
@@ -17,6 +17,8 @@ type ActivityPage={items:Activity[];total:number;page:number;page_size:number}
 const timestamp=()=>new Intl.DateTimeFormat(tr('zh-CN','en-GB'),{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 
 function activityTitle(event:Activity){
+ if(event.action==='更正计划国家')return tr('更正计划国家','Plan country changed')
+ if(event.action==='修改计划名称')return tr('修改计划名称','Plan renamed')
  if(event.action==='放行备料')return tr('放行备料','Released for ordering')
  if(event.detail.operation){
   if(event.action==='撤销明细操作')return systemText("撤销 · ")+systemText(event.detail.operation)
@@ -25,7 +27,13 @@ function activityTitle(event:Activity){
  return systemText(event.action)
 }
 
-function eventSummary(detail:EventDetail,event:string,version:string){
+function eventSummary(detail:EventDetail & {old_title?:string;new_title?:string;old_market?:string;new_market?:string;old_warehouse?:string;new_warehouse?:string},event:string,version:string){
+ if(event==='更正计划国家'){
+  const source=[warehouseName(detail.old_market||''),detail.old_warehouse].join(' · ')
+  const target=[warehouseName(detail.new_market||''),detail.new_warehouse].join(' · ')
+  return source+' → '+target+(detail.old_title!==detail.new_title?' / '+detail.old_title+' → '+detail.new_title:'')
+ }
+ if(event==='修改计划名称')return [detail.old_title,detail.new_title].join(' → ')
  if(event==='退回修改'&&detail.released_count)return tr(`放行 ${detail.released_count} 行，退回 ${detail.selected_count??0} 行`,`Released ${detail.released_count} lines and returned ${detail.selected_count??0}`)
  if(event==='转交复审'){
   const p=detail.progress

@@ -31,6 +31,7 @@ from ..material_tags import TAG_ORDER
 from ..plan_table import TABLE_WINDOW, table_page
 from ..plans import access as plan_access
 from ..plans.counts import version_counts
+from ..return_feedback import project_rows
 from ..plans import calculation as plan_calculation
 from ..plans import review as plan_review
 from ..review_columns import review_columns
@@ -47,12 +48,15 @@ def review_head(version_id: str, ctx=Depends(context, scope="function")):
     db, user = ctx
     # An already open review tab can detect a handoff without reloading thousands of rows.
     row = db.execute(
-        select(Version.revision, Batch.current_id)
+        select(Version.revision, Batch.current_id, Batch.title, Batch.warehouse)
         .join(Batch, Batch.id == Version.batch_id)
         .where(Version.id == version_id, plan_visibility.visible_batch_filter(db, user))
     ).first()
     demand(row is not None, "没有该计划的访问权限", 403)
-    return {"revision": row.revision, "current_id": row.current_id}
+    # Renames deliberately preserve the line revision. A country correction
+    # can also affect the header of a frozen historical round.
+    return {"revision": row.revision, "current_id": row.current_id,
+            "batch_title": row.title, "batch_warehouse": row.warehouse}
 
 
 @router.get("/versions/{version_id}")
@@ -115,6 +119,8 @@ def get_version(
         **(
             {
                 "batch_current_id": batch.current_id,
+                "batch_title": batch.title,
+                "batch_warehouse": batch.warehouse,
                 "batch_state": batch.state,
                 "batch_updated_at": batch.updated_at,
             }
@@ -258,6 +264,7 @@ def table_rows(version_id: str, window: RowWindow, ctx=Depends(context, scope="f
         indexed = {row["id"]: row for row in version.items if row["id"] in wanted}
         demand(len(indexed) == len(wanted), "所选记录不属于当前版本")
         rows = [indexed[id_] for id_ in window.ids]
+    rows = project_rows(db, version, rows)
     package = db.get(Rule, version.rule_id).package
     return {
         "revision": version.revision,

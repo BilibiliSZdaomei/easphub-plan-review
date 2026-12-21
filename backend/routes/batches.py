@@ -29,6 +29,7 @@ from ..db import (
     Audit,
     Batch,
     PartVolume,
+    Snapshot,
     User,
     Version,
     Warehouse,
@@ -41,6 +42,8 @@ from ..http_compression import PlanReadRoute
 from ..markets import EUROPE, MARKET_NAMES, market_key
 from ..plans import access as plan_access
 from ..plans import drafts as plan_drafts
+from ..plans import market as plan_market
+from ..plans import names as plan_names
 from ..roles import has_role
 
 router = APIRouter()
@@ -97,6 +100,7 @@ def summaries(db,user,ids=None):
                 b, v, owner, warehouse, plan_access.effective_assignment(b, v, assigned)
             ),
             can_delete=plan_bin.can_move(user, b, v),
+            can_rename=plan_names.can_rename(user, b, v),
             _created=v.created_at,
             _submitted=v.submitted_at,
         )
@@ -116,6 +120,26 @@ def summaries(db,user,ids=None):
     return rows
 
 
+class PlanVisibilityRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+    management: bool = False
+    include_labels: bool = False
+
+
+@router.post("/plan-visibility")
+def plan_visibility_check(data: PlanVisibilityRequest, ctx=Depends(context, scope="function")):
+    """Recheck only displayed IDs. Missing, deleted and inaccessible plans are indistinguishable."""
+    db, user = ctx
+    allowed = (plan_bin.management_filter(user) if data.management
+               else plan_visibility.visible_batch_filter(db, user))
+    query = select(Batch.id).where(Batch.id.in_(data.ids), allowed)
+    if data.include_labels:
+        rows = db.execute(query.add_columns(Batch.title, Batch.warehouse)).all()
+        return {"visible_ids": [r.id for r in rows],
+                "labels": {r.id: {"title": r.title, "warehouse": r.warehouse} for r in rows}}
+    return {"visible_ids": db.scalars(query).all()}
+
+
 @router.get("/plan-management")
 def plan_management(ctx=Depends(context, scope="function")):
     return plan_bin.management(*ctx)
@@ -124,6 +148,36 @@ def plan_management(ctx=Depends(context, scope="function")):
 @router.get("/plan-bin")
 def recycled_plans(ctx=Depends(context, scope="function")):
     return plan_bin.list_bin(*ctx)
+
+
+@router.get("/batches/{batch_id}/countries")
+def country_options(batch_id: str, current_id: str, revision: int, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    begin_report_snapshot(db)
+    return plan_market.options(db, user, batch_id, current_id, revision)
+
+
+@router.post("/batches/{batch_id}/country-preview")
+def preview_country(batch_id: str, data: dict, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    begin_report_snapshot(db)
+    return plan_market.candidate(db, user, batch_id, data)[0]
+
+
+@router.post("/batches/{batch_id}/country")
+def change_country(batch_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    begin_report_snapshot(db, will_write=True)
+    return once(db, user, request, data, lambda: plan_market.apply(db, user, batch_id, data),
+                replay_conflicts=True)
+
+
+@router.post("/batches/{batch_id}/rename")
+def rename_plan(batch_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    begin_report_snapshot(db, will_write=True)
+    return once(db, user, request, data, lambda: plan_names.rename(db, user, batch_id, data),
+                replay_conflicts=True)
 
 
 @router.post("/batches/{batch_id}/trash")
@@ -167,7 +221,7 @@ def create_batch(data: dict, request: Request, ctx=Depends(context, scope="funct
         user,
         request,
         data,
-        lambda: plan_access.batch_json(db, plan_drafts.new_batch(db, user, data)),
+        lambda: plan_access.batch_json(db, plan_drafts.new_batch(db, user, data), user),
         on_replay=lambda: scope(user, data.get("warehouse")),
     )
 
@@ -176,7 +230,7 @@ def create_batch(data: dict, request: Request, ctx=Depends(context, scope="funct
 def get_batch(batch_id: str, include_events: bool = True, ctx=Depends(context, scope="function")):
     db, user = ctx
     batch = plan_access.batch_access(db, user, batch_id)
-    result = plan_access.batch_json(db, batch)
+    result = plan_access.batch_json(db, batch, user)
     review_reminders.add_nudge_status(db, user, [result])
     market = db.get(Warehouse, batch.warehouse).market
     result["market_name"] = MARKET_NAMES.get(market_key(market), market)
@@ -195,6 +249,7 @@ def get_batch(batch_id: str, include_events: bool = True, ctx=Depends(context, s
         ).mappings()
     ]
     has_split = any(v["state"] == releases.SPLIT for v in result["versions"])
+    result["can_change_country"] = has_role(user, "ADMIN") or (result["can_rename"] and not has_split)
     result["released_count"] = (
         db.scalar(
             select(func.sum(Audit.detail["released_count"].as_integer())).where(
@@ -354,23 +409,31 @@ def copy_batch(batch_id: str, data: dict, request: Request, ctx=Depends(context,
         demand(v.batch_id == old.id, "请选择本计划的来源版本")
         if "revision" in data:
             demand(data["revision"] == v.revision, "来源计划已更新，请重新打开后复制", 409)
+        source_rows, snapshot_id = v.items, v.snapshot_id
+        if snapshot_id and not snapshot_scope.applicable(
+            db, db.get(Snapshot, snapshot_id, options=[defer(Snapshot.items)]), old.warehouse
+        ):
+            # A frozen source may still point to the former country. Only copy declarations.
+            from ..plans.calculation import active_rule
+            source_rows = plan_market.draft_rows(source_rows, active_rule(db, old.warehouse), snapshot_id, None)
+            snapshot_id = None
         new = plan_drafts.new_batch(
             db,
             user,
             {
                 "warehouse": old.warehouse,
-                "snapshot_id": v.snapshot_id,
+                "snapshot_id": snapshot_id,
                 "title": data.get("title", old.title[:115] + " · 副本"),
                 **{key: data[key] for key in ("replenishment_type", "plan_date") if key in data},
                 "period": data.get("period", old.period),
             },
             copied_from={"source_number": old.number, "source_seq": v.seq, "source_version_id": v.id},
-            source_rows=v.items,
+            source_rows=source_rows,
         )
         nv = db.get(Version, new.current_id)
         if "rule_id" in data:
             demand(nv.rule_id == data["rule_id"], "生效标准已更新，请刷新计划后重试", 409)
-        return plan_access.batch_json(db, new)
+        return plan_access.batch_json(db, new, user)
 
     return once(db, user, request, data, do_copy)
 

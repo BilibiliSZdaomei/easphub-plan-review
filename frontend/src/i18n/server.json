@@ -1,4 +1,10 @@
 {
+  "请刷新计划后再修改名称": "Refresh the plan before renaming it.",
+  "计划名称须为 1 至 120 个字符，不能包含换行或控制字符": "Use 1 to 120 characters without line breaks or control characters.",
+  "只有当前计划负责人或管理员可以修改名称": "Only the current plan owner or an administrator can rename it.",
+  "计划版本已变化，请刷新后再修改名称": "The plan version has changed. Refresh before renaming it.",
+  "计划已提交或已结束，只有管理员可以修改名称": "Only administrators can rename a submitted or closed plan.",
+  "其他人已修改计划名称，请刷新后核对": "The name has changed. Refresh to see the latest name.",
   "仅可禁用当前生效的标准": "Only an active standard can be disabled.",
   "请先发布替代的全欧默认标准": "Publish a replacement Europe-wide default first.",
   "禁用后有仓库缺少可用标准，请先发布上级标准": "Publish a fallback standard first. At least one warehouse would otherwise have no applicable standard.",

@@ -22,12 +22,13 @@ class RowSnapshot:
     _values: dict = field(default_factory=dict)
     _lock: Lock = field(default_factory=Lock)
 
-    def project(self, build):
+    def project(self, build, *, key=None):
         # Concurrent readers of the same revision can arrive on the first page load.
+        key = build if key is None else key
         with self._lock:
-            if build not in self._values:
-                self._values[build] = build(self.rows)
-            return self._values[build]
+            if key not in self._values:
+                self._values[key] = build(self.rows)
+            return self._values[key]
 
 
 class RevisionRows:

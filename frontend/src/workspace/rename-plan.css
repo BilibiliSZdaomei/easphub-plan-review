@@ -1,0 +1,30 @@
+.queue-plan-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.queue-plan-name .row-link { min-width: 0; }
+button.icon-button.plan-rename {
+  flex: none;
+  width: 30px;
+  min-height: 30px;
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--ea-secondary);
+}
+button.icon-button.plan-rename:is(:hover, :focus-visible) {
+  color: var(--ea-action);
+  background: var(--ea-action-soft);
+}
+.plan-identity .heading-inline .plan-rename { margin-inline-start: -5px; }
+.rename-plan-original { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.rename-plan-form label > span { display: flex; justify-content: space-between; align-items: center; }
+.rename-plan-form small { color: var(--ea-secondary); font-size: 13px; font-weight: 400; line-height: 1.55; }
+.rename-plan-form .over-limit, .rename-plan-form label:has([aria-invalid=true]) + small { color: var(--ea-danger); }
+.rename-plan-form input { width: 100%; }
+.rename-plan-form > small { display: block; margin-top: -6px; }
+.bin-rows .bin-plan-actions { display: flex; flex: none; align-items: center; gap: 5px; }
+@media (pointer:coarse) {
+  button.icon-button.plan-rename { width: 42px; min-height: 42px; }
+}

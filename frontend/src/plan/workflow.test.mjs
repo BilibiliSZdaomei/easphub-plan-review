@@ -20,6 +20,20 @@ test('a live tab follows returns, resubmissions and skipped rounds', () => {
     assert.equal(followsWorkflow({ ...open, state }), false)
 })
 
+test('a title or country correction refreshes the selected round without jumping out of history', () => {
+  const open = { id: 'v1', batch_current_id: 'v1', revision: 7, state: 'IN_REVIEW', batch_state: 'IN_REVIEW',
+    batch_title: 'UK order', batch_warehouse: 'UK_MAIN' }
+  const head = { current_id: 'v1', revision: 7, batch_title: 'UK order', batch_warehouse: 'UK_MAIN' }
+  assert.equal(syncTarget(open, head), null)
+  assert.equal(syncTarget(open, { ...head, batch_title: 'Week 52' }), 'v1')
+  assert.equal(syncTarget(open, { ...head, revision: 6 }), null)
+  assert.equal(syncTarget(open, { ...head, current_id: 'v2', batch_title: 'New' }), 'v2')
+  const history = { ...open, batch_current_id: 'v2', state: 'RETURNED' }
+  assert.equal(syncTarget(history, { ...head, current_id: 'v2' }), null)
+  assert.equal(syncTarget(history, { ...head, current_id: 'v2', batch_warehouse: 'ES_NSC' }), 'v1')
+  assert.equal(syncTarget({ ...open, state: 'APPROVED' }, { ...head, batch_title: 'New' }), 'v1')
+})
+
 test('only another reviewer can claim a current submitted round', () => {
   assert.equal(reviewAccess(unclaimed, 'anna', true).canClaim, true)
   assert.equal(reviewAccess(unclaimed, 'planner', true).canClaim, false)

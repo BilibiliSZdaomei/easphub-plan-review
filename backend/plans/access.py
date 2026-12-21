@@ -12,8 +12,10 @@ from ..exceptions import demand
 from ..periods import period_info
 from ..plan_visibility import TRASHED, visible_batch_filter
 from ..review_recipients import eligible_reviewer, prior_owners
-from ..version_rows import hydrate_read_rows
+from ..return_feedback import project_rows
+from ..version_rows import hydrate_read_rows, read_snapshot
 from .counts import summary, version_counts
+from .names import can_rename
 
 
 def batch_access(db, user, batch_id):
@@ -61,6 +63,13 @@ def reopen_legacy_rejections(batch, version):
     set_committed_value(version, "row_counts", summary(rows))
 
 
+def project_feedback(db, version):
+    if version.seq > 1:
+        rows = project_rows(db, version, version.items, snapshot=read_snapshot(db, version))
+        if rows is not version.items:
+            set_committed_value(version, "items", rows)
+
+
 def read_projection(db, user, version_id, *, rows):
     """Authorize a read without fetching the plan body, timestamps or summary."""
     begin_report_snapshot(db)
@@ -84,6 +93,7 @@ def read_projection(db, user, version_id, *, rows):
     if rows:
         hydrate_read_rows(db, [version])
         reopen_legacy_rejections(batch, version)
+        project_feedback(db, version)
     return batch, version
 
 
@@ -98,6 +108,8 @@ def version_access(db, user, version_id, lock=True, *, reuse_rows=False):
     if reuse_rows:
         hydrate_read_rows(db, [version], locked=lock)
     reopen_legacy_rejections(batch, version)
+    if not lock:
+        project_feedback(db, version)
     return batch, version
 
 
@@ -112,19 +124,22 @@ def editable(user, batch, version, revision):
     demand(revision == version.revision, "计划已被其他页面更新，请刷新后比较修改", 409)
 
 
-def batch_json(db, batch):
+def batch_json(db, batch, user=None):
     version = db.scalar(
         select(Version)
         .options(defer(Version.items))
         .where(Version.batch_id == batch.id, Version.id == batch.current_id)
     )
-    return batch_summary(
+    result = batch_summary(
         batch,
         version,
         db.get(User, batch.owner).name,
         db.get(Warehouse, batch.warehouse).name,
         assignment(db, batch, version),
     )
+    if user is not None:
+        result["can_rename"] = can_rename(user, batch, version)
+    return result
 
 
 def batch_summary(batch, version, owner_name, warehouse_name, reviewer):

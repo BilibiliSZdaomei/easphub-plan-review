@@ -264,7 +264,8 @@ def add_items(db, user, version_id, data):
             inp["reference_origin"] = "planner"
         require_current_sales(inp, rule.package)
         rows.append(
-            {"id": uid(), "input": inp, "result": plan_result(inp, rule, ver.snapshot_id), "decision": None}
+            {"id": uid(), "input": inp, "result": plan_result(inp, rule, ver.snapshot_id), "decision": None,
+             **({"return_feedback": None} if ver.seq > 1 else {})}
         )
         codes.add(code)
     from .quantities import restore_baselines

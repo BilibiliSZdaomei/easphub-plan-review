@@ -73,6 +73,8 @@ export default function ItemDrawer({
   const revision = row.quantity_revision
   const returning = !!revision?.history?.length
   const prior = row.previous_decision
+  const history = row.return_feedback
+  const recent = !history || history.seq === ver.seq - 1
   const canAdopt = returning && row.return_requested && (prior?.adjusted_plan != null || prior?.adjusted_air != null)
   const initial = {
     sea_plan_qty: i.sea_plan_qty ?? '',
@@ -209,6 +211,17 @@ export default function ItemDrawer({
                 </>
               )}
             </div>
+            {history && (
+              <div className="advice-box feedback-detail">
+                <strong>
+                  {[tr('历史退回意见', 'Prior return feedback'), 'V' + history.seq, history.reviewer_name,
+                    history.reviewed_at && date(history.reviewed_at)].filter(Boolean).join(' · ')}
+                </strong>
+                {history.reason_code && <p>{reasonLabel(history.reason_code)}</p>}
+                {history.reason && <p>{history.reason}</p>}
+                {recent && prior && <SavedTrial decision={prior} />}
+              </div>
+            )}
             <RowEvidence row={row} />
             <DmsReference key={ver.id + '/' + row.id} version={ver.id} rowId={row.id} />
             <PartService key={ver.id + row.id} version={ver.id} rowId={row.id} warehouse={warehouse} />
@@ -502,10 +515,10 @@ export default function ItemDrawer({
                 )}
               </div>
             )}
-            {row.return_requested && row.return_reason && (
-              <Notice message={systemText('本行退回原因 · ') + row.return_reason} />
+            {row.return_requested && row.return_reason && row.return_reason !== history?.reason && (
+              <Notice raw message={systemText('本行退回原因 · ') + row.return_reason} />
             )}
-            {editable && row.previous_decision && (
+            {editable && row.previous_decision && (!history || (!recent && row.return_requested)) && (
               <details className="adjustment">
                 <summary>{systemText('上版复审意见')}</summary>
                 <Badge value={row.previous_decision.status} />

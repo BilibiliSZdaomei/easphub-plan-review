@@ -15,7 +15,7 @@ export default function ActionDialog({
   onClose,
   onConfirm,
 }: {
-  ver: { id: string; revision: number }
+  ver: { id: string; revision: number; feedback_counts?: { rejection_notes: number } }
   splitCount: number
   kind: string
   reviewMeta: any
@@ -197,6 +197,12 @@ export default function ActionDialog({
                       'Return this version for changes. No lines will be released by this action.',
                     )}
               </p>
+            )}
+            {kind === 'return' && !isSplit && ver.feedback_counts?.rejection_notes === 0 && (
+              <Notice raw message={tr(
+                '本次没有新增逐行退回意见。请在整份计划备注中说明修改要求，已有的历史意见会标明来源。',
+                'No new line-level return notes. Describe the requested changes below. Earlier feedback will show its source.',
+              )} />
             )}
             {isSplit &&
               (!split ? (

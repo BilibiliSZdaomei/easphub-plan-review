@@ -159,6 +159,9 @@ def prepare_plan_import(db, batch, ver, j, result, data):
         for key in ("quantity_revision", "return_requested", "return_reason", "previous_decision"):
             if old.get(key):
                 row[key] = old[key]
+        # Only trust the existing server-side row, never worksheet feedback cells.
+        if "return_feedback" in old or (not old and ver.seq > 1):
+            row["return_feedback"] = old.get("return_feedback")
         rows.append(row)
     if returned:
         restore_baselines(ver, rows)

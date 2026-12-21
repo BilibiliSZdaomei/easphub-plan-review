@@ -1,0 +1,45 @@
+button.text-button.change-country {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--ea-action);
+  vertical-align: middle;
+}
+button.text-button.change-country:is(:hover, :focus-visible) { background: var(--ea-action-soft); }
+.country-origin, .country-impact { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.country-origin { margin-bottom: 16px; }
+.country-form small, .country-origin span {
+  display: block;
+  line-height: 1.55;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ea-secondary);
+}
+.country-form select { width: 100%; }
+.country-impact {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--ea-action-soft);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.country-impact .country-warning { font-weight: 600; }
+.country-form label.country-title {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 16px 0 0;
+  overflow-wrap: anywhere;
+}
+.country-title input[type=checkbox] { width: 16px; height: 16px; flex: none; margin: 3px 0; }
+@media (max-width:620px) {
+  .bin-rows li:has(.change-country) { flex-wrap: wrap; }
+  .bin-rows .bin-plan-actions:has(.change-country) { margin-inline-start: auto; }
+  button.text-button.change-country { min-height: 34px; }
+}

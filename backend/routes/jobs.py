@@ -289,7 +289,8 @@ def template(
                 layout = companion.payload
             plan_items = version.items if version_id else []
             try:
-                ref = catalog_reference(db, plan_items, batch.warehouse if version_id else warehouse, package)
+                ref = catalog_reference(db, plan_items, batch.warehouse if version_id else warehouse, package,
+                                        batch_id=batch.id if version_id else None)
                 source = catalog_source(db, ref, FILES, plan_items)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
@@ -360,6 +361,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
     begin_report_snapshot(db, will_write=True)
     batch, ver = plan_access.version_access(db, user, data.get("version_id"))
     from ..table_query import COLUMNS, query_items
+    from ..return_feedback import project_rows
 
     def do():
         filtered = data.get("scope") == "filtered"
@@ -368,7 +370,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
         direction = data.get("sort_direction", "asc")
         rule = db.get(Rule, ver.rule_id)
         rows = query_items(
-            ver.items,
+            project_rows(db, ver, ver.items),
             data.get("q", "") if filtered else "",
             data.get("filter", "all") if filtered else "all",
             data.get("column_filters", {}) if filtered else {},
@@ -446,7 +448,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
         if rule.package.get("model") == "V4":
             from ..plan_values import export_reference, reference
             from ..plan_reference_excel import catalog_reference
-            job.payload["catalog"] = catalog_reference(db, ver.items, batch.warehouse, rule.package)
+            job.payload["catalog"] = catalog_reference(db, ver.items, batch.warehouse, rule.package, batch_id=batch.id)
             job.payload["plan_reference"] = export_reference(rows, reference(db, rule.package.get("v4_source")))
         if ver.state == "RETURNED":
             returned = db.scalar(

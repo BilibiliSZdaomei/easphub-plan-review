@@ -56,6 +56,7 @@ export function PlanFilters({ owner, tabs, groups, reviewing, selected, busy, on
   const primary = [
     'all',
     reviewing ? 'pending' : options.some((t) => t.key === 'returned') ? 'returned' : 'unexplained',
+    'feedback',
     'attention',
   ]
   const [category, stage] = selected.split('/')

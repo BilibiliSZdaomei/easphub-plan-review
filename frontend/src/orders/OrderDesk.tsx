@@ -1,5 +1,6 @@
 import { ArrowLeft, ChevronRight, ClipboardList, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { usePlanVisibility } from '../plan/usePlanVisibility'
 import { api, BASE, formatReviewTime } from '../api'
 import { getLanguage, tr, warehouseName } from '../i18n'
 import FileDownloadLink from '../FileDownloadLink'
@@ -58,7 +59,11 @@ function PendingFile({ id, totals, version }: { id: string; totals: OrderSummary
 }
 
 type Group = 'pending' | 'unknown' | 'all'
-function PlanList({ plans, open }: { plans: BatchSummary[]; open: (id: string) => void }) {
+function PlanList({ plans, open, onLost }: {
+  plans: BatchSummary[]
+  open: (id: string) => void
+  onLost?: (missing: Set<string>) => void
+}) {
   const released = plans.filter((p): p is BatchSummary & { orders: OrderSummary } => !!p.orders)
   const [filter, setFilter] = useState<Group>(() =>
     released.some((p) => pending(p.orders))
@@ -87,6 +92,7 @@ function PlanList({ plans, open }: { plans: BatchSummary[]; open: (id: string) =
       ({ orders: c }) => key === 'all' || (key === 'unknown' ? c.unknown + c.invalid : pending(c)) > 0,
     )
   const visible = matches(filter)
+  usePlanVisibility(onLost ? visible.slice(0, limit).map(p => p.id) : [], missing => onLost?.(missing))
   return (
     <>
       <div className="od-toolbar">
@@ -203,6 +209,20 @@ export default function OrderDesk({ plans:given, loadAll, batch, version, close,
   const [editing, setEditing] = useState(false)
   const lock = useRef(false)
   const endpoint = '/batches/' + id + '/orders'
+  function removePlans(missing: Set<string>) {
+    setOrderPlans(rows => rows?.filter(p => !missing.has(p.id)))
+    setStep(i => i + 1)
+    changed()
+  }
+  usePlanVisibility(loadAll && id ? [id] : [], missing => {
+    setReport(null)
+    setId('')
+    setVid('')
+    setEditing(false)
+    setNote('')
+    setError(tr('计划已移入回收站或你已无权查看。', 'This plan was removed or you no longer have access.'))
+    removePlans(missing)
+  })
   useEffect(()=>{
     if(!loadAll)return
     const ctrl=new AbortController()
@@ -276,7 +296,7 @@ export default function OrderDesk({ plans:given, loadAll, batch, version, close,
         {loadAll&&!id&&!plans&&!error&&<p>{tr('读取中…','Loading…')}</p>}
         {plans && (
           <div hidden={!!id}>
-            <PlanList plans={plans} open={show} />
+            <PlanList plans={plans} open={show} onLost={loadAll && !id ? removePlans : undefined} />
           </div>
         )}
         {id && (

@@ -1,6 +1,7 @@
 import {
   ArrowRight,
   CalendarRange,
+  ListChecks,
   RotateCcw,
   Warehouse as WarehouseIcon,
   ChartColumn,
@@ -20,6 +21,8 @@ import './home.css'
 import { MotionGroup } from '../MotionGroup'
 import PageNavigator from '../PageNavigator'
 import { DeletePlanButton, PlanBin, PlanConfirmation } from './PlanBin'
+import { usePlanVisibility } from '../plan/usePlanVisibility'
+import { RenameButton, RenamePlan } from './RenamePlan'
 import OrderDesk, { OrderLink } from '../orders/OrderDesk'
 
 import { PlannerMetric } from './PlannerMetric'
@@ -71,10 +74,17 @@ export default function PlanQueue({
 }: Props) {
   const { filters, change, clearScope, clearFilters } = queue
   const [files, setFiles] = useState(false)
-  const [bin, setBin] = useState(false)
+  const [bin, setBin] = useState<'manage' | 'trash' | null>(null)
+  const [renaming, setRenaming] = useState<BatchSummary | null>(null)
   const [ordering, setOrdering] = useState<string | null>(null)
   const due = pageData?.due||0
   const [removing, setRemoving] = useState<BatchSummary | null>(null)
+  const activePlan = renaming || removing
+  usePlanVisibility(activePlan ? [activePlan.id] : [], () => {
+    setRenaming(null)
+    setRemoving(null)
+    void load(true)
+  })
   const toolbar = useRef<HTMLDivElement>(null)
   const admin = user.roles.includes('ADMIN')
   const { category, scopeOwner, scopeWarehouse, scopePeriod, fromDay, toDay, search, state } = filters
@@ -98,7 +108,7 @@ export default function PlanQueue({
     () => collectQueue({ filters, user, view, planner, reviewer, batches, pageData }),
     [filters, user, view, planner, reviewer, batches, pageData, language],
   )
-  const showResults = showApproval && !files && !bin && ordering === null && !removing && planner && view !== 'history' && !refresh
+  const showResults = showApproval && !files && !bin && !renaming && ordering === null && !removing && planner && view !== 'history' && !refresh
   usePlannerApproval(user.id, showResults ? pagination.rows : null, notify)
 
   // The inbox also refreshes when returning to a tab. Re-read a stale queue once per result.
@@ -207,8 +217,13 @@ export default function PlanQueue({
               <ShoppingCart size={16} />{tr('待下单', 'To order')}{due > 0 && <b>{due}</b>}
             </button>
           )}
+          {admin && (
+            <button className="secondary plan-bin-open" onClick={() => setBin('manage')}>
+              <ListChecks size={16} />{tr('管理全部计划', 'Manage all plans')}
+            </button>
+          )}
           {planner && (
-            <button className="secondary plan-bin-open" onClick={() => setBin(true)}>
+            <button className="secondary plan-bin-open" onClick={() => setBin('trash')}>
               <Trash2 size={15} />{tr('回收站', 'Recycle bin')}
             </button>
           )}
@@ -318,15 +333,18 @@ export default function PlanQueue({
                       <Fragment key={b.id}>
                         <tr className={expanded ? 'overview-selected' : undefined}>
                           <td>
-                            <button
-                              id={'plan-title-' + b.id}
-                              className="row-link"
-                              onPointerEnter={preparePlanView}
-                              onFocus={preparePlanView}
-                              onClick={() => openBatch(b.id)}
-                            >
-                              {b.title}
-                            </button>
+                            <div className="queue-plan-name">
+                              <button
+                                id={'plan-title-' + b.id}
+                                className="row-link"
+                                onPointerEnter={preparePlanView}
+                                onFocus={preparePlanView}
+                                onClick={() => openBatch(b.id)}
+                              >
+                                {b.title}
+                              </button>
+                              {b.can_rename && <RenameButton plan={b} open={() => setRenaming(b)} />}
+                            </div>
                             <small>
                               <WarehouseLabel code={b.warehouse} name={b.warehouse_name} /> <span>·</span>{' '}
                               {b.owner !== user.id && <>{b.owner_name} <span>·</span>{' '}</>}
@@ -493,7 +511,9 @@ export default function PlanQueue({
         openPlan={(id, round) => {if (openBatch(id, false, { section: 'round', round, files: true })) setFiles(false)}} />}
       {ordering !== null && <OrderDesk loadAll batch={ordering}
         close={() => setOrdering(null)} changed={() => void load(false)} />}
-      {bin && <PlanBin admin={admin} notify={notify} close={() => setBin(false)} refresh={() => void load(true)} />}
+      {bin && <PlanBin admin={admin} manageFirst={bin === 'manage'} notify={notify} close={() => setBin(null)} refresh={() => void load(true)} />}
+      {renaming && <RenamePlan plan={renaming} notify={notify} close={() => setRenaming(null)}
+        saved={() => void load(true)} refresh={() => void load(true)} />}
       {removing && <PlanConfirmation action={{ kind: 'move', plan: removing }} admin={admin}
         notify={notify} close={() => setRemoving(null)} refresh={() => void load(true)} />}
     </>

@@ -6,6 +6,7 @@ export type BatchSummary = {
   owner: string
   owner_name: string
   can_delete: boolean
+  can_rename: boolean
   title: string
   number: string
   warehouse: string

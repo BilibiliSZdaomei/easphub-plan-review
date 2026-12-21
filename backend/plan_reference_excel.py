@@ -10,13 +10,15 @@ from . import catalog_transfer, reference_archive, v4_sources as vs
 from .plan_values import export_reference, template_source
 
 
-def catalog_reference(db, rows, warehouse, package):
+def catalog_reference(db, rows, warehouse, package, *, batch_id=None):
     """Freeze a trusted file identity, never an upload path or a filtered item set."""
     from .models import Job
     digest = vs.resolved_digest(db, package.get("v4_source"))
     result = {"standard": digest}
     ref = next((r["input"]["reference_book"] for r in rows if r["input"].get("reference_book")), None)
     if ref:
+        from .plan_sources import workbook_scope
+        warehouse = workbook_scope(db, warehouse, batch_id, ref["job_id"])
         saved = db.execute(select(Job.payload, Job.result["file_hash"].as_string()).where(
             Job.id == ref["job_id"], Job.kind == "import", Job.warehouse == warehouse,
             Job.committed_id.is_not(None))).first()

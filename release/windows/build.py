@@ -146,7 +146,8 @@ def build(args):
                     add_file(z, path, 'runtime/Lib/site-packages/'+entry.as_posix())
             for file in ('alembic.ini', 'frontend/package.json', 'deploy/warehouses.example.json', 'scripts/prepare_desktop.py',
                          'scripts/bootstrap.py', 'scripts/restore_accounts.py', 'scripts/initialize_classification_catalogs.py',
-                         'scripts/import_v4_reference.py', 'scripts/import_part_volumes.py'):
+                         'scripts/import_v4_reference.py', 'scripts/import_part_volumes.py',
+                         'scripts/check_return_feedback.py'):
                 add_file(z, source/file, file)
             for path in sorted((source/'backend').rglob('*.py')):
                 add_file(z,path,path.relative_to(source))

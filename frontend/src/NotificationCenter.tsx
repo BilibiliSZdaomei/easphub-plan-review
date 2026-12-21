@@ -1,4 +1,5 @@
 import { MotionGroup } from './MotionGroup'
+import { usePlanVisibility } from './plan/usePlanVisibility'
 import MailDeliveryStatus from './MailDeliveryStatus'
 import {systemText,tr,warehouseName,getLanguage} from './i18n'
 import {useCallback,useEffect,useRef,useState} from 'react'
@@ -94,6 +95,10 @@ export default function NotificationCenter({filters,onFilter,warehouses,onOpen,o
    setError(e.message);return 'error'
   }finally{if(request===seq.current){reading.current=false;setLoading(false)}}
  },[tab,kind,warehouse,page])
+ usePlanVisibility(data?.items.map(n => n.batch_id) ?? [], missing => {
+   setData(old => old && ({ ...old, items: old.items.filter(n => !missing.has(n.batch_id)) }))
+   void load(true)
+ })
  useEffect(()=>{
   setData(null);load()
   const refresh=()=>{if(document.visibilityState==='visible'&&!writeLock.current&&!reading.current)load(true)}

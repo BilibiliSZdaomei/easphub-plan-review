@@ -1,5 +1,6 @@
 """Rebuild an editable business sheet from the selected version and its upload's visual layout."""
 from copy import copy
+from .return_feedback import history_label, note as feedback_note, review_note
 from dataclasses import dataclass
 from datetime import date, datetime
 from functools import lru_cache
@@ -73,6 +74,9 @@ def export_layout_reference(db, version, warehouse, snapshot, snapshot_rows=None
     if snapshot and snapshot.warehouse is None and job_id==snapshot.source_id:
         from .markets import EUROPE
         warehouse=EUROPE
+    else:
+        from .plan_sources import workbook_scope
+        warehouse = workbook_scope(db, warehouse, getattr(version, 'batch_id', None), job_id)
     job = db.execute(select(Job.payload, Job.result['file_hash'].as_string()).where(
         Job.id == job_id, Job.warehouse == warehouse, Job.kind == 'import', Job.committed_id.is_not(None))).first()
     if not job or (digest and digest != job[1]):
@@ -362,6 +366,9 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         width=26 if key=='plan_outcome' or key.startswith('historical_') else 20
         display_columns.append(Column(len(display_columns)+1,key,title,style_source.header_style,(),width,False))
     # Keep all imported cells and versioned formulas at their original positions.
+    if any(row.get('return_feedback') for row in payload['items']):
+        display_columns.append(Column(len(display_columns)+1, 'feedback_history', '历史退回意见（含来源）',
+                                      style_source.header_style, (), 52, False))
     display_columns.append(Column(len(display_columns)+1, 'material_tags', '特殊物料标签',
                                   style_source.header_style, (), 36, False))
     outcomes={key for key,_ in outcome_columns}
@@ -385,8 +392,8 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
         elif kind != 'v4' and key == 'adjusted_plan':
             cell.comment = Comment('调整后的海运数量。计划员重新导入时，选择“采用全部调整量”或逐行勾选后，才会更新正式海运计划。\nRevised sea quantity. Choose the revisions to apply when reimporting the plan.', '计划审核')
         elif kind == 'v4' and key == 'review_note':
-            cell.comment = Comment('显示本行的复审备注。没有新备注时，保留上轮退回原因。修改此列不会更新复审记录。\n'
-                                   'Review note or previous return reason. Edits are ignored on import.', '计划审核')
+            cell.comment = Comment('本行尚未复审时可参考历史退回意见，来源另列。已有新决定时仅显示对应意见。修改此列不会更新复审记录。\n'
+                                   'Prior feedback is shown only while pending. Edits are ignored on import.', '计划审核')
         elif key == 'material_tags':
             cell.comment = Comment('本版物料名称下的特殊标签，多个标签用顿号分隔。可用文本筛选中的“包含”查找单个标签。空白表示无标签。','计划审核')
         elif notes.get(key): cell.comment=Comment(notes[key],'计划审核')
@@ -548,11 +555,18 @@ def add_business_sheet(wb, payload, files, columns, ws, calc, caches, v3, v2, li
             elif key in outcomes:
                 # Frozen version dispositions must not change when someone edits a requested quantity in Excel.
                 literal(cell,audit.value,key!='plan_outcome')
+            elif key=='feedback_history':
+                history = row.get('return_feedback')
+                if history:
+                    literal(cell, history_label(history) + ' · ' + feedback_note(history))
             elif key=='review_note':
-                note = (row.get('decision') or {}).get('reason')
-                literal(cell, note or row.get('return_reason'))
-                if kind == 'v4' and not note and row.get('return_reason'):
-                    cell.comment = Comment('上轮退回原因 / Previous return reason', '计划审核')
+                value = review_note(row)
+                literal(cell, value)
+                if value and not row.get('decision'):
+                    history = row.get('return_feedback')
+                    origin = history_label(history) if history and feedback_note(history) == value else ''
+                    label = '上轮退回原因' if row.get('return_reason') else '历史退回意见'
+                    cell.comment = Comment(f'{label} {origin} / Previous return reason', '计划审核')
             elif audit is not None and (audit.data_type=='f' or key in results):
                 link(cell,audit,main_cache,ws_cache.get(audit.coordinate,audit.value))
             elif key in ('adjusted_plan','adjusted_decision'):

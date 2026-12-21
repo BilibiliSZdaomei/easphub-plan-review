@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { usePlanVisibility } from '../plan/usePlanVisibility'
 import {useLanguage, warehouseName} from '../i18n'
 import type {QueueFilters} from './useQueueFilters'
 export type QueuePage={rows:BatchSummary[];counts:Record<string,number>;total:number;due:number;
@@ -111,6 +112,23 @@ export function useWorkspaceData(
     },
     [fail, ready, refreshInbox, query, language],
   )
+
+  const watched = userId ? [
+    ...(listVisible ? batches.map(b => b.id) : []),
+    ...(inboxPreview?.items.map(item => item.batch_id) ?? []),
+  ] : []
+  usePlanVisibility(watched, missing => {
+    if (!missing.size) {
+      void load(false, true)
+      return
+    }
+    setInboxPreview(old => old && ({ ...old, items: old.items.filter(n => !missing.has(n.batch_id)) }))
+    if (listVisible) {
+      setBatches(rows => rows.filter(b => !missing.has(b.id)))
+      setPageData(old => old && ({ ...old, rows: old.rows.filter(b => !missing.has(b.id)) }))
+      void load(true)
+    } else void refreshInbox()
+  }, { labels: listVisible ? batches : [] })
 
   const cancel = useCallback(() => {
     plans.current?.abort()
