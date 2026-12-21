@@ -28,6 +28,10 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 from backend.api import app
+from backend.markets import MARKET_NAMES, warehouse_config
+catalog = warehouse_config()
+assert [w["market"] for w in catalog] == list(MARKET_NAMES)
+assert {"code": "HU_MAIN", "market": "HU", "name": "匈牙利中心仓"} in catalog
 from backend.template_assets import dated_v3_template, WORKBOOK_TEMPLATES
 ui=json.loads(Path("frontend/dist/app-build.json").read_text())
 if (app.version,ui["version"],ui["base_path"],ui["review_model"]) != (sys.argv[1],sys.argv[1],"/apps/plan-review","V4"):

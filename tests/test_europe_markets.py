@@ -28,13 +28,13 @@ def results_file(client, version):
     return load_workbook(BytesIO(client.get(done['download_url']).content), data_only=True), done['filename']
 
 
-def test_v2_workflow_for_all_ten_markets(clients):
+def test_v2_workflow_for_all_markets(clients):
     uk, reviewer, steward, spain = clients
     with TestClient(app) as planner:
         auth = ok(planner.post(P+'/sessions', json={'username':'europe_planner','password':DEMO_PASSWORD}))
         planner.headers['X-CSRF-Token'] = auth['csrf']
         warehouses = ok(planner.get(P+'/warehouses'))
-        assert [w['market'] for w in warehouses] == ['NL','UK','DE','IT','FR','ES','PL','CH','SE','UZ']
+        assert [w['market'] for w in warehouses] == ['NL','UK','HU','DE','IT','FR','ES','PL','CH','SE','UZ']
         assert {w['market_name'] for w in warehouses} == set(MARKET_NAMES.values())
         book = load_workbook(BytesIO(steward.get(P+'/template?kind=v2').content))
         sheet = book['审核表']
@@ -103,7 +103,7 @@ def test_market_and_warehouse_rule_override(clients):
         assert coverage=={**initial['coverage'],'DE_NSC':rule['id']}
 
 
-def test_europe_publication_requires_all_ten_warehouses_and_excludes_other_markets(clients):
+def test_europe_publication_requires_all_warehouses_and_excludes_other_markets(clients):
     _, reviewer, _, _ = clients
     with SessionLocal.begin() as db:
         db.add(Warehouse(code='EXTERNAL',name='区域外测试仓',market='EXT'))
@@ -116,7 +116,7 @@ def test_europe_publication_requires_all_ten_warehouses_and_excludes_other_marke
     with SessionLocal.begin() as db:
         account=db.scalar(select(User).where(User.username=='test_reviewer'))
         full=list(account.warehouses)
-        account.warehouses=[w for w in full if w!='UZ_NSC']
+        account.warehouses=[w for w in full if w!='HU_MAIN']
     assert post(reviewer,path+'/publish',publish).status_code==403
     with SessionLocal.begin() as db:
         db.get(User,account.id).warehouses=full
@@ -140,7 +140,7 @@ def test_existing_demo_upgrade_preserves_history_and_restricted_users(clients):
         seed_demo(db)
     with SessionLocal.begin() as db:
         seed_demo(db)
-        assert db.query(Batch).count()==2 and db.query(Snapshot).count()==10
+        assert db.query(Batch).count()==2 and db.query(Snapshot).count()==len(warehouse_config())
         assert db.get(User,reviewer.id).warehouses==['UK_MAIN']
         assert db.query(Rule).filter_by(scope_code=EUROPE,active=True).count()==1
         assert not db.get(Rule,old.id).active
@@ -159,10 +159,10 @@ def test_existing_installation_extends_without_demo_records(test_database_path):
         extend_markets('manager','wrong',warehouse_config())
     first=extend_markets('manager',password,warehouse_config())
     second=extend_markets('manager',password,warehouse_config())
-    assert len(first['added'])==9 and second['added']==[]
+    assert len(first['added'])==len(warehouse_config())-1 and second['added']==[]
     assert second['europe_rule_state']=='PUBLISHED'
     with SessionLocal.begin() as db:
-        assert db.query(Warehouse).count()==10 and db.get(Warehouse,'UK_MAIN') is None
+        assert db.query(Warehouse).count()==len(warehouse_config()) and db.get(Warehouse,'UK_MAIN') is None
         assert db.get(Warehouse,'UK-CUSTOM').name=='现有英国仓'
         assert db.query(User).count()==1 and db.query(Snapshot).count()==0 and db.query(Batch).count()==0
         assert db.query(Rule).count()==2

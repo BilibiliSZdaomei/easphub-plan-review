@@ -92,8 +92,9 @@ def test_contract_and_export(monkeypatch):
         assert data["scope"] == ("stock" if code in ("GB", "UK", "NL", "UZ") else "combined")
         assert data["export_url"].startswith("/internal/ffr/export.csv?")
         assert "sku=00042%2B+%2F%26" in data["export_url"]
-    with pytest.raises(fulfillment.Unavailable, match="unmapped"):
-        fulfillment.lookup("XX", "123")
+    for code in ("HU", "XX"):
+        with pytest.raises(fulfillment.Unavailable, match="unmapped"):
+            fulfillment.lookup(code, "123")
     with pytest.raises(fulfillment.Unavailable, match="incompatible"):
         fulfillment.lookup("GB", "123", "20261214T000000Z_000000000000")
     original = result({"country": "英国", "sku": "123"})

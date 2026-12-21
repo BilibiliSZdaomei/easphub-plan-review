@@ -11,7 +11,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .markets import MARKET_NAMES, market_key
 
-LEDGERS = {**MARKET_NAMES, "UZ": "乌兹"}
+# Plan markets can precede their supply ledgers. Only query markets supported by plan-evidence.
+LEDGERS = {code: MARKET_NAMES[code] for code in ("NL", "UK", "DE", "IT", "FR", "ES", "PL", "CH", "SE")}
+LEDGERS["UZ"] = "乌兹"
 MAX_BYTES = 256 * 1024
 TIMEOUT = 4
 

@@ -92,7 +92,7 @@ EVENT_COPY = {
 COUNTRIES = {
     'NL': 'Netherlands', 'UK': 'United Kingdom', 'DE': 'Germany', 'IT': 'Italy',
     'FR': 'France', 'ES': 'Spain', 'PL': 'Poland', 'CH': 'Switzerland',
-    'SE': 'Sweden', 'UZ': 'Uzbekistan',
+    'SE': 'Sweden', 'UZ': 'Uzbekistan', 'HU': 'Hungary',
 }
 
 

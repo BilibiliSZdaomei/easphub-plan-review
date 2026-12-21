@@ -56,7 +56,7 @@ def test_catalog_search_export_and_change_details_across_pages(clients):
     summary = post(admin, path+'/impact', {'revision': revision}).json()
     assert summary['sheets']['fluids'] == {'before':61,'after':35,'added':1,'updated':1,'removed':27}
     markets = admin.get(P+'/warehouses').json()
-    assert [w['market'] for w in markets] == ['NL','UK','DE','IT','FR','ES','PL','CH','SE','UZ']
+    assert [w['market'] for w in markets] == ['NL','UK','HU','DE','IT','FR','ES','PL','CH','SE','UZ']
     assert summary['warehouses'] == [w['code'] for w in markets]
     url = P+path+'/impact/fluids'
     params = {'change':'removed','revision':revision,'page_size':25}

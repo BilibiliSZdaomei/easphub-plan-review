@@ -11,6 +11,7 @@ from .db import init_db, transaction
 from .http_runtime import install_http, mount_ui
 from .jobs import start_workers
 from .mail_delivery import router as mail_router
+from .market_upgrade import register_hungary
 from .plan_table import TABLE_WINDOW as TABLE_WINDOW
 from .routes import accounts, batches, dms, fulfillment, health, history, jobs, notifications, orders, review, session, table
 from .routes import storage_admin
@@ -20,6 +21,8 @@ from .settings import API_PREFIX, BASE_PATH, DEMO, DEPLOY_ENV
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    with transaction() as db:
+        register_hungary(db)
     if DEMO:
         from .demo import seed_demo
 
@@ -49,7 +52,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(
         title="计划审核",
-        version="2.9.13",
+        version="2.9.14",
         lifespan=lifespan,
         docs_url=BASE_PATH + "/api/docs" if DEPLOY_ENV == "local" else None,
         openapi_url=BASE_PATH + "/api/openapi.json",
