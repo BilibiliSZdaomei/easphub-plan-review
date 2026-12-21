@@ -74,6 +74,9 @@ def export_layout_reference(db, version, warehouse, snapshot, snapshot_rows=None
     if snapshot and snapshot.warehouse is None and job_id==snapshot.source_id:
         from .markets import EUROPE
         warehouse=EUROPE
+    else:
+        from .plan_sources import workbook_scope
+        warehouse = workbook_scope(db, warehouse, getattr(version, 'batch_id', None), job_id)
     job = db.execute(select(Job.payload, Job.result['file_hash'].as_string()).where(
         Job.id == job_id, Job.warehouse == warehouse, Job.kind == 'import', Job.committed_id.is_not(None))).first()
     if not job or (digest and digest != job[1]):

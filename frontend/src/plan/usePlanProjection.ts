@@ -100,6 +100,7 @@ export function usePlanProjection({
         summary.current_id !== version.batch_current_id ||
         summary.state !== version.batch_state ||
         summary.updated_at !== version.batch_updated_at ||
+        (version.batch_warehouse !== undefined && version.batch_warehouse !== summary.warehouse) ||
         (version.batch_title !== undefined && version.batch_title !== summary.title)
       ) {
         summary = await api(overview, undefined, 'GET', undefined, signal)

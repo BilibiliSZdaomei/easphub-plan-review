@@ -9,6 +9,7 @@ import SearchField from '../SearchField'
 import { planPage, planSearch } from './planSearch'
 import type { BatchSummary } from './types'
 import { RenameButton, RenamePlan } from './RenamePlan'
+import { ChangeCountry, CountryButton } from './ChangeCountry'
 import './plan-bin.css'
 
 type Header = Pick<BatchSummary, 'id' | 'title' | 'number' | 'period' | 'warehouse' | 'warehouse_name' | 'owner_name' | 'state'>
@@ -109,6 +110,7 @@ export function PlanConfirmation({ action, admin, notify, refresh, close }: Prop
 export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & { manageFirst: boolean }) {
   const [manage, setManage] = useState(admin && manageFirst)
   const [renaming, setRenaming] = useState<Active | null>(null)
+  const [moving, setMoving] = useState<Active | null>(null)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [bin, setBin] = useState<Bin | null>(null)
@@ -213,6 +215,7 @@ export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & 
                         <ArchiveRestore size={16} />{restoring === plan.id ? tr('恢复中…', 'Restoring…') : tr('恢复', 'Restore')}
                       </button>
                     ) : <div className="bin-plan-actions">
+                      <CountryButton plan={plan} open={() => setMoving(plan)} />
                       <RenameButton plan={plan} open={() => setRenaming(plan)} />
                       <DeletePlanButton plan={plan} onClick={() => setAction({ kind: 'move', plan })} />
                     </div>}
@@ -227,6 +230,8 @@ export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & 
           ) : <Empty title={search.trim() ? tr('没有匹配的计划', 'No matching plans') :
             manage ? tr('暂无计划', 'No plans') : tr('回收站为空', 'Recycle bin is empty')} />}
       </div>
+      {moving && <ChangeCountry plan={moving} notify={notify} close={() => setMoving(null)} refresh={update}
+        saved={() => { setReceipt(tr('国家已更正', 'Country changed') + ' · ' + moving.number); update() }} />}
       {renaming && <RenamePlan plan={renaming} notify={notify} close={() => setRenaming(null)} refresh={update}
         saved={(title) => { setReceipt(tr('名称已更新', 'Renamed') + ' · ' + title + ' · ' + renaming.number); update() }} />}
       {action && <PlanConfirmation action={action} admin={admin} notify={notify} close={() => setAction(null)} refresh={() => { setReceipt(''); update() }} />}

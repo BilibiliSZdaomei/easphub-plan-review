@@ -154,12 +154,15 @@ def return_batch(db, user, version_id, data):
                 return_reason=reason_on_line or (reason if row["id"] in requested else ""),
             )
             flagged.append(row)
+    from .market import return_basis
+
+    rule_id, snapshot_id, rows = return_basis(db, batch, old, rows)
     ver = Version(
         id=uid(),
         batch_id=batch.id,
         seq=old.seq + 1,
-        snapshot_id=old.snapshot_id,
-        rule_id=old.rule_id,
+        snapshot_id=snapshot_id,
+        rule_id=rule_id,
         items=rows,
     )
     db.add(ver)

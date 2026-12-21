@@ -7,7 +7,7 @@ import { Modal, Notice } from '../ui'
 import type { BatchSummary } from './types'
 import './rename-plan.css'
 
-type NamedPlan = Pick<BatchSummary, 'id' | 'title' | 'number' | 'current_id'>
+type NamedPlan = Pick<BatchSummary, 'id' | 'title' | 'number' | 'current_id' | 'warehouse'>
 
 export function RenameButton({ plan, disabled, open }: { plan: NamedPlan; disabled?: boolean; open: () => void }) {
   const label = tr('修改计划名称', 'Rename plan')
@@ -53,7 +53,7 @@ export function RenamePlan({ plan, notify, close, refresh, saved }: {
     try {
       if (operation.current?.title !== title) operation.current = { title, key: crypto.randomUUID() }
       const result = await api<{ title: string }>('/batches/' + original.id + '/rename', {
-        current_id: original.current_id, expected_title: original.title, title,
+        current_id: original.current_id, expected_title: original.title, expected_warehouse: original.warehouse, title,
       }, 'POST', operation.current.key)
       saved(result.title)
       close()

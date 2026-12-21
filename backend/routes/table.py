@@ -117,6 +117,7 @@ def get_version(
             {
                 "batch_current_id": batch.current_id,
                 "batch_title": batch.title,
+                "batch_warehouse": batch.warehouse,
                 "batch_state": batch.state,
                 "batch_updated_at": batch.updated_at,
             }

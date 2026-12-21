@@ -39,6 +39,7 @@ def rename(db, user, batch_id, data):
     demand(version and batch.current_id == version.id, "计划版本已变化，请刷新后再修改名称", 409)
     demand(can_rename(user, batch, version), "计划已提交或已结束，只有管理员可以修改名称", 403)
     demand(batch.title == original, "其他人已修改计划名称，请刷新后核对", 409)
+    demand(data.get("expected_warehouse", batch.warehouse) == batch.warehouse, "计划国家已更正，请刷新后核对", 409)
     if title != original:
         # updated_at drives review reminders. A label change must not postpone them
         # or advance Version.revision and detach the current undo/redo history.

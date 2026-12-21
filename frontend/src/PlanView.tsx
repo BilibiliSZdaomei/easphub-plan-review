@@ -21,6 +21,7 @@ import BasisDialog from './BasisDialog'
 import ConfirmationDialog from './ConfirmationDialog'
 import CopyPlan from './CopyPlan'
 import { RenameButton, RenamePlan } from './workspace/RenamePlan'
+import { ChangeCountry, CountryButton } from './workspace/ChangeCountry'
 import { ReviewNudge } from './plan/ReviewNudge'
 import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
@@ -912,6 +913,9 @@ export default function PlanView({
   const renameButton = batch.can_rename && (editable || user.roles.includes('ADMIN')) && (
     <RenameButton plan={batch} disabled={busy || staleRows} open={() => setDialog('rename')} />
   )
+  const countryButton = batch.can_change_country && ver.id === batch.current_id && (
+    <CountryButton plan={batch} disabled={busy || staleRows} open={() => proceed(() => setDialog('country'))} />
+  )
   const feedbackCount = ver.feedback_counts?.history ?? 0
   const showReturned = returnedDraft && counts.return_requested > 0
   const outcome = reviewOutcome(counts)
@@ -1174,6 +1178,7 @@ export default function PlanView({
                 </div>
                 <p>
                   <WarehouseLabel code={batch.warehouse} name={batch.warehouse_name} />
+                  {countryButton}
                   <span className="separator">/</span>
                   {batch.number}
                   <span className="separator">/</span>
@@ -1241,6 +1246,7 @@ export default function PlanView({
 
                   <div className="plan-subtitle">
                     <WarehouseLabel code={batch.warehouse} name={batch.warehouse_name} />
+                    {countryButton}
                     <span>{periodLabel(batch.period, batch.period_info?.label)}</span>
                     <span>{tr(`第 ${ver.seq} 版`, `Version ${ver.seq}`)}</span>
                     <button
@@ -1813,6 +1819,11 @@ export default function PlanView({
           onReview={(v, next) => finishItem(v, next, true)}
         />
       )}
+      {dialog === 'country' && <ChangeCountry plan={batch} notify={notify} close={() => setDialog('')}
+        saved={(canOpen) => {
+          if (canOpen) { void load(ver.id, true); onUpdate() } else onBack()
+        }}
+        refresh={() => { void load(ver.id, true); onUpdate() }} />}
       {dialog === 'rename' && <RenamePlan plan={batch} notify={notify} close={() => setDialog('')}
         saved={(title) => { setPlanTitle(title); onUpdate() }}
         refresh={() => { void load(ver.id, true); onUpdate() }} />}
