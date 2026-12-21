@@ -59,6 +59,7 @@ def move(db, user, batch_id, data):
                                                     Audit.action == "提交复审").limit(1))
         demand(not submitted, "已提交过的计划仅管理员可删除", 403)
     demand(version.revision == data.get("revision"), CHANGED, 409)
+    demand(data.get("expected_title", batch.title) == batch.title, CHANGED, 409)
     audit(db, user, MOVE, batch.warehouse, batch.id, version.id,
           previous_state=batch.state, shared=admin)
     batch.state = TRASHED

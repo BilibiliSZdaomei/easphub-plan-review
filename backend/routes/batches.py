@@ -41,6 +41,7 @@ from ..http_compression import PlanReadRoute
 from ..markets import EUROPE, MARKET_NAMES, market_key
 from ..plans import access as plan_access
 from ..plans import drafts as plan_drafts
+from ..plans import names as plan_names
 from ..roles import has_role
 
 router = APIRouter()
@@ -97,6 +98,7 @@ def summaries(db,user,ids=None):
                 b, v, owner, warehouse, plan_access.effective_assignment(b, v, assigned)
             ),
             can_delete=plan_bin.can_move(user, b, v),
+            can_rename=plan_names.can_rename(user, b, v),
             _created=v.created_at,
             _submitted=v.submitted_at,
         )
@@ -124,6 +126,14 @@ def plan_management(ctx=Depends(context, scope="function")):
 @router.get("/plan-bin")
 def recycled_plans(ctx=Depends(context, scope="function")):
     return plan_bin.list_bin(*ctx)
+
+
+@router.post("/batches/{batch_id}/rename")
+def rename_plan(batch_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
+    db, user = ctx
+    begin_report_snapshot(db, will_write=True)
+    return once(db, user, request, data, lambda: plan_names.rename(db, user, batch_id, data),
+                replay_conflicts=True)
 
 
 @router.post("/batches/{batch_id}/trash")
@@ -167,7 +177,7 @@ def create_batch(data: dict, request: Request, ctx=Depends(context, scope="funct
         user,
         request,
         data,
-        lambda: plan_access.batch_json(db, plan_drafts.new_batch(db, user, data)),
+        lambda: plan_access.batch_json(db, plan_drafts.new_batch(db, user, data), user),
         on_replay=lambda: scope(user, data.get("warehouse")),
     )
 
@@ -176,7 +186,7 @@ def create_batch(data: dict, request: Request, ctx=Depends(context, scope="funct
 def get_batch(batch_id: str, include_events: bool = True, ctx=Depends(context, scope="function")):
     db, user = ctx
     batch = plan_access.batch_access(db, user, batch_id)
-    result = plan_access.batch_json(db, batch)
+    result = plan_access.batch_json(db, batch, user)
     review_reminders.add_nudge_status(db, user, [result])
     market = db.get(Warehouse, batch.warehouse).market
     result["market_name"] = MARKET_NAMES.get(market_key(market), market)
@@ -370,7 +380,7 @@ def copy_batch(batch_id: str, data: dict, request: Request, ctx=Depends(context,
         nv = db.get(Version, new.current_id)
         if "rule_id" in data:
             demand(nv.rule_id == data["rule_id"], "生效标准已更新，请刷新计划后重试", 409)
-        return plan_access.batch_json(db, new)
+        return plan_access.batch_json(db, new, user)
 
     return once(db, user, request, data, do_copy)
 

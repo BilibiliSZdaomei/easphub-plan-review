@@ -17,6 +17,7 @@ type ActivityPage={items:Activity[];total:number;page:number;page_size:number}
 const timestamp=()=>new Intl.DateTimeFormat(tr('zh-CN','en-GB'),{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false})
 
 function activityTitle(event:Activity){
+ if(event.action==='修改计划名称')return tr('修改计划名称','Plan renamed')
  if(event.action==='放行备料')return tr('放行备料','Released for ordering')
  if(event.detail.operation){
   if(event.action==='撤销明细操作')return systemText("撤销 · ")+systemText(event.detail.operation)
@@ -25,7 +26,8 @@ function activityTitle(event:Activity){
  return systemText(event.action)
 }
 
-function eventSummary(detail:EventDetail,event:string,version:string){
+function eventSummary(detail:EventDetail & {old_title?:string;new_title?:string},event:string,version:string){
+ if(event==='修改计划名称')return [detail.old_title,detail.new_title].join(' → ')
  if(event==='退回修改'&&detail.released_count)return tr(`放行 ${detail.released_count} 行，退回 ${detail.selected_count??0} 行`,`Released ${detail.released_count} lines and returned ${detail.selected_count??0}`)
  if(event==='转交复审'){
   const p=detail.progress

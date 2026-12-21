@@ -4,6 +4,7 @@ export type PlanDestination =
 
 export type PlanDialog =
   | ''
+  | 'rename'
   | 'submit'
   | 'transfer'
   | 'rejectPlan'

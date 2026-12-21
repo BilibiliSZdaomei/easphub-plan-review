@@ -15,6 +15,7 @@ from ..review_recipients import eligible_reviewer, prior_owners
 from ..return_feedback import project_rows
 from ..version_rows import hydrate_read_rows, read_snapshot
 from .counts import summary, version_counts
+from .names import can_rename
 
 
 def batch_access(db, user, batch_id):
@@ -123,19 +124,22 @@ def editable(user, batch, version, revision):
     demand(revision == version.revision, "计划已被其他页面更新，请刷新后比较修改", 409)
 
 
-def batch_json(db, batch):
+def batch_json(db, batch, user=None):
     version = db.scalar(
         select(Version)
         .options(defer(Version.items))
         .where(Version.batch_id == batch.id, Version.id == batch.current_id)
     )
-    return batch_summary(
+    result = batch_summary(
         batch,
         version,
         db.get(User, batch.owner).name,
         db.get(Warehouse, batch.warehouse).name,
         assignment(db, batch, version),
     )
+    if user is not None:
+        result["can_rename"] = can_rename(user, batch, version)
+    return result
 
 
 def batch_summary(batch, version, owner_name, warehouse_name, reviewer):

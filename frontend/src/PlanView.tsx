@@ -20,6 +20,7 @@ import { api, completedStates, date, planStateLabel, waitJob } from './api'
 import BasisDialog from './BasisDialog'
 import ConfirmationDialog from './ConfirmationDialog'
 import CopyPlan from './CopyPlan'
+import { RenameButton, RenamePlan } from './workspace/RenamePlan'
 import { ReviewNudge } from './plan/ReviewNudge'
 import DraftIssues from './DraftIssues'
 import { downloadFile } from './FileDownloadLink'
@@ -212,6 +213,7 @@ export default function PlanView({
   )
   const {
     batch,
+    setPlanTitle,
     ver,
     versionId,
     setVersionId,
@@ -907,6 +909,9 @@ export default function PlanView({
       !tableState.sortKey ||
       !ver.items.some((item: any) => item.id === recent.id && item.decision))
   const counts = ver.summary
+  const renameButton = batch.can_rename && (editable || user.roles.includes('ADMIN')) && (
+    <RenameButton plan={batch} disabled={busy || staleRows} open={() => setDialog('rename')} />
+  )
   const feedbackCount = ver.feedback_counts?.history ?? 0
   const showReturned = returnedDraft && counts.return_requested > 0
   const outcome = reviewOutcome(counts)
@@ -1160,7 +1165,8 @@ export default function PlanView({
             <div className="page-heading plan-heading">
               <div>
                 <div className="heading-inline">
-                  <h1>{batch.title}</h1>
+                  <h1 title={batch.title}>{batch.title}</h1>
+                  {renameButton}
                   <Badge
                     value={ver.state}
                     label={reviewStage && !ver.reviewer_id ? systemText('待领取') : planStateLabel(ver.state)}
@@ -1229,6 +1235,7 @@ export default function PlanView({
                 <div className="plan-identity-copy">
                   <div className="heading-inline">
                     <h1 title={batch.title}>{batch.title}</h1>
+                    {renameButton}
                     <Badge value={ver.state} label={planStateLabel(ver.state)} />
                   </div>
 
@@ -1806,6 +1813,9 @@ export default function PlanView({
           onReview={(v, next) => finishItem(v, next, true)}
         />
       )}
+      {dialog === 'rename' && <RenamePlan plan={batch} notify={notify} close={() => setDialog('')}
+        saved={(title) => { setPlanTitle(title); onUpdate() }}
+        refresh={() => { void load(ver.id, true); onUpdate() }} />}
       {['return', 'review', 'resetReview', 'reason', 'delete', 'void'].includes(dialog) && (
         <ActionDialog
           ver={ver}

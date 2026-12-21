@@ -142,6 +142,7 @@ def table_receipt(db, user, current, view, receipt):
             "revision": version.revision,
             "state": version.state,
             "batch_current_id": batch.current_id,
+            "batch_title": batch.title,
             "batch_state": batch.state,
             "batch_updated_at": batch.updated_at,
             **plan_access.assignment(db, batch, version),

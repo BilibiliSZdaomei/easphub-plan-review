@@ -8,6 +8,7 @@ import PageNavigator from '../PageNavigator'
 import SearchField from '../SearchField'
 import { planPage, planSearch } from './planSearch'
 import type { BatchSummary } from './types'
+import { RenameButton, RenamePlan } from './RenamePlan'
 import './plan-bin.css'
 
 type Header = Pick<BatchSummary, 'id' | 'title' | 'number' | 'period' | 'warehouse' | 'warehouse_name' | 'owner_name' | 'state'>
@@ -54,7 +55,7 @@ export function PlanConfirmation({ action, admin, notify, refresh, close }: Prop
     try {
       if (action.kind === 'move') {
         const { id, current_id, revision } = action.plan
-        await api('/batches/' + id + '/trash', { confirmed: true, current_id, revision })
+        await api('/batches/' + id + '/trash', { confirmed: true, current_id, revision, expected_title: action.plan.title })
         notify(tr('计划已移入回收站', 'Plan moved to the recycle bin'), 'success')
       } else {
         await api('/plan-bin/empty', { token: action.snapshot.token, count, confirmed: true })
@@ -105,8 +106,9 @@ export function PlanConfirmation({ action, admin, notify, refresh, close }: Prop
   )
 }
 
-export function PlanBin({ admin, notify, refresh, close }: Props) {
-  const [manage, setManage] = useState(false)
+export function PlanBin({ admin, notify, refresh, close, manageFirst }: Props & { manageFirst: boolean }) {
+  const [manage, setManage] = useState(admin && manageFirst)
+  const [renaming, setRenaming] = useState<Active | null>(null)
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [bin, setBin] = useState<Bin | null>(null)
@@ -210,7 +212,10 @@ export function PlanBin({ admin, notify, refresh, close }: Props) {
                         aria-label={tr('恢复', 'Restore') + ' · ' + plan.number}>
                         <ArchiveRestore size={16} />{restoring === plan.id ? tr('恢复中…', 'Restoring…') : tr('恢复', 'Restore')}
                       </button>
-                    ) : <DeletePlanButton plan={plan} onClick={() => setAction({ kind: 'move', plan })} />}
+                    ) : <div className="bin-plan-actions">
+                      <RenameButton plan={plan} open={() => setRenaming(plan)} />
+                      <DeletePlanButton plan={plan} onClick={() => setAction({ kind: 'move', plan })} />
+                    </div>}
                   </li>
                 ))}
               </ul>
@@ -222,6 +227,8 @@ export function PlanBin({ admin, notify, refresh, close }: Props) {
           ) : <Empty title={search.trim() ? tr('没有匹配的计划', 'No matching plans') :
             manage ? tr('暂无计划', 'No plans') : tr('回收站为空', 'Recycle bin is empty')} />}
       </div>
+      {renaming && <RenamePlan plan={renaming} notify={notify} close={() => setRenaming(null)} refresh={update}
+        saved={(title) => { setReceipt(tr('名称已更新', 'Renamed') + ' · ' + title + ' · ' + renaming.number); update() }} />}
       {action && <PlanConfirmation action={action} admin={admin} notify={notify} close={() => setAction(null)} refresh={() => { setReceipt(''); update() }} />}
     </Modal>
   )

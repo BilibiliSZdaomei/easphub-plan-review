@@ -1,6 +1,6 @@
 # EASPhub 计划审核
 
-[v2.9.8 发布页（正式发布后可用）](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.8) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
+[v2.9.9 发布页（正式发布后可用）](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/tag/v2.9.9) · [操作手册](操作手册.md) · [Linux 部署与账号恢复](deploy/offline/服务器Agent.md) · [离线运维说明](deploy/offline/部署说明.md)
 
 欧洲备件仓库的补货计划审核平台。计划员按月提交海运、空运数量，复审员可逐行或批量审核、转交、放行和退回。平台支持中英文和公司 SMTP 节点邮件。
 
@@ -12,9 +12,11 @@
 
 ## 核对运行版本
 
-本次源码使用 **UI 127、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
+本次源码使用 **UI 128、数据库 0027**。当前源码构建的界面编号见 [frontend/package.json](frontend/package.json) 中的 `planReview.ui_revision`。启动后，打开「个人账户 → 系统版本」，与健康检查返回的 `version` 和 `ui_revision` 核对。旧版没有显示界面编号时，以镜像内的 `frontend/dist/app-build.json` 为准。
 
-## v2.9.8 · UI 127
+## v2.9.9 · UI 128
+
+**修改计划名称 · UI 128**　计划员可在提交前修改自己负责的草稿名称，包括退回后尚未再次提交的草稿。管理员可以在「管理全部计划」跨仓更名。改名保留原编号、复审意见和审核结果。
 
 **整版退回 · UI 127**　多次退回后可以查看历史意见、原复审人和版本。用「有历史意见」筛选，点击物料查看原文。本行新决定与历史意见分别显示，Excel 也保留来源。已有版本按行追溯，升级无需改写计划或重置撤销记录。
 
@@ -96,11 +98,11 @@
 
 服务器需要 **Linux x86-64、Docker Engine、Docker Compose v2 和 flock**。离线包随附应用与 MySQL 8.4.8 镜像、Python 运行依赖、已编译的前端和六份空白 Excel 模板。公司同事用浏览器访问服务器的 `/apps/plan-review/`。
 
-下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.8/EASPhub-Plan-Review-v2.9.8-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.8/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
+下载[服务器离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.9/EASPhub-Plan-Review-v2.9.9-linux-amd64.tar.gz)和[校验清单](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.9/SHA256SUMS.txt)，放在同一个**新的程序目录**。从此目录执行以下命令。已有安装继续使用原业务数据目录；下例使用发行包的默认目录。
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS.txt
-tar -xzf EASPhub-Plan-Review-v2.9.8-linux-amd64.tar.gz
+tar -xzf EASPhub-Plan-Review-v2.9.9-linux-amd64.tar.gz
 cd EASPhub-Plan-Review-Server
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh install
 sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
@@ -115,7 +117,7 @@ sudo env STATE_DIR=/var/lib/easphub-plan-review sh server.sh status
 
 ## Windows 工作电脑
 
-下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.8/PlanReview-v2.9.8-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.7`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
+下载 [Windows x64 离线包](https://github.com/BilibiliSZdaomei/easphub-plan-review/releases/download/v2.9.9/PlanReview-v2.9.9-Windows-x64.zip)，完整解压到本机短路径，例如 `C:\Apps\PlanReview-2.9.9`。运行 `PlanReview-Windows-x64\Verify.cmd` 校验文件，再运行 `Start.cmd`。入口为 `http://127.0.0.1:3350/plan-review/`。首次初始化后运行 `Admin.cmd` 查看这台电脑生成的管理员凭据。
 
 Windows 便携版同一 Windows 用户的数据目录为 `%LOCALAPPDATA%\EASPhubPlanReview\workspace`。更新时先关闭旧版，再启动新版；建议先备份该工作区。要处理公司服务器上的同一份计划，请使用公司的 HTTPS 入口。
 

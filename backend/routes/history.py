@@ -41,6 +41,8 @@ def version_activity(
             key: detail[key]
             for key in (
                 "operation",
+                "old_title",
+                "new_title",
                 "reason",
                 "decision",
                 "rows",

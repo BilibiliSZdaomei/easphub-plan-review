@@ -99,7 +99,8 @@ export function usePlanProjection({
       if (
         summary.current_id !== version.batch_current_id ||
         summary.state !== version.batch_state ||
-        summary.updated_at !== version.batch_updated_at
+        summary.updated_at !== version.batch_updated_at ||
+        (version.batch_title !== undefined && version.batch_title !== summary.title)
       ) {
         summary = await api(overview, undefined, 'GET', undefined, signal)
         if (signal?.aborted || seq !== requestSeq.current) return
@@ -200,6 +201,7 @@ export function usePlanProjection({
     setBatch((current: any) => ({
       ...current,
       state: update.batch_state,
+      title: update.batch_title ?? current.title,
       updated_at: update.batch_updated_at,
       revision: update.revision,
       summary: update.summary,
@@ -243,6 +245,7 @@ export function usePlanProjection({
 
   return {
     batch,
+    setPlanTitle: (title: string) => setBatch((current: any) => ({ ...current, title })),
     ver,
     versionId,
     setVersionId,
