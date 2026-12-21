@@ -11,7 +11,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
-import { useMemo, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
+import { memo, useMemo, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref, type RefObject } from 'react'
 import { fmt } from './api'
 import { useDelayedLoading } from './BrandLoading'
 import ColumnFilterMenu, { describeFilter } from './ColumnFilterMenu'
@@ -193,30 +193,22 @@ type RowActions = {
   onDetail: (row: any, trigger: HTMLElement) => void
 }
 
-function MaterialRow({
-  row,
-  columns,
-  edit,
-  selected,
-  editable,
-  locked,
-  busy,
-  onDetail,
-  setNumber,
-  selection,
-  rowDetails,
-  children,
-}: RowActions & {
+type MaterialCellProps = {
   row: any
   columns: DisplayColumn[]
   edit?: Record<string, string>
   editable: boolean
   locked: boolean
   busy: boolean
-  selected: boolean
-  selection: ReactNode
-  rowDetails: boolean
-  children: ReactNode
+  actions: RefObject<RowActions>
+}
+
+// Selection and quick decisions live on the two sides of the row. They
+// shouldn't rebuild the material cells between them on every click.
+const MaterialCells = memo(function MaterialCells({
+  row, columns, edit, editable, locked, busy, actions, marks,
+}: MaterialCellProps & {
+  marks: ReturnType<typeof materialMarks>
 }) {
   // Keep formatted values stable when an editor, selection or dialog changes.
   // Only the interactive cells need live draft values, lock state and callbacks.
@@ -226,17 +218,15 @@ function MaterialRow({
     ? returned && Object.values(edit).some(value => value === '') ? null
       : draftOrderTotal(row.input, returned ? {} : row.table_values, edit)
     : undefined
-  const { marks, values } = useMemo(
-    () => ({
-      marks: materialMarks(row),
-      values: columns.map((c) =>
+  const values = useMemo(
+    () =>
+      columns.map((c) =>
         c.key === 'material_name' || (editable && editableQuantityField(c.key, returned)) ? null : (
           <td key={c.key} className={columnClass(c)} {...c.cell}>
             {displayValue(row, c, draftTotal)}
           </td>
         ),
       ),
-    }),
     [row, columns, editable, draftTotal, returned],
   )
   function control(col: Column) {
@@ -249,7 +239,7 @@ function MaterialRow({
             className="material-link"
             aria-description={tr('悬停查看近期满足率，点击查看物料详情', 'Hover for fill rates. Click for material details.')}
             disabled={locked}
-            onClick={(e) => onDetail(row, e.currentTarget)}
+            onClick={(e) => actions.current.onDetail(row, e.currentTarget)}
           >
             {i.material_name || '—'}
           </button>
@@ -293,20 +283,39 @@ function MaterialRow({
         label={i.material_code + ' ' + col.label}
         disabled={busy}
         edited={edit?.[field] !== undefined}
-        onChange={(value) => setNumber(row.id, field, value)}
+        onChange={(value) => actions.current.setNumber(row.id, field, value)}
       />
     )
   }
+  return columns.map((c, index) =>
+    values[index] ?? (
+      <td key={c.key} className={columnClass(c)} {...c.cell}>
+        {control(c)}
+      </td>
+    ),
+  )
+})
+
+function MaterialRow({
+  selected, selection, rowDetails, children, ...cells
+}: MaterialCellProps & {
+  selected: boolean
+  selection: ReactNode
+  rowDetails: boolean
+  children: ReactNode
+}) {
+  const { row, columns, locked, actions } = cells
+  const marks = useMemo(() => materialMarks(row), [row, columns])
   return (
     <tr
       data-material-row={row.id}
       tabIndex={rowDetails && !locked ? 0 : undefined}
       title={rowDetails ? tr('双击或按 Enter 查看物料详情', 'Double-click or press Enter for details') : undefined}
       onDoubleClick={rowDetails && !locked ? (e) => {
-        if (!(e.target as Element).closest('button,input,select,textarea,a')) onDetail(row, e.currentTarget)
+        if (!(e.target as Element).closest('button,input,select,textarea,a')) actions.current.onDetail(row, e.currentTarget)
       } : undefined}
       onKeyDown={rowDetails && !locked ? (e) => {
-        if (e.key === 'Enter' && e.target === e.currentTarget) onDetail(row, e.currentTarget)
+        if (e.key === 'Enter' && e.target === e.currentTarget) actions.current.onDetail(row, e.currentTarget)
       } : undefined}
       className={[
         selected && 'selected',
@@ -317,14 +326,7 @@ function MaterialRow({
         .join(' ')}
     >
       {selection}
-      {columns.map(
-        (c, index) =>
-          values[index] ?? (
-            <td key={c.key} className={columnClass(c)} {...c.cell}>
-              {control(c)}
-            </td>
-          ),
-      )}
+      <MaterialCells {...cells} marks={marks} />
       {children}
     </tr>
   )
@@ -509,6 +511,10 @@ export default function ReviewTable({
   setSelected: (fn: (s: Set<string>) => Set<string>) => void
   edits: any
 }) {
+  const actions = useRef({ onDetail, setNumber })
+  useLayoutEffect(() => {
+    actions.current = { onDetail, setNumber }
+  }, [onDetail, setNumber])
   const [filterCol, setFilterCol] = useState<(Column & { anchor: HTMLButtonElement }) | null>(null)
   const dragging = useRef('')
   const pointedHeader = useRef<HTMLTableCellElement | null>(null)
@@ -951,8 +957,7 @@ export default function ReviewTable({
                 editable={editable}
                 locked={locked}
                 busy={busy}
-                onDetail={onDetail}
-                setNumber={setNumber}
+                actions={actions}
                 rowDetails={rowDetails}
                 selection={
                   showSelection && (

@@ -4,6 +4,7 @@ from copy import deepcopy
 
 from fastapi import HTTPException
 from sqlalchemy import select
+from sqlalchemy.orm import defer, load_only
 
 from .. import snapshot_scope, v4, v4_sources
 from ..adapters import boolean, canonical, v2_sales
@@ -67,9 +68,14 @@ def check_submission_inputs(rows, package):
             raise HTTPException(422, f"第 {line} 行 {row['input']['material_code']} · {errors[0]['message']}")
 
 
-def active_rule(db, warehouse, required=True, *, lock=False):
+def plan_rule(db, rule_id):
+    # Rule trials can record thousands of changes. Plan reads use the published package only.
+    return db.get(Rule, rule_id, options=[defer(Rule.proof)])
+
+
+def active_rule(db, warehouse, required=True, *, lock=False, header_only=False):
     if warehouse == snapshot_scope.EUROPE:
-        rule = snapshot_scope.regional_rule(db, lock=lock)
+        rule = snapshot_scope.regional_rule(db, lock=lock, header_only=header_only)
         if required and not rule:
             raise HTTPException(422, "尚未配置全欧通用标准")
         return rule
@@ -79,6 +85,8 @@ def active_rule(db, warehouse, required=True, *, lock=False):
         lookup = select(Rule).where(
             Rule.active.is_(True), Rule.state == "PUBLISHED", Rule.scope == kind, Rule.scope_code == code
         )
+        if header_only:
+            lookup = lookup.options(load_only(Rule.id, Rule.name))
         if lock:
             lookup = lookup.with_for_update(read=True).execution_options(populate_existing=True)
         rule = db.scalar(lookup)

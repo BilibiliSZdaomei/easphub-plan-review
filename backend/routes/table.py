@@ -19,7 +19,6 @@ from ..adapters import MAX_ROWS
 from ..api_common import context
 from ..db import (
     Batch,
-    Rule,
     Snapshot,
     Version,
 )
@@ -78,9 +77,9 @@ def get_version(
 ):
     db, user = ctx
     batch, ver = plan_access.version_access(db, user, version_id, lock=False, reuse_rows=True)
-    rule = db.get(Rule, ver.rule_id)
+    rule = plan_calculation.plan_rule(db, ver.rule_id)
     snap = db.get(Snapshot, ver.snapshot_id, options=[defer(Snapshot.items)]) if ver.snapshot_id else None
-    latest_rule = plan_calculation.active_rule(db, batch.warehouse)
+    latest_rule = plan_calculation.active_rule(db, batch.warehouse, header_only=True)
     snapshot = read_snapshot(db, ver)
     reviewer = plan_access.assignment(db, batch, ver)
     # Resolve the initial tab from this version, even if the queue has since changed.
@@ -189,7 +188,7 @@ def plan_table(
     resume: bool = False,
 ):
     # Checklist selections can contain thousands of material numbers. Keep them out of URLs.
-    return get_version(
+    table = get_version(
         version_id,
         q,
         filter,
@@ -205,6 +204,8 @@ def plan_table(
         window_size=window_size,
         resume=resume,
     )
+    # Compact cells are already JSON values. Keep serialization off the event loop.
+    return JSONResponse(table)
 
 
 class RowWindow(BaseModel):
@@ -265,11 +266,11 @@ def table_rows(version_id: str, window: RowWindow, ctx=Depends(context, scope="f
         demand(len(indexed) == len(wanted), "所选记录不属于当前版本")
         rows = [indexed[id_] for id_ in window.ids]
     rows = project_rows(db, version, rows)
-    package = db.get(Rule, version.rule_id).package
-    return {
+    package = plan_calculation.plan_rule(db, version.rule_id).package
+    return JSONResponse({
         "revision": version.revision,
         "items": [table_item(row, version.state, True, package) for row in rows],
-    }
+    })
 
 
 @plan_reads.post("/versions/{version_id}/column-options/{column}")
@@ -289,7 +290,7 @@ def plan_column_options(
     needs_rule = column in ("material_name", "adjusted_decision") or any(
         key in column_filters for key in ("material_name", "adjusted_decision")
     )
-    package = db.get(Rule, version.rule_id).package if needs_rule else None
+    package = plan_calculation.plan_rule(db, version.rule_id).package if needs_rule else None
     result = {"options": column_choices(
         version.items, column, q, filter, column_filters, version.state, package=package, tag_counts=tags
     )}
@@ -304,7 +305,7 @@ def material_basis(version_id: str, code: str, ctx=Depends(context, scope="funct
     db, user = ctx
     _, version = plan_access.read_projection(db, user, version_id, rows=False)
     demand(0 < len(code.strip()) <= 120, "请输入有效物料号")
-    _, basis = apply_governance({"material_code": code.strip()}, db.get(Rule, version.rule_id).package)
+    _, basis = apply_governance({"material_code": code.strip()}, plan_calculation.plan_rule(db, version.rule_id).package)
     return {"code": code.strip(), "basis": basis}
 
 
@@ -316,7 +317,7 @@ def get_version_item(
     _, version = plan_access.read_projection(db, user, version_id, rows=True)
     row = next((item for item in version.items if item["id"] == row_id), None)
     demand(row is not None, "本版本没有这条计划行", 404)
-    rule = db.get(Rule, version.rule_id)
+    rule = plan_calculation.plan_rule(db, version.rule_id)
     item = table_item(row, version.state, package=rule.package)
     if with_context:
         return {**item, "quantity_context": qr.line_context(db, version, row, rule)}
@@ -327,7 +328,7 @@ def get_version_item(
 def adjusted_preview(version_id: str, row_id: str, data: dict, ctx=Depends(context, scope="function")):
     db, user = ctx
     _, ver = plan_access.read_projection(db, user, version_id, rows=True)
-    rule = db.get(Rule, ver.rule_id)
+    rule = plan_calculation.plan_rule(db, ver.rule_id)
     row = next((r for r in ver.items if r["id"] == row_id), None)
     demand(row is not None, "本版本没有这条计划行", 404)
     amount, air, advice, total = plan_review.preview_adjustments(
@@ -368,7 +369,7 @@ def select_rows(
                     sort_direction,
                     reviewing=has_role(user, "REVIEWER") and ver.state in ("SUBMITTED", "IN_REVIEW"),
                     version_state=ver.state,
-                    package=db.get(Rule, ver.rule_id).package
+                    package=plan_calculation.plan_rule(db, ver.rule_id).package
                     if sort_key == "adjusted_decision" or any(k in column_filters for k in ("material_name", "adjusted_decision"))
                     else None,
                     snapshot=read_snapshot(db, ver),

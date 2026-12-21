@@ -1,4 +1,4 @@
-import {useLayoutEffect, useRef} from 'react'
+import {useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {tr} from './i18n'
 import RejectionReasonEditor from './RejectionReasonEditor'
@@ -9,7 +9,7 @@ type Props = {
   id: string
   anchor: HTMLButtonElement
   code: string
-  reason: string
+  initialReason: string
   onReasonChange: (reason: string) => void
   busy: boolean
   error?: string
@@ -48,7 +48,13 @@ function place(panel: HTMLFormElement, anchor: HTMLButtonElement) {
   panel.style.top = Math.max(top, Math.min(y, bottom - panel.offsetHeight)) + 'px'
 }
 
-export default function QuickRejectPopover({id, anchor, code, reason, onReasonChange, busy, error, onConfirm, onClose}: Props) {
+export default function QuickRejectPopover({id, anchor, code, initialReason, onReasonChange, busy, error, onConfirm, onClose}: Props) {
+  // Keep the controlled editor local. Typing should not render the table.
+  const [reason, setReason] = useState(initialReason)
+  function editReason(value: string) {
+    setReason(value)
+    onReasonChange(value)
+  }
   const panel = useRef<HTMLFormElement>(null)
   const latest = useRef({busy, onClose})
   useLayoutEffect(() => { latest.current = {busy, onClose} }, [busy, onClose])
@@ -143,7 +149,7 @@ export default function QuickRejectPopover({id, anchor, code, reason, onReasonCh
     aria-labelledby={id + '-title'} aria-describedby={id + '-code'} aria-busy={busy}
     onSubmit={event => { event.preventDefault(); if (!busy) onConfirm() }}>
     <header><strong id={id + '-title'}>{tr('不批准', 'Reject line')}</strong><span id={id + '-code'}>{code}</span></header>
-    <RejectionReasonEditor value={reason} onChange={onReasonChange} disabled={busy}/>
+    <RejectionReasonEditor value={reason} onChange={editReason} disabled={busy}/>
     {error && <Notice tone="error" message={error}/>}
     <div className="quick-reject-footer">
       <button type="button" className="text-button" disabled={busy} onClick={() => { anchor.focus({preventScroll:true}); onClose(true) }}>{tr('取消', 'Cancel')}</button>

@@ -7,7 +7,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from ..db import Version
 from ..exceptions import demand
-from .counts import summary
+from .counts import review_counts, summary
 
 
 def _store_row_updates(db, version, rows, positions, *, decisions):
@@ -25,7 +25,7 @@ def _store_row_updates(db, version, rows, positions, *, decisions):
         encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         path = f"$[{pos}].decision" if decisions else f"$[{pos}]"
         args.extend([path, func.json_extract(encoded, "$")])
-    counts = summary(rows)
+    counts = review_counts(version, rows, positions) if decisions else summary(rows)
     revision = version.revision + 1
     result = db.execute(
         table.update()

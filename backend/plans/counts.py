@@ -65,5 +65,32 @@ def summary(items):
     return dict(c)
 
 
+_REQUIRED_TOTALS = frozenset(summary([]))
+_DECISION_TOTALS = ("review_approved", "review_exception", "return_marked", "rejected")
+
+
+def review_counts(version, rows, positions):
+    """Fixed positions, decision-only changes. Keep the saved material totals."""
+    previous = version.row_counts
+    if (
+        not previous
+        or previous.get("total") != len(rows)
+        or not _REQUIRED_TOTALS.issubset(previous)
+        or previous["reviewed"] != sum(previous.get(k, 0) for k in _DECISION_TOTALS)
+    ):
+        return summary(rows)
+    # Use the same counter definitions for full writes, approvals, reversals
+    # and resets. Do not retain zero-valued optional keys from earlier decisions.
+    counts = Counter(previous)
+    counts.subtract(summary([version.items[i] for i in positions]))
+    counts.update(summary([rows[i] for i in positions]))
+    if any(n < 0 for n in counts.values()):
+        return summary(rows)
+    for key in ("review_approved", "review_exception"):
+        if not counts[key]:
+            counts.pop(key, None)
+    return dict(counts)
+
+
 def version_counts(version):
     return version.row_counts if version.row_counts is not None else summary(version.items)

@@ -68,6 +68,12 @@ if URL.startswith("sqlite"):
     def configure_sqlite(conn, record):
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA journal_mode=WAL")
+        # A single large review can exceed SQLite's default 1000-page checkpoint.
+        # Amortize copying WAL pages back to the database without changing the
+        # synchronous setting or the commit boundary of any individual decision.
+        page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+        checkpoint_pages = 32 * 1024 * 1024 // page_size
+        conn.execute(f"PRAGMA wal_autocheckpoint={checkpoint_pages}")
         conn.execute("PRAGMA busy_timeout=30000")
         # Local SQLite may have to walk a large items value just to read the
         # timestamps after it. Map up to 128 MiB of clean pages across readers.
