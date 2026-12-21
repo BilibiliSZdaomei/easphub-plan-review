@@ -57,7 +57,8 @@ def verify(folder, local):
     require(sorted(lines) == sorted(f"{files[name]}  {name}" for name in (linux, windows)),
             "Checksums or package names differ from the build.")
     raw = subprocess.check_output(["git", "-c", "core.autocrlf=false", "archive", commit,
-                                   "backend", "migrations", "deploy/offline", "scripts/check_return_feedback.py"], cwd=ROOT)
+                                   "backend", "migrations", "deploy/offline", "deploy/warehouses.example.json",
+                                   "scripts/check_return_feedback.py"], cwd=ROOT)
     with tarfile.open(fileobj=io.BytesIO(raw)) as tree:
         tracked = {f.name: tree.extractfile(f).read() for f in tree if f.isfile()}
     with zipfile.ZipFile(folder / windows) as archive:
@@ -65,6 +66,9 @@ def verify(folder, local):
         ui = json.loads(archive.read(prefix + "frontend/dist/app-build.json"))
         require(ui == dict(package["planReview"], version=package["version"], base_path="/plan-review"),
                 "Windows UI does not match the release.")
+        catalog = "deploy/warehouses.example.json"
+        require(same_source(catalog, archive.read(prefix + catalog), tracked[catalog]),
+                "Windows warehouse catalog differs from Git.")
         for path, source in tracked.items():
             if path.startswith(("backend/", "migrations/", "scripts/")) and path.endswith((".py", ".mako", ".xlsx", ".json")):
                 data = archive.read(prefix + path)

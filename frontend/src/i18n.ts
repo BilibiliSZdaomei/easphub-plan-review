@@ -54,6 +54,7 @@ const warehouseNames:Record<string,string> = {
   '英国':'United Kingdom','西班牙':'Spain','德国':'Germany','荷兰':'Netherlands','意大利':'Italy',
   '法国':'France','波兰':'Poland','瑞士':'Switzerland','瑞典':'Sweden','乌兹别克斯坦':'Uzbekistan',
   '荷兰中心仓':'Netherlands Central Warehouse','英国中心仓':'UK Central Warehouse',
+  '匈牙利':'Hungary','匈牙利中心仓':'Hungary Central Warehouse',
   '德国仓':'Germany Warehouse','意大利仓':'Italy Warehouse','法国仓':'France Warehouse',
   '西班牙 NSC 仓':'Spain NSC Warehouse','波兰仓':'Poland Warehouse','瑞士仓':'Switzerland Warehouse',
   '瑞典仓':'Sweden Warehouse','乌兹别克斯坦仓':'Uzbekistan Warehouse',

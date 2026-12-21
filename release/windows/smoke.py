@@ -119,7 +119,10 @@ def smoke(archive, workdir, reference=None):
                                            env={**env,'SMOKE_CARD':str(card)}))
                 session = json.loads(fetch('api/v1/sessions',login_body,{'Content-Type':'application/json'}))
                 assert session['user']['roles'] == ['ADMIN']
-                assert len(json.loads(fetch('api/v1/warehouses'))) == 10
+                warehouses = json.loads(fetch('api/v1/warehouses'))
+                assert len(warehouses) == 11
+                assert any(w['code'] == 'HU_MAIN' and w['name'] == '匈牙利中心仓'
+                           and w['market'] == 'HU' and w['region'] == 'EUROPE' for w in warehouses)
                 assert json.loads(fetch('api/v1/snapshots')) == []
                 assert json.loads(fetch('api/v1/batches')) == []
                 if initialized:
@@ -231,7 +234,7 @@ def smoke(archive, workdir, reference=None):
         with sqlite3.connect((directory/'plan-review.sqlite3').as_uri()+'?mode=ro',uri=True) as conn:
             return conn.execute('SELECT id, username, password_hash, roles, warehouses FROM users ORDER BY id').fetchall()
     assert account_rows(data) == account_rows(recovered)
-    print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':10,'accounts':1,
+    print(json.dumps({'two_launches': True,'empty_snapshot_list': True,'warehouses':11,'accounts':1,
                       'version':health['version'],'python':json.loads((app/'versions.json').read_text())['python'],
                       'template_and_assets':'plan,v2,v3-1130,standard','uninitialized_v4_blocked':True,
                       'v4_1217_eight_sheets_and_en':bool(reference),'schema':'0027','fresh_rule':'V4-1217',

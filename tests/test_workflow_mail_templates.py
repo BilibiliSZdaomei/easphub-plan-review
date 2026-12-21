@@ -27,6 +27,13 @@ PAYLOAD = {
 }
 
 
+def test_hungary_warehouse_in_both_mail_formats():
+    msg = render_payload(dict(PAYLOAD, kind='SUBMITTED', market='HU',
+                              warehouse_name='匈牙利中心仓', warehouse_code='HU_MAIN'), None)
+    for part in ('html', 'text'):
+        assert '匈牙利中心仓 (HU_MAIN)' in msg[part] and 'Hungary (HU)' in msg[part]
+
+
 @pytest.mark.parametrize('kind,status,action,decision_count', [
     ('SUBMITTED', '待领取复审', 'Open for review', None),
     ('RESUBMITTED', '已重新提交', 'Review revision', None),

@@ -111,7 +111,7 @@ sudo docker exec "${PLAN_WEB_ID:?请先确认计划 web 容器}" python -c 'from
 
 | 字段 | 来源与规则 |
 | --- | --- |
-| country / sku | 仓库市场映射到供货台账，完整物料号保留前导零。GB 与 UK 均对应英国。按供货台账查询，不按目的国。 |
+| country / sku | 仓库市场映射到供货台账，完整物料号保留前导零。GB 与 UK 均对应英国。按供货台账查询，不按目的国。匈牙利中心仓（HU_MAIN）暂未关联独立供货台账，返回 unmapped，不查询其他市场。 |
 | scope | 英国、荷兰、乌兹用本仓 stock，德、法、意、西、波、瑞士、瑞典用合仓 combined。 |
 | snapshot / cutoff | 满足率已发布的同一个快照与共同截止日，按源系统业务日期计算，含首尾日，不按浏览器时区换算。 |
 | periods.30 / periods.90 | 仅净备件、共同截止内的有效订单行。分别返回 start、met、missed、unknown。比例为满足行数除以总行数，遇到无样本或缺判定时不显示。 |

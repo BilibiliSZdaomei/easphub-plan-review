@@ -1,6 +1,7 @@
 [
   {"code":"NL_MAIN","name":"荷兰中心仓","market":"NL"},
   {"code":"UK_MAIN","name":"英国中心仓","market":"UK"},
+  {"code":"HU_MAIN","name":"匈牙利中心仓","market":"HU"},
   {"code":"DE_NSC","name":"德国仓","market":"DE"},
   {"code":"IT_NSC","name":"意大利仓","market":"IT"},
   {"code":"FR_NSC","name":"法国仓","market":"FR"},

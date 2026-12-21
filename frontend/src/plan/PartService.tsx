@@ -17,7 +17,7 @@ export function fulfillmentError(reason: { detail?: { code?: string }; status?: 
 export function fulfillmentMessage(code: string) {
   switch (code) {
     case 'unmapped':
-      return tr('该仓库尚未关联供货市场。', 'No supply market mapped for this warehouse.')
+      return tr('该仓库尚未关联满足率供货台账。', 'No fill rate ledger is linked to this warehouse yet.')
     case 'disabled':
     case 'configuration':
       return tr('尚未配置满足率服务，请联系管理员。', 'Ask your administrator to configure fulfillment.')
