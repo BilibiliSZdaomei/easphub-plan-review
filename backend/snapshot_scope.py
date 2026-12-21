@@ -1,6 +1,7 @@
 """Europe is a shared data scope, not a warehouse where plans can be placed."""
 from fastapi import HTTPException
 from sqlalchemy import select, or_
+from sqlalchemy.orm import load_only
 
 from .auth import scope
 from .db import Warehouse, Rule
@@ -40,9 +41,11 @@ def applicable(db,snapshot,warehouse):
            (snapshot.warehouse is None and warehouse in european_codes(db)))
 
 
-def regional_rule(db,*,lock=False):
+def regional_rule(db,*,lock=False,header_only=False):
     for code in (EUROPE,'UK'):
         lookup=select(Rule).where(Rule.active.is_(True),Rule.state=='PUBLISHED',Rule.scope=='DEFAULT',Rule.scope_code==code)
+        if header_only:
+            lookup=lookup.options(load_only(Rule.id, Rule.name))
         if lock:
             lookup=lookup.with_for_update(read=True).execution_options(populate_existing=True)
         rule=db.scalar(lookup)

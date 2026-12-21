@@ -5,10 +5,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 from . import plan_undo, review_workflow
 from .adapters import MAX_ROWS
-from .db import (
-    Rule,
-)
 from .plans import access as plan_access
+from .plans.calculation import plan_rule
 from .plans import counts as plan_counts
 from .roles import has_role
 from .return_feedback import note, project_rows
@@ -127,7 +125,7 @@ def table_receipt(db, user, current, view, receipt):
     page = table_page(
         user,
         version,
-        db.get(Rule, version.rule_id).package,
+        plan_rule(db, version.rule_id).package,
         **view.model_dump(),
         table_view=True,
         include_column_options=False,

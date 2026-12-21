@@ -1,6 +1,7 @@
 """Preview checks, apply row edits, and dispatch transitions with idempotent receipts."""
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from .. import (
@@ -19,6 +20,7 @@ from ..db import (
     User,
 )
 from ..exceptions import approval_status, confirmation, demand
+from ..http_compression import PlanReadRoute
 from ..plan_table import requested_table, table_receipt
 from ..plans import access as plan_access
 from ..plans import basis as plan_basis
@@ -29,6 +31,7 @@ from ..plans import review as plan_review
 from ..plans import submission as plan_submission
 
 router = APIRouter()
+table_writes = APIRouter(route_class=PlanReadRoute)
 
 
 @router.post("/versions/{version_id}/nudge")
@@ -106,7 +109,7 @@ def get_confirmation(
     return report
 
 
-@router.patch("/versions/{version_id}/items")
+@table_writes.patch("/versions/{version_id}/items")
 def edit_rows(version_id: str, data: dict, ctx=Depends(context, scope="function")):
     db, user = ctx
     view = requested_table(data)
@@ -114,7 +117,7 @@ def edit_rows(version_id: str, data: dict, ctx=Depends(context, scope="function"
     receipt = plan_drafts.patch_items(db, user, version_id, data, access=current)
     if view is None:
         return receipt
-    return table_receipt(db, user, current, view, receipt)
+    return JSONResponse(table_receipt(db, user, current, view, receipt))
 
 
 @router.post("/versions/{version_id}/review-summary")
@@ -227,7 +230,7 @@ def action_route(action):
     return endpoint
 
 
-@router.post("/versions/{version_id}/reviews")
+@table_writes.post("/versions/{version_id}/reviews")
 def save_reviews(version_id: str, data: dict, request: Request, ctx=Depends(context, scope="function")):
     db, user = ctx
     view = requested_table(data)
@@ -246,7 +249,12 @@ def save_reviews(version_id: str, data: dict, request: Request, ctx=Depends(cont
     if view is None:
         return receipt
     # Keep the durable idempotency receipt small. A replay reads the latest authorized projection.
-    return table_receipt(db, user, current, view, receipt)
+    # The compact table contains JSON primitives. Serialize it once in the
+    # request worker, without walking every cell again on the event loop.
+    return JSONResponse(table_receipt(db, user, current, view, receipt))
+
+
+router.include_router(table_writes)
 
 
 for name, fn in [

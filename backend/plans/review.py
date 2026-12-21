@@ -4,7 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from .. import plan_undo, v4
-from ..db import Rule, User, audit, now
+from ..db import User, audit, now
 from ..exceptions import approval_status, demand
 from ..ledger_query import capture_handoff, status_groups
 from ..review_recipients import (
@@ -19,6 +19,7 @@ from ..rules import (
 )
 from ..version_rows import stage_review_rows
 from .access import assignment, review_access
+from .calculation import plan_rule
 from .counts import version_counts
 from .notifications import workflow_notice
 from .row_store import _store_row_updates
@@ -156,7 +157,7 @@ def review(db, user, version_id, data, *, access=None):
     trial_rule = None
     if adjusting:
         demand(len(ids) == 1, "请逐行调整海运或空运数量")
-        trial_rule = db.get(Rule, ver.rule_id)
+        trial_rule = plan_rule(db, ver.rule_id)
     flags_input = data.get("ack_flags", [])
     demand(isinstance(flags_input, list) and all(isinstance(f, str) for f in flags_input), "关注项格式无效")
     ack = set(flags_input)

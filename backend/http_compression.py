@@ -1,4 +1,4 @@
-"""HTTP compression for built assets and large plan reads."""
+"""HTTP compression for built assets and large plan responses."""
 import gzip
 import mimetypes
 
@@ -35,16 +35,17 @@ def accepted_encodings(header: str, supported=('br', 'gzip')) -> list[str]:
 
 class PlanReadRoute(APIRoute):
     def get_route_handler(self):
-        read = super().get_route_handler()
+        handle = super().get_route_handler()
 
         async def respond(request: Request) -> Response:
-            response = await read(request)
-            if response.status_code != 200 or len(response.body) < 8192:
-                return response
-            response.headers.add_vary_header('Accept-Encoding')
+            # A table receipt can confirm a write. Never reject its encoding after commit.
             encodings = accepted_encodings(','.join(request.headers.getlist('accept-encoding')), ('gzip',))
             if not encodings:
                 return Response(status_code=406, headers={'Vary': 'Accept-Encoding'})
+            response = await handle(request)
+            if response.status_code != 200 or (len(response.body) < 8192 and 'identity' in encodings):
+                return response
+            response.headers.add_vary_header('Accept-Encoding')
             if encodings[0] == 'gzip':
                 body = await run_in_threadpool(gzip.compress, response.body, compresslevel=3, mtime=0)
                 response.body = body
