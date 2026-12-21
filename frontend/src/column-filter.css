@@ -39,12 +39,12 @@
 .page-capacity {display:flex;align-items:center;gap:6px}
 .page-capacity select {min-height:30px;padding-block:3px}
 
-/* Name checklists and tags share the column's apply/clear actions. */
-.column-filter-menu[data-material-name] {
+/* Material names and types each combine values and tags in the same menu. */
+.column-filter-menu[data-material-tags] {
   width:340px; grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content; gap:8px;
 }
-.column-filter-menu[data-material-name] .filter-choices { max-height:clamp(90px,20vh,172px); }
-.column-filter-menu[data-material-name] .column-filter-actions {
+.column-filter-menu[data-material-tags] .filter-choices { max-height:clamp(90px,20vh,172px); }
+.column-filter-menu[data-material-tags] .column-filter-actions {
   position:sticky; bottom:-12px; background:var(--ea-base); padding:10px 0 12px; margin-bottom:-12px;
 }
 .material-tag-filter { border-block:1px solid var(--ea-line); padding:8px 0 10px; }

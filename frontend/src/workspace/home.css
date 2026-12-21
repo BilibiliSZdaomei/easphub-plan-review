@@ -155,9 +155,6 @@
   .home-queue .batch-table th:nth-child(4) {
     width: 22%;
   }
-  .home-queue .batch-table th:last-child {
-    width: 255px;
-  }
   .home-queue:lang(en) .batch-table th:nth-child(2) {
     width: 14%;
   }
@@ -167,19 +164,10 @@
   .home-queue:lang(en) .batch-table th:nth-child(4) {
     width: 18%;
   }
-  .home-queue:lang(en) .batch-table th:last-child {
-    width: 314px;
-  }
   .home-queue:lang(en) .batch-table .badge {
     white-space: normal;
     line-height: 1.4;
     overflow-wrap: anywhere;
-  }
-  .home-queue:lang(en) .plan-queue-actions {
-    gap: 5px;
-  }
-  .home-queue:lang(en) .plan-queue-actions button {
-    padding-inline: 6px;
   }
   .home-queue .batch-table .queue-rows > tr:not(.batch-overview-row) > td {
     padding-block: 10px;
@@ -347,7 +335,3 @@
   .home-queue .query-field kbd { display: none; }
 }
 .home-queue .query-field input { text-overflow: ellipsis; }
-@container overview-queue (min-width:971px) {
-  .main-content:not([data-view="home"]) .plan-queue-scroll .batch-table th:last-child { width:246px; }
-  .main-content:not([data-view="home"]) .plan-queue-scroll:lang(en) .batch-table th:last-child { width:310px; }
-}

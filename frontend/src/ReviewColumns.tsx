@@ -4,7 +4,7 @@ import {useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent
 type Column = {key:string; label:string; type:string}
 type Widths = Record<string,number>
 const defaults: Widths = {
-  material_code:136, material_name:144, material_type:76, vehicle_model:80,
+  material_code:136, material_name:144, material_type:120, vehicle_model:80,
   local_abc:82, material_abc:92, is_key_model:94, large_value_flag:102,
   sales_trend:134, air_allowed:102,
   maintenance:56, small:56, quantity_status:92, delay_replenishment:94,

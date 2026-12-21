@@ -13,7 +13,8 @@ from test_export_layout import export_bytes
 from test_rules import row
 
 
-def test_pending_overrides_and_frozen_value_tags():
+@pytest.mark.parametrize("column", ["material_name", "material_type"])
+def test_pending_overrides_and_frozen_value_tags(column):
     package = default_package()
     source = row(material_code="TAG")
     result = pending_plan_result(source)
@@ -21,7 +22,7 @@ def test_pending_overrides_and_frozen_value_tags():
     item = {"id": "r", "input": source, "result": result}
     assert material_tags(item, package) == ["小件", "大金额", "大体积"]
     assert table_item(item, "DRAFT", True, package)["material_tags"] == material_tags(item, package)
-    rule = {"material_name": {"tags": ["小件"]}}
+    rule = {column: {"tags": ["小件"]}}
     assert query_items([item], column_filters=rule, package=package) == [item]
     package["overrides"]["TAG"] = "normal"
     assert not query_items([item], column_filters=rule, package=package)
@@ -37,7 +38,8 @@ def test_legacy_tags(flag, expected):
     assert material_tags({"input": {"large_value_flag": flag}, "result": {}}) == expected
 
 
-def test_name_tag_filter_across_pages_selection_and_export(clients):
+@pytest.mark.parametrize("column", ["material_name", "material_type"])
+def test_tag_filter_across_pages_selection_and_export(clients, column):
     planner, _, _, other = clients
     _, version = current(planner)
     path = "/versions/" + version["id"]
@@ -50,6 +52,7 @@ def test_name_tag_filter_across_pages_selection_and_export(clients):
         ("管道", ["small"], ""),
     ]):
         source = row(material_code=f"T{i}", material_name=name, large_value_flag=flag,
+                     material_type="滤清器" if i in (0, 2) else "其他",
                      vehicle_model="Seal" if i < 4 else "Han")
         result = calculate(source)
         result.update(matched_keywords={g: [name] for g in groups}, override=None)
@@ -62,25 +65,34 @@ def test_name_tag_filter_across_pages_selection_and_export(clients):
         assert response.status_code == 200, response.text
         return response.json()
 
-    selected = {"material_name": {"tags": ["小件", "大体积"]}}
-    options = request("/column-options/material_name", {**selected, "vehicle_model": {"values": ["SEAL"]}})
+    selected = {column: {"tags": ["小件", "大体积"]}}
+    options = request("/column-options/" + column, {**selected, "vehicle_model": {"values": ["SEAL"]}})
     assert {o["value"]:o["count"] for o in options["tag_options"]} == {
         "小件":1, "保养件":2, "危包":1, "大金额":1, "中金额":1, "大体积":2, "":1}
-    assert next(x for x in options["options"] if x["label"] == "同名")["count"] == 2
+    expected_choice = "同名" if column == "material_name" else "滤清器"
+    assert next(x for x in options["options"] if x["label"] == expected_choice)["count"] == 2
     assert request("/selection", selected)["ids"] == ["0", "2", "4"]
     assert request("/selection?filter=all&q=T2", selected)["ids"] == ["2"]
-    assert request("/selection", {"material_name": {"tags": [""]}})["ids"] == ["3"]
-    assert request("/selection", {"material_name": {"tags": ["小件", "大体积"], "tag_match": "all"}})["ids"] == ["0"]
-    assert request("/selection", {"material_name": {"tags": ["保养件"], "values": ["同名"]}})["ids"] == ["1"]
-    assert request("/selection", {"material_name": {"tags": ["大体积"], "join": "or",
+    assert request("/selection", {column: {"tags": [""]}})["ids"] == ["3"]
+    assert request("/selection", {column: {"tags": ["小件", "大体积"], "tag_match": "all"}})["ids"] == ["0"]
+    assert request("/selection", {column: {"tags": ["保养件"], "values": [expected_choice]}})["ids"] == (
+        ["1"] if column == "material_name" else ["2"])
+    assert request("/selection", {column: {"tags": ["保养件", "大体积"], "tag_match": "all", "join": "or",
         "conditions": [{"op": "starts", "term": "滤"}, {"op": "eq", "term": "普通"}]}})["ids"] == ["2"]
+    both = {"material_type": {"tags": ["保养件"]}, "material_name": {"tags": ["大体积"]}}
+    assert request("/selection", both)["ids"] == ["2"]
+    assert request("/table", both)["total"] == 1
+    cross = request("/column-options/" + column, both)
+    counts = {o["value"]:o["count"] for o in cross["tag_options"]}
+    assert counts["保养件"] == (2 if column == "material_name" else 1)
+    assert counts["大体积"] == (2 if column == "material_type" else 1)
     assert [o["count"] for o in request("/column-options/vehicle_model", selected)["options"]] == [1,2]
     page = request("/table?page=2&page_size=1", selected)
     assert page["total"] == 3 and page["items"][0]["id"] == "2"
     assert page["items"][0]["material_tags"] == ["保养件", "危包", "大体积"]
-    assert post(other, path + "/column-options/material_name", {}).status_code == 403
-    for invalid in ({"material_name": {"tags": "小件"}}, {"material_code": {"tags": ["小件"]}},
-                    {"material_name": {"tags": [None]}}, {"material_name": {"tags": [""], "tag_match": "all"}}):
+    assert post(other, path + "/column-options/" + column, {}).status_code == 403
+    for invalid in ({column: {"tags": "小件"}}, {"material_code": {"tags": ["小件"]}},
+                    {column: {"tags": [None]}}, {column: {"tags": [""], "tag_match": "all"}}):
         assert post(planner, path + "/selection", invalid).status_code == 422
 
     labels = {"T0":"小件、大金额、大体积", "T1":"保养件、中金额", "T2":"保养件、危包、大体积", "T3":None, "T4":"小件"}

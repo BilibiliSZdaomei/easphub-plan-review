@@ -28,6 +28,7 @@ import { useWorkspaceMotion } from './motion'
 import NotificationCenter, { defaultInbox, NotificationPreview, type InboxItem } from './NotificationCenter'
 import { ToolMenu } from './plan/ToolMenu'
 import PersonalAccount from './PersonalAccount'
+import RefreshButton from './RefreshButton'
 import type { ReviewExit } from './plan/useReviewVisit'
 import type { PlanDestination } from './plan/workflow'
 import { clearPlanPosition, pinnedRound, readPlanReload, rememberPlanRoute, type PlanPosition } from './plan/planReload'
@@ -55,6 +56,7 @@ const CatalogCenter = loadPage(() => import('./CatalogCenter'))
 const Accounts = loadPage(() => import('./Accounts'))
 const StorageCenter = loadPage(() => import('./StorageCenter'))
 const UsageInsights = loadPage(() => import('./UsageInsights'))
+const queueViews = ['home', 'plans', 'history']
 
 function ManagementMenu({ owner, children }: { owner: string; children: ReactNode }) {
   const preference = 'plan-review.management.open:' + owner
@@ -191,6 +193,7 @@ export default function App() {
     setOpeningWorkspace(false)
     setSigningIn(false)
   }, [])
+  const queueVisible = queueViews.includes(view)
   const {
     batches,
     pageData,
@@ -204,7 +207,7 @@ export default function App() {
     load,
     refreshInbox,
     cancel,
-  } = useWorkspaceData(user?.id, fail, ready, ['home', 'plans', 'history'].includes(view), view, queue.filters)
+  } = useWorkspaceData(user?.id, fail, ready, queueVisible, view, queue.filters)
   const showRefreshProgress = useDelayedLoading(refresh)
   useEffect(() => {
     api('/session-state')
@@ -288,7 +291,7 @@ export default function App() {
     setView(name)
     setBatchId(null)
     setError('')
-    if (['home', 'history', 'plans'].includes(name)) void load()
+    if (queueViews.includes(name)) void load()
   }
   function openBatch(
     id: string,
@@ -707,6 +710,16 @@ export default function App() {
             <strong>{sectionName}</strong>
           </div>
           <div className="ea-topbar__actions">
+            {queueVisible && (
+              <RefreshButton
+                key={view}
+                className="queue-refresh"
+                size={17}
+                label={systemText('刷新计划')}
+                pending={refresh}
+                onRefresh={() => load(true)}
+              />
+            )}
             {view === 'home' ? (
               <ToolMenu kind="notifications" label={bellLabel} trigger={bell}>
                 {(close) => (

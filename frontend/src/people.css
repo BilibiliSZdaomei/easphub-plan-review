@@ -12,6 +12,8 @@
 .people-access[open] > div { margin-top: 8px; }
 .people-panel td:nth-child(3) { width: 42%; }
 .people-panel td:nth-child(4),.people-panel td:last-child { white-space: nowrap; }
+.people-panel td:last-child { text-align: end; }
+.people-panel td:last-child .text-button + .text-button { margin-inline-start: 14px; }
 .people-panel td.people-email { white-space: normal; overflow-wrap: anywhere; min-width: 125px; max-width: 220px; }
 @media (max-width:700px) {
  .people-panel .people-filters .search { flex-basis: 100%; max-width: none; }

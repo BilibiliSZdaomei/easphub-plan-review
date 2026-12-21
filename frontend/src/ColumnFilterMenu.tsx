@@ -18,10 +18,10 @@ const textOps = [['contains','包含'],['not_contains','不包含'],['eq','等�
 const blankOps = [['only','为空'],['exclude','不为空']]
 
 export function describeFilter(key:string,rule:Record<string,any>):string{
-  if(key==='material_name' && rule.tags?.length){
-    const {tags,tag_match,...name} = rule
+  if(rule.tags?.length){
+    const {tags,tag_match,...criteria} = rule
     const labels = tags.map(tagLabel).join(tag_match==='all'?tr(' 且 ',' and '):tr(' 或 ',' or '))
-    return Object.keys(name).length ? labels+' · '+describeFilter(key,name) : labels
+    return Object.keys(criteria).length ? labels+' · '+describeFilter(key,criteria) : labels
   }
   if(rule.conditions)return rule.conditions.map((part:Record<string,any>)=>describeFilter(key,part)).join(rule.join==='or'?tr(' 或 ',' or '):tr(' 且 ',' and '))
   if(rule.values){
@@ -54,6 +54,8 @@ function ConditionFields({condition,update,numeric,unit}:{condition:Condition;up
 export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPath, filters, revision, rule, sortDirection, onClose, onApply,onSort}:Props){
   const menu = useRef<HTMLFormElement>(null)
   const isName = column.key === 'material_name'
+  const isType = column.key === 'material_type'
+  const supportsTags = isName || isType
   const [tagOptions,setTagOptions] = useState<TagOption[]>([])
   const [tags,setTags] = useState<string[]>(rule.tags ?? [])
   const [matchAll,setMatchAll] = useState(rule.tag_match === 'all')
@@ -156,7 +158,7 @@ export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPa
   },[anchor,onClose])
   function close(){anchor.focus({preventScroll:true});onClose()}
   function applyRule(next:Record<string,unknown>|null){
-    if(isName && tags.length)next={...next,tags,...(matchAll?{tag_match:'all'}:{})}
+    if(supportsTags && tags.length)next={...next,tags,...(matchAll?{tag_match:'all'}:{})}
     anchor.focus({preventScroll:true})
     onApply(next)
   }
@@ -184,21 +186,21 @@ export default function ColumnFilterMenu({column, columnStyle, anchor, optionsPa
     applyRule(next)
   }
   const unit=percent?(getLanguage()==='en'?' (%)':'（%）'):''
-  return createPortal(<form className="column-filter-menu" data-material-name={isName || undefined} ref={menu} role="dialog" aria-label={systemText("筛选 ")+systemText(column.label)}
+  return createPortal(<form className="column-filter-menu" data-material-tags={supportsTags || undefined} ref={menu} role="dialog" aria-label={systemText("筛选 ")+systemText(column.label)}
     onSubmit={e=>{e.preventDefault();apply()}} onKeyDown={e=>{if(e.key==='Escape'&&!e.nativeEvent.isComposing&&e.nativeEvent.keyCode!==229){e.preventDefault();e.stopPropagation();close()}}}>
     <div className="column-filter-heading"><strong>{systemText(column.label)}</strong><button type="button" className="icon-button" aria-label={systemText("关闭筛选")} onClick={close}><X size={15}/></button></div>
     {columnStyle}
     <div className="filter-sort">{(['asc','desc'] as const).map(dir=><button type="button" key={dir} aria-pressed={sortDirection===dir} onClick={()=>{anchor.focus({preventScroll:true});onSort(dir)}}>{dir==='asc'?'↑ ':'↓ '}{systemText(dir==='asc'?'升序':'降序')}</button>)}
       {sortDirection&&<button type="button" onClick={()=>{anchor.focus({preventScroll:true});onSort(null)}}>{tr('清除排序','Clear sort')}</button>}
     </div>
-    {isName && <MaterialTagFilter loading={loading} failed={Boolean(loadError)} options={tagOptions} tags={tags} matchAll={matchAll}
+    {supportsTags && <MaterialTagFilter loading={loading} failed={Boolean(loadError)} options={tagOptions} tags={tags} matchAll={matchAll}
       onChange={(next,all)=>{setTags(next);setMatchAll(all)}} />}
     {!isEnum&&<div className="filter-modes" role="group" aria-label={tr('筛选方式','Filter mode')}>
-      <button type="button" aria-pressed={mode==='values'} onClick={()=>setMode('values')}>{isName?tr('按名称','By name'):tr('按值','By value')}</button>
+      <button type="button" aria-pressed={mode==='values'} onClick={()=>setMode('values')}>{isName?tr('按名称','By name'):isType?tr('按类型','By type'):tr('按值','By value')}</button>
       <button type="button" aria-pressed={mode==='condition'} onClick={()=>setMode('condition')}>{isNumeric?tr('数字条件','Number filters'):tr('文本条件','Text filters')}</button>
     </div>}
     {mode==='values' ? <>
-      <input aria-label={systemText("查找筛选选项")} placeholder={isName?tr("查找物料名称","Search material names"):systemText("查找选项")} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100)}}/>
+      <input aria-label={systemText("查找筛选选项")} placeholder={isName?tr("查找物料名称","Search material names"):isType?tr("查找物料类型","Search material types"):systemText("查找选项")} value={search} onChange={e=>{setSearch(e.target.value);setLimit(100)}}/>
       <label className="filter-check select-values"><input type="checkbox" disabled={!found.length} checked={allFound}
         ref={el=>{if(el)el.indeterminate=!allFound&&found.some(opt=>checked.has(opt.value))}}
         onChange={e=>{if(!needle&&e.target.checked)setChoice(null);else toggle(found.map(opt=>opt.value),e.target.checked)}}/>{needle?systemText("选择搜索结果"):systemText("全选")}</label>

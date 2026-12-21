@@ -203,6 +203,30 @@ type MaterialCellProps = {
   actions: RefObject<RowActions>
 }
 
+function renderMaterialTags(marks: ReturnType<typeof materialMarks>) {
+  if (!marks.special.length && !marks.size) return null
+  const size = marks.size && tableDisplay('size', marks.size)
+  return (
+    <>
+      {marks.special.map((mark) => (
+        <em
+          key={mark.key}
+          className="material-mark special"
+          title={mark.label + ' · ' + mark.basis}
+          aria-label={mark.label + ' · ' + mark.basis}
+        >
+          {mark.label}
+        </em>
+      ))}
+      {size && (
+        <em className={'material-mark ' + (marks.highlighted ? 'large' : 'neutral')} title={size}>
+          {size}
+        </em>
+      )}
+    </>
+  )
+}
+
 // Selection and quick decisions live on the two sides of the row. They
 // shouldn't rebuild the material cells between them on every click.
 const MaterialCells = memo(function MaterialCells({
@@ -214,6 +238,7 @@ const MaterialCells = memo(function MaterialCells({
   // Only the interactive cells need live draft values, lock state and callbacks.
   // The column catalog changes on language switch as well as preset changes.
   const returned = !!row.quantity_revision?.history?.length
+  const tags = useMemo(() => renderMaterialTags(marks), [marks])
   const draftTotal = editable && edit && row.table_values && 'order_total' in row.table_values
     ? returned && Object.values(edit).some(value => value === '') ? null
       : draftOrderTotal(row.input, returned ? {} : row.table_values, edit)
@@ -224,10 +249,11 @@ const MaterialCells = memo(function MaterialCells({
         c.key === 'material_name' || (editable && editableQuantityField(c.key, returned)) ? null : (
           <td key={c.key} className={columnClass(c)} {...c.cell}>
             {displayValue(row, c, draftTotal)}
+            {c.key === 'material_type' && tags && <small className="material-meta">{tags}</small>}
           </td>
         ),
       ),
-    [row, columns, editable, draftTotal, returned],
+    [row, columns, editable, draftTotal, returned, tags],
   )
   function control(col: Column) {
     const i = row.input,
@@ -245,24 +271,7 @@ const MaterialCells = memo(function MaterialCells({
           </button>
           <small className="material-meta">
             <span>{i.material_abc || systemText('未分类')}</span>
-            {marks.special.map((mark) => (
-              <em
-                key={mark.key}
-                className="material-mark special"
-                title={mark.basis}
-                aria-label={mark.label + ' · ' + mark.basis}
-              >
-                {mark.label}
-              </em>
-            ))}
-            {marks.size && (
-              <em
-                className={'material-mark ' + (marks.highlighted ? 'large' : 'neutral')}
-                title={tableDisplay('size', marks.size)}
-              >
-                {tableDisplay('size', marks.size)}
-              </em>
-            )}
+            {tags}
             {editable && row.return_requested && (
               <em className="exception-tag">{systemText('上版需修改')}</em>
             )}
