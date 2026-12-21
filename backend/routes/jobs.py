@@ -360,6 +360,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
     begin_report_snapshot(db, will_write=True)
     batch, ver = plan_access.version_access(db, user, data.get("version_id"))
     from ..table_query import COLUMNS, query_items
+    from ..return_feedback import project_rows
 
     def do():
         filtered = data.get("scope") == "filtered"
@@ -368,7 +369,7 @@ def export(data: dict, request: Request, ctx=Depends(context, scope="function"))
         direction = data.get("sort_direction", "asc")
         rule = db.get(Rule, ver.rule_id)
         rows = query_items(
-            ver.items,
+            project_rows(db, ver, ver.items),
             data.get("q", "") if filtered else "",
             data.get("filter", "all") if filtered else "all",
             data.get("column_filters", {}) if filtered else {},

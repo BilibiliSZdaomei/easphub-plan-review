@@ -18,7 +18,8 @@ def handoff_snapshot(record):
 def _fields(row):
     fields = {}
     for name, value in row.items():
-        if name == "id":
+        # Return feedback is derived from already audited decisions, not a new edit.
+        if name in ("id", "return_feedback"):
             continue
         if name in ("input", "result", "decision") and isinstance(value, dict) and value:
             fields.update((name + "." + key, item) for key, item in value.items())

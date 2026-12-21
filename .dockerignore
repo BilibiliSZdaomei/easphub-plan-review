@@ -26,6 +26,7 @@
 !scripts/backup_restore.py
 !scripts/import_v4_reference.py
 !scripts/import_part_volumes.py
+!scripts/check_return_feedback.py
 !deploy/
 !deploy/warehouses.example.json
 !deploy/Dockerfile

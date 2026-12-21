@@ -58,6 +58,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 assert ScriptDirectory.from_config(Config("alembic.ini")).get_current_head() == "0027"
 assert Path("scripts/restore_accounts.py").is_file()
+assert Path("scripts/check_return_feedback.py").is_file()
 assert Path("scripts/initialize_classification_catalogs.py").is_file()
 ' "$version" "$ui_revision"
 docker image inspect "$mysql" >/dev/null 2>&1 || docker pull --platform linux/amd64 "$mysql"

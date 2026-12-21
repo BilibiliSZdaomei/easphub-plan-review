@@ -10,6 +10,7 @@ from .. import orders, releases
 from ..db import User, Version, audit, now, uid
 from ..exceptions import approval_status, confirmation, demand, warning_record
 from ..ledger_query import status_groups
+from ..return_feedback import next_feedback, project_rows
 from ..review_recipients import (
     result_audience,
 )
@@ -129,21 +130,28 @@ def return_batch(db, user, version_id, data):
     from .quantities import next_round, restore_baselines
 
     restore_baselines(old, rows)
+    rows = project_rows(db, old, rows)
     flagged = []
     for row in rows:
         next_round(row, old.seq)
         previous = row.get("decision")
         row.pop("updated_return_trial", None)
-        row["previous_decision"] = deepcopy(previous)
+        row["return_feedback"] = next_feedback(row, old.seq)
+        # Only an actual rejection may survive a round without line decisions.
+        # An explicit legacy request must never reuse a stale quantity suggestion.
+        if previous or not row["return_feedback"] or row["id"] in requested:
+            row["previous_decision"] = deepcopy(previous)
         row.pop("submission_override", None)
         row.pop("return_requested", None)
         row.pop("return_reason", None)
-        if (previous or {}).get("status") in ("REJECTED", "RETURNED") or row["id"] in requested:
+        rejected = (previous or {}).get("status") in releases.REJECTED
+        if rejected or row["id"] in requested:
             # ids is a compatibility hint from older clients. Preserve the frozen review.
+            reason_on_line = previous.get("reason") if rejected else None
             row.update(
                 decision=None,
                 return_requested=True,
-                return_reason=(previous or {}).get("reason") or (reason if row["id"] in requested else ""),
+                return_reason=reason_on_line or (reason if row["id"] in requested else ""),
             )
             flagged.append(row)
     ver = Version(

@@ -31,6 +31,7 @@ from ..material_tags import TAG_ORDER
 from ..plan_table import TABLE_WINDOW, table_page
 from ..plans import access as plan_access
 from ..plans.counts import version_counts
+from ..return_feedback import project_rows
 from ..plans import calculation as plan_calculation
 from ..plans import review as plan_review
 from ..review_columns import review_columns
@@ -258,6 +259,7 @@ def table_rows(version_id: str, window: RowWindow, ctx=Depends(context, scope="f
         indexed = {row["id"]: row for row in version.items if row["id"] in wanted}
         demand(len(indexed) == len(wanted), "所选记录不属于当前版本")
         rows = [indexed[id_] for id_ in window.ids]
+    rows = project_rows(db, version, rows)
     package = db.get(Rule, version.rule_id).package
     return {
         "revision": version.revision,

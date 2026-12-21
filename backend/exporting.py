@@ -11,6 +11,7 @@ from openpyxl.workbook.properties import CalcProperties
 from .rules import number, default_package, corrected_v3, is_v3_1130, FLAG_LABELS, PARAM_LABELS, MODEL_V2, MODEL_V3, REASON_LABELS
 from .material_tags import CLASS_GROUPS, material_tags
 from .table_query import decision_label
+from .return_feedback import note
 from .governance import effective_input
 from .v4 import OPEN_SCHEMAS, minimum_stock
 
@@ -265,6 +266,10 @@ def export_workbook(payload, files=None, *, append_activity=None):
         columns.append(('open_order_net_qty','未清（在途+在订-缺货）'))
     if current_v4:
         columns += [('local_abc','本地ABC'),('large_value_flag','高单价大体积识别')]
+    if any(row.get('return_feedback') for row in payload['items']):
+        columns = [*columns, ('feedback_version','退回意见版本'), ('feedback_author','退回意见人'),
+                   ('feedback_at','退回意见时间'), ('feedback_reason','历史退回意见'),
+                   ('feedback_category','历史退回原因类别')]
     columns = [*columns, ('material_tags','特殊物料标签')]
     column_letters = {key:get_column_letter(index) for index,(key,_) in enumerate(columns,1)}
     ws.append([label for _,label in columns]);params.append(['参数','值','字段'])
@@ -296,6 +301,11 @@ def export_workbook(payload, files=None, *, append_activity=None):
             if state=='PARTIALLY_APPROVED':
                 values['historical_'+transport] = qty if approved_line else 0 if d.get('status')=='REJECTED' else None
         values['return_reason'] = row.get('return_reason')
+        history = row.get('return_feedback')
+        if history:
+            values.update(feedback_version=f"V{history['seq']}", feedback_author=history.get('reviewer_name'),
+                          feedback_at=history.get('reviewed_at'), feedback_reason=note(history),
+                          feedback_category=REASON_LABELS.get(history.get('reason_code'), history.get('reason_code')))
         if november_30 and not r.get('basis_pending'):
             for key in ('on_hand_qty','fleet_qty','open_order_net_qty'):
                 if values.get(key) in ('',None) and (key!='open_order_net_qty' or i.get('source_schema') in OPEN_SCHEMAS):

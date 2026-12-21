@@ -907,6 +907,7 @@ export default function PlanView({
       !tableState.sortKey ||
       !ver.items.some((item: any) => item.id === recent.id && item.decision))
   const counts = ver.summary
+  const feedbackCount = ver.feedback_counts?.history ?? 0
   const showReturned = returnedDraft && counts.return_requested > 0
   const outcome = reviewOutcome(counts)
   const { rejectedCount, approvedCount, splitReady, progress } = outcome
@@ -991,6 +992,7 @@ export default function PlanView({
   const tabs = [
     ['all', systemText('全部'), counts.total],
     ...(showReturned ? [['returned', systemText('需修改'), counts.return_requested]] : []),
+    ...(feedbackCount > 0 ? [['feedback', tr('有历史意见', 'Prior feedback'), feedbackCount]] : []),
     ...(counts.return_marked > 0 ? [['return_marked', systemText('退回修改'), counts.return_marked]] : []),
     ...(reviewStage || counts.rejected > 0 ? [['rejected', systemText('不批准'), counts.rejected || 0]] : []),
     ['attention', systemText('需关注'), counts.attention],
@@ -1366,10 +1368,25 @@ export default function PlanView({
           )}
         />
       )}
+      {returnedDraft && feedbackCount > 0 && (
+        <div className="feedback-summary">
+          <span>
+            {tr(
+              `${feedbackCount} 行有历史退回意见，请按标注的版本和复审人核对。`,
+              `${feedbackCount} rows have prior feedback. Check the version and reviewer shown.`,
+            )}
+          </span>
+          <button type="button" className="text-button" disabled={busy}
+            onClick={() => chooseFilter(filter === 'feedback' ? 'all' : 'feedback')}>
+            {filter === 'feedback' ? tr('查看全部', 'Show all') : tr('查看有意见的行', 'Show these rows')}
+          </button>
+        </div>
+      )}
       {editable &&
         batch.state === 'RETURNED' &&
         batch.events?.find((e: any) => e.action === '退回修改')?.detail.reason && (
-          <Notice raw message={batch.events.find((e: any) => e.action === '退回修改').detail.reason} />
+          <Notice raw message={tr('本次整单说明 · ', 'Return message · ') +
+            batch.events.find((e: any) => e.action === '退回修改').detail.reason} />
         )}
       {error && <Notice message={error} tone="error" />}
       {readError && (

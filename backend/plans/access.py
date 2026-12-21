@@ -12,7 +12,8 @@ from ..exceptions import demand
 from ..periods import period_info
 from ..plan_visibility import TRASHED, visible_batch_filter
 from ..review_recipients import eligible_reviewer, prior_owners
-from ..version_rows import hydrate_read_rows
+from ..return_feedback import project_rows
+from ..version_rows import hydrate_read_rows, read_snapshot
 from .counts import summary, version_counts
 
 
@@ -61,6 +62,13 @@ def reopen_legacy_rejections(batch, version):
     set_committed_value(version, "row_counts", summary(rows))
 
 
+def project_feedback(db, version):
+    if version.seq > 1:
+        rows = project_rows(db, version, version.items, snapshot=read_snapshot(db, version))
+        if rows is not version.items:
+            set_committed_value(version, "items", rows)
+
+
 def read_projection(db, user, version_id, *, rows):
     """Authorize a read without fetching the plan body, timestamps or summary."""
     begin_report_snapshot(db)
@@ -84,6 +92,7 @@ def read_projection(db, user, version_id, *, rows):
     if rows:
         hydrate_read_rows(db, [version])
         reopen_legacy_rejections(batch, version)
+        project_feedback(db, version)
     return batch, version
 
 
@@ -98,6 +107,8 @@ def version_access(db, user, version_id, lock=True, *, reuse_rows=False):
     if reuse_rows:
         hydrate_read_rows(db, [version], locked=lock)
     reopen_legacy_rejections(batch, version)
+    if not lock:
+        project_feedback(db, version)
     return batch, version
 
 

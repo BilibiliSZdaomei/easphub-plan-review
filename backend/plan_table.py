@@ -11,6 +11,7 @@ from .db import (
 from .plans import access as plan_access
 from .plans import counts as plan_counts
 from .roles import has_role
+from .return_feedback import note, project_rows
 from .table_query import COLUMNS, query_items, review_group_progress, table_item
 from .version_rows import RowSnapshot
 
@@ -19,6 +20,16 @@ TABLE_WINDOW = 64
 
 def _positions(items):
     return {row["id"]: i for i, row in enumerate(items)}
+
+
+def _feedback_counts(rows):
+    history = current = 0
+    for row in rows:
+        history += bool(row.get("return_feedback"))
+        d = row.get("decision") or {}
+        if d.get("status") in ("REJECTED", "RETURNED") and note(d):
+            current += 1
+    return {"history": history, "rejection_notes": current}
 
 
 def table_page(
@@ -38,9 +49,10 @@ def table_page(
     snapshot=None,
 ):
     snapshot = snapshot or RowSnapshot(ver.items)
+    items = snapshot.rows
     facets = {key: set() for key, _, kind in COLUMNS if kind == "enum"} if include_column_options else {}
     rows = query_items(
-        ver.items,
+        items,
         q,
         filter,
         column_filters,
@@ -54,18 +66,18 @@ def table_page(
     )
     groups = {}
     if ver.state in ("SUBMITTED", "IN_REVIEW"):
-        candidates = ver.items
+        candidates = items
         if q or column_filters not in ({}, "{}", ""):
             candidates = (
                 rows
                 if filter == "all"
                 else query_items(
-                    ver.items, q, "all", column_filters, version_state=ver.state, snapshot=snapshot, package=package
+                    items, q, "all", column_filters, version_state=ver.state, snapshot=snapshot, package=package
                 )
             )
         groups = (
             snapshot.project(review_group_progress)
-            if candidates is ver.items
+            if candidates is items
             else review_group_progress(candidates)
         )
     page_size = max(1, min(page_size, MAX_ROWS))
@@ -77,6 +89,7 @@ def table_page(
         "page_size": page_size,
         "total": len(rows),
         "summary": plan_counts.version_counts(ver),
+        "feedback_counts": snapshot.project(_feedback_counts),
         "review_groups": groups,
         "handoff": snapshot.project(review_workflow.handoff) if groups else None,
         "column_options": {key: sorted(values) for key, values in facets.items()},
@@ -119,6 +132,7 @@ def table_receipt(db, user, current, view, receipt):
         table_view=True,
         include_column_options=False,
         window_size=TABLE_WINDOW,
+        snapshot=RowSnapshot(project_rows(db, version, version.items)),
     )
     return {
         **receipt,

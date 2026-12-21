@@ -9,6 +9,7 @@ from .rules import number, FLAG_LABELS, submission_issues
 from .material_tags import material_tags, with_material_matches
 from .exceptions import approval_status, business_warnings
 from .governance import effective_input
+from .return_feedback import review_note
 
 COLUMNS = [
  ('material_code','物料号','text'),('material_name','物料名称','text'),('material_abc','物料分类ABC','enum'),('vehicle_model','车型','text'),
@@ -109,7 +110,7 @@ def display_row(row, version_state=None, package=None):
     assessments = {'WITHIN':'是','ABOVE':'否','BELOW':'否','UNAVAILABLE':'数据异常','VERIFY':'待核实'}
     modes = {'EXEMPT':'免审核','MANUAL':'人工审核'}
     values['quantity_status'] = '待补资料' if r.get('basis_pending') else assessments.get(r['quantity_status'], modes.get(r['review_mode'],'待补资料'))
-    values['review_note'] = d.get('reason') or row.get('return_reason')
+    values['review_note'] = review_note(row)
     from . import v4
     from .numbers import serial
     revision = row.get('quantity_revision')
@@ -141,7 +142,7 @@ def table_item(row, version_state, compact=False, package=None):
     # calculation inputs from the paged table response, especially for 全部.
     input_keys = ('material_code','material_name','material_abc','large_value_flag','quantity_step','sea_plan_qty','air_plan_qty')
     result_keys = ('data_status','review_mode','quantity_status','m','advice','turnover_warning','delay_replenishment','matched_keywords','override')
-    item = {key:row[key] for key in ('id','decision','return_requested','return_reason','return_response','quantity_revision') if key in row}
+    item = {key:row[key] for key in ('id','decision','return_requested','return_reason','return_response','quantity_revision','return_feedback') if key in row}
     if row.get('submission_override'):
         item['submission_override'] = {'mode':row['submission_override'].get('mode')}
     return {**item, 'material_tags':tags, 'input':{k:source[k] for k in input_keys if k in source},
@@ -257,6 +258,7 @@ def review_group_keys(row):
     if result.get('delay_replenishment'):yield 'delay'
     if result.get('turnover_warning'):yield 'turnover'
     if row.get('return_requested'):yield 'returned'
+    if row.get('return_feedback'):yield 'feedback'
     if decision=='REJECTED':yield 'rejected'
     if decision=='RETURNED':yield 'return_marked'
 
@@ -354,7 +356,7 @@ def query_items(items,q='',filter='all',column_filters=None,sort_key='',sort_dir
         i=effective_input(row) if need_input else None
         if search and terms is None and search not in (i['material_code']+' '+str(i.get('material_name') or '')).casefold():continue
         if purposes and purposes.isdisjoint(purpose_keys(row)):continue
-        if group in ('delay','turnover','attention','pending','reviewed','returned','return_marked','rejected','WITHIN','BELOW','ABOVE','VERIFY','MANUAL','EXEMPT') and group not in review_group_keys(row):continue
+        if group in ('delay','turnover','attention','pending','reviewed','returned','feedback','return_marked','rejected','WITHIN','BELOW','ABOVE','VERIFY','MANUAL','EXEMPT') and group not in review_group_keys(row):continue
         if group=='unexplained' and not submission_issues(i,r):continue
         if group=='air' and 'AIR' not in r['manual_flags']:continue
         if group=='modified' and not row.get('adjustment'):continue

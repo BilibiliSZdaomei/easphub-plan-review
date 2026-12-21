@@ -16,6 +16,7 @@ from .periods import previous_sales_months
 from .plans import access as plan_access
 from .plans import calculation as plan_calculation
 from .quantity_review import unit
+from .return_feedback import note, row_key
 
 
 def elapsed(start, end):
@@ -107,8 +108,8 @@ def creation(db, user, warehouse, period, snapshot_id):
 
 
 def responses(previous, version):
-    old = {r["input"]["material_code"]: r for r in previous.items}
-    new = {r["input"]["material_code"]: r for r in version.items}
+    old = {row_key(r): r for r in previous.items}
+    new = {row_key(r): r for r in version.items}
     skip = {
         "source",
         "source_values",
@@ -125,8 +126,9 @@ def responses(previous, version):
     }
     qty = {"sea_plan_qty", "air_plan_qty"}
     notes = {"reason", "reason_code", "air_reason"}
-    for code in dict.fromkeys([*new, *old]):
-        a, b = old.get(code), new.get(code)
+    for key in dict.fromkeys([*new, *old]):
+        a, b = old.get(key), new.get(key)
+        code = (b or a)["input"]["material_code"]
         before = effective_input(a) if a else {}
         after = effective_input(b) if b else {}
 
@@ -155,6 +157,16 @@ def responses(previous, version):
         else:
             kind = "unanswered" if returned else "same"
         old_decision = (a or {}).get("decision") or {}
+        # Never use the new review as feedback on an earlier submission.
+        history = (b or {}).get("return_feedback") if a else None
+        decision_note = note(old_decision)
+        reason = decision_note or (b or {}).get("return_reason")
+        origin = old_decision if decision_note else {}
+        source_seq = getattr(previous, "seq", None) if reason else None
+        if not reason and history:
+            reason = note(history)
+            origin = history
+            source_seq = history["seq"]
         yield dict(
             code=code,
             id=b["id"] if b else None,
@@ -168,9 +180,10 @@ def responses(previous, version):
             trial=v4.recorded_adjustments(a)[0] if a else None,
             trial_air=v4.recorded_adjustments(a)[1] if a else None,
             old_unit=unit(before or after),
-            reason=old_decision.get("reason")
-            or (b or {}).get("return_reason")
-            or old_decision.get("reason_code"),
+            reason=reason,
+            feedback=bool(history),
+            source_seq=source_seq,
+            source_reviewer=origin.get("reviewer_name"),
             after=[after.get("sea_plan_qty"), after.get("air_plan_qty")],
             note=after.get("reason") or after.get("air_reason"),
             status=b["result"].get("quantity_status") if b else None,

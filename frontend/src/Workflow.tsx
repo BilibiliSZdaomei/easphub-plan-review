@@ -234,6 +234,9 @@ type Line = {
   trial_air: string | null
   status: string
   reason: string | null
+  feedback: boolean
+  source_seq: number | null
+  source_reviewer: string | null
   note: string | null
   changed: string[]
 }
@@ -275,7 +278,9 @@ export function ReturnChanges({
       .then((v) => {
         if (!c.signal.aborted) {
           setData(v)
-          setFilter(v.items.some((i) => i.returned) ? 'returned' : 'all')
+          // A whole return can contain both new requests and older feedback.
+          const mixed = v.items.some((i) => i.feedback && !i.returned)
+          setFilter(!mixed && v.items.some((i) => i.returned) ? 'returned' : 'all')
         }
       })
       .catch((e) => {
@@ -285,6 +290,7 @@ export function ReturnChanges({
   }, [open, id, revision])
   const kinds: Record<string, string> = {
     returned: tr('退回行', 'Returned'),
+    feedback: tr('有历史意见', 'Prior feedback'),
     unanswered: tr('尚未回应', 'Unanswered'),
     quantity: tr('已改量', 'Quantity'),
     basis: tr('仅改依据', 'Basis'),
@@ -296,7 +302,8 @@ export function ReturnChanges({
     all: tr('全部', 'All'),
   }
   const items =
-    data?.items.filter((i) => filter === 'all' || (filter === 'returned' ? i.returned : i.kind === filter)) ||
+    data?.items.filter((i) => filter === 'all' ||
+      (filter === 'returned' || filter === 'feedback' ? i[filter] : i.kind === filter)) ||
     []
   const qty = (a: Line['after'], u: string) =>
     a.every((v) => v == null) ? '—' : a.map((v) => v ?? '—').join(' / ') + ' ' + u
@@ -317,8 +324,8 @@ export function ReturnChanges({
                 const count =
                   k === 'all'
                     ? data.items.length
-                    : k === 'returned'
-                      ? data.items.filter((i) => i.returned).length
+                    : k === 'returned' || k === 'feedback'
+                      ? data.items.filter((i) => i[k]).length
                       : data.counts[k]
                 return (
                   !!count && (
@@ -357,7 +364,7 @@ export function ReturnChanges({
                 </thead>
                 <tbody>
                   {items.slice(page * 10, page * 10 + 10).map((i) => (
-                    <tr key={i.code}>
+                    <tr key={i.id ?? 'removed:' + i.code}>
                       <td>
                         {i.id ? (
                           <button className="text-button" onClick={() => focus(i.id!)}>
@@ -369,7 +376,14 @@ export function ReturnChanges({
                       </td>
                       <td>{qty(i.before, i.old_unit)}</td>
                       <td>{i.trial ?? '—'} / {i.trial_air ?? '—'}</td>
-                      <td>{i.reason || '—'}</td>
+                      <td>
+                        {i.reason && i.source_seq && (
+                          <small className="feedback-origin">
+                            {['V' + i.source_seq, i.source_reviewer].filter(Boolean).join(' · ')}
+                          </small>
+                        )}
+                        {i.reason || '—'}
+                      </td>
                       <td>{qty(i.after, i.unit)}</td>
                       <td>
                         {kinds[i.kind]}
