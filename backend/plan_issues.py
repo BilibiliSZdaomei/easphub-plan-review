@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from .exceptions import business_warnings, demand
 from .plans.calculation import plan_result, stock_basis_errors
+from .plans.quantities import declaration_errors
 from .rules import MODEL_V3, corrected_v3, sales_input_errors
 
 GROUPS = ("required", "returned", "advisory", "above", "below", "delay", "air", "manual")
@@ -24,6 +25,7 @@ _build_locks = tuple(Lock() for _ in range(32))
 def row_warnings(source, rule, snapshot_id):
     required = sales_input_errors(source) if corrected_v3(rule.package) else []
     required.extend(stock_basis_errors(source, rule.package))
+    required.extend(declaration_errors(source))
     required_fields = {err["field"] for err in required}
     result = plan_result(source, rule, snapshot_id)
     advisory = [

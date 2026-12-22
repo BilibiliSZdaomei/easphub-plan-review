@@ -2,6 +2,7 @@
 from collections import Counter
 from decimal import Decimal
 from . import plan_values, v4, releases
+from .db import Rule
 from .governance import effective_input
 from .numbers import serial
 from .part_volumes import material_key, volumes_as_of
@@ -81,7 +82,12 @@ def stage_quantities(db,version,rows):
     data = quantities(items)
     day = valuation_date(version)
     template = plan_values.template_volumes()
-    lookup = plan_values.reference(db) if template else volumes_as_of(db, (i['material_code'] for i in items), day)
+    if template:
+        rule_id = getattr(version, 'rule_id', None)
+        source = db.get(Rule, rule_id).package.get('v4_source') if rule_id else None
+        lookup = plan_values.reference(db, source)
+    else:
+        lookup = volumes_as_of(db, (i['material_code'] for i in items), day)
     measured = matched = 0
     partial = False
     for row, i in zip(rows, items):
@@ -128,7 +134,8 @@ def line_context(db,version,row,rule):
     source = resolved_digest(db, requested)
     frozen=row['result'].get('v4_basis') or {}
     pair=[frozen.get('fob_usd'),frozen.get('unit_cm3')]
-    price, cm3 = plan_values.row_values(row, table or plan_values.reference(db))
+    # Missing entries in a pinned source cannot be filled from a newer standard.
+    price, cm3 = plan_values.row_values(row, table if requested else plan_values.reference(db))
     template = plan_values.template_volumes()
     pack_day = None
     if not template:

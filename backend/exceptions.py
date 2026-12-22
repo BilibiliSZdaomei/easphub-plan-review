@@ -65,6 +65,14 @@ def confirmation(rows, stage, revision, all_rows=False):
                     "data_error": row["result"]["data_status"] == "ERROR",
                 }
             )
+    issue_basis = {"stage": stage, "revision": revision, "rows": affected}
+    if stage == "submit":
+        # DMS and template lookups can change independently of the draft revision.
+        dynamic = [(r["id"], r["result"]["v4_basis"], r["input"].get("lookup_eur"),
+                    (r.get("decision") or {}).get("status"))
+                   for r in rows if "v4_basis" in r["result"]]
+        if dynamic:
+            issue_basis["lookups"] = dynamic
     rejected = decisions["REJECTED"] + decisions["RETURNED"]
     reviewed_exception = decisions["EXCEPTION_APPROVED"]
     return {
@@ -85,7 +93,7 @@ def confirmation(rows, stage, revision, all_rows=False):
         "air_rows": sum("AIR" in r["flags"] for r in affected),
         "rows": affected if all_rows else affected[:100],
         "truncated": not all_rows and len(affected) > 100,
-        "issue_hash": fingerprint({"stage": stage, "revision": revision, "rows": affected}),
+        "issue_hash": fingerprint(issue_basis),
     }
 
 

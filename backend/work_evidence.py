@@ -263,10 +263,8 @@ def read_evidence(db, user, selection, out):
                     ((audit_id, row_id), v) for audit_id, row_id, v in db.execute(saved)
                 )
         lookups = {}
-        catalog = None
-        if not out.efficiency and plan_values.template_volumes():
-            catalog = plan_values.reference(db)
-        elif not out.efficiency:
+        template = not out.efficiency and plan_values.template_volumes()
+        if not out.efficiency and not template:
             days = defaultdict(set)
             for ctx in chunk:
                 v = ctx.version
@@ -297,6 +295,7 @@ def read_evidence(db, user, selection, out):
                         material_key(row["input"].get("material_code")) or row["id"] for row in earlier
                     )
             volumes = None if out.efficiency else lookups.get((ctx.submitted or v.finalized_at or v.created_at)[:10], {})
+            catalog = plan_values.reference(db, ctx.rule.package.get("v4_source")) if template else None
             collect_round(ctx, volumes, previous_codes, historical_notes, out, catalog)
             if not out.efficiency and v.state != "DRAFT":
                 previous_codes.update(

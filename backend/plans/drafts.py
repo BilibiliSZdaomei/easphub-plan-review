@@ -18,6 +18,7 @@ from ..db import (
     uid,
 )
 from ..exceptions import demand
+from ..plan_reference_excel import attach_catalog
 from ..governance import MASTER_FIELDS
 from ..markets import MARKET_NAMES, market_key
 from ..periods import period_info
@@ -103,6 +104,7 @@ def new_batch(db, user, data, *, copied_from=None, source_rows=None):
             {"id": uid(), "input": deepcopy(i), "result": plan_result(i, rule, snapshot_id), "decision": None}
             for i in snapshot.items
         ]
+    releases.unique_materials(row["input"]["material_code"] for row in items)
     ver = Version(id=uid(), batch_id=batch.id, seq=1, snapshot_id=snapshot_id, rule_id=rule.id, items=items)
     db.add(ver)
     db.flush()
@@ -239,7 +241,7 @@ def add_items(db, user, version_id, data):
     editable(user, batch, ver, data.get("revision"))
     undo_before = plan_undo.capture(ver)
     sources = plan_sources(db, ver)
-    codes = {r["input"]["material_code"] for r in ver.items}
+    codes = releases.unique_materials(r["input"]["material_code"] for r in ver.items)
     rows = deepcopy(ver.items)
     plans = data.get("items")
     demand(
@@ -250,11 +252,19 @@ def add_items(db, user, version_id, data):
     rule = db.get(Rule, ver.rule_id)
     snapshot = db.get(Snapshot, ver.snapshot_id) if ver.snapshot_id else None
     v4_sources.prepare_air(rule, plans)
-    new_inputs = [plan_input(plan, sources) for plan in plans]
-    v4_sources.attach_catalog(db, rows, new_inputs)
+    from .quantities import FIELDS, check_declaration
+
+    new_inputs = []
+    for plan in plans:
+        check_declaration(plan)
+        # A stock snapshot may include an old plan. A new line never inherits its unfilled side.
+        blank = {k for k in FIELDS if plan.get(k) is None or not str(plan[k]).strip()}
+        demand(len(blank) < len(FIELDS), "海运计划和空运计划至少填写一项")
+        new_inputs.append(plan_input({**plan, **dict.fromkeys(blank, "0")}, sources))
+    attach_catalog(db, batch, rows, new_inputs, rule)
     for plan, inp in zip(plans, new_inputs):
         code = inp["material_code"]
-        demand(code not in codes, "同一计划不能重复添加物料：" + code)
+        demand(v4_sources.sku(code) not in codes, "同一计划不能重复添加物料：" + code)
         if plan.get("reference"):
             inp.update(
                 reference_changes(
@@ -267,7 +277,7 @@ def add_items(db, user, version_id, data):
             {"id": uid(), "input": inp, "result": plan_result(inp, rule, ver.snapshot_id), "decision": None,
              **({"return_feedback": None} if ver.seq > 1 else {})}
         )
-        codes.add(code)
+        codes.add(v4_sources.sku(code))
     from .quantities import restore_baselines
 
     restore_baselines(ver, rows[len(undo_before.rows):])

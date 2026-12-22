@@ -8,6 +8,7 @@ from sqlalchemy.orm import defer
 
 from . import plan_visibility, releases, snapshot_scope, v4
 from .auth import role, scope
+from .comparison import IMPORT_METADATA
 from .first_release import add_first_release
 from .db import Audit, Batch, Snapshot, Version
 from .exceptions import demand
@@ -107,16 +108,10 @@ def creation(db, user, warehouse, period, snapshot_id):
     )
 
 
-def responses(previous, version):
+def responses(previous, version, *, submitted=None):
     old = {row_key(r): r for r in previous.items}
-    new = {row_key(r): r for r in version.items}
-    skip = {
-        "source",
-        "source_values",
-        "source_formulas",
-        "plan_source",
-        "plan_source_formulas",
-        "reference_origin",
+    new = {row_key(r): r for r in (version.items if submitted is None else submitted)}
+    skip = IMPORT_METADATA | {
         "source_update",
         "trial_sea_qty",
         "trial_air_qty",
@@ -139,6 +134,11 @@ def responses(previous, version):
             return x != y and not (x in ("", None) and y in ("", None))
 
         fields = {k for k in (before.keys() | after.keys()) - skip if changed(k)} if a and b else set()
+        if a and b:
+            # A DMS or standard lookup can change without any worksheet cell changing.
+            for field in ("air_allowed", "v4_basis"):
+                if a["result"].get(field) != b["result"].get(field):
+                    fields.add(field)
         returned = bool((b or {}).get("return_requested")) or (a and releases.status(a) in releases.REJECTED)
         if not b:
             kind = (

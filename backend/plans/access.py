@@ -40,7 +40,7 @@ def reopen_legacy_rejections(batch, version):
     if batch.state != "RETURNED" or batch.current_id != version.id:
         return
     if not any(
-        ("quantity_revision" not in row and version.seq > 1)
+        "return_response" in row or ("quantity_revision" not in row and version.seq > 1)
         or (row.get("decision") or {}).get("status") in ("REJECTED", "RETURNED") for row in version.items
     ):
         return
@@ -49,6 +49,8 @@ def reopen_legacy_rejections(batch, version):
     rows = deepcopy(version.items)
     restore_baselines(version, rows)
     for row in rows:
+        # A previous response belongs to its submitted version, not the next draft.
+        row.pop("return_response", None)
         decision = row.get("decision") or {}
         if decision.get("status") in ("REJECTED", "RETURNED"):
             row.pop("updated_return_trial", None)

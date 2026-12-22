@@ -5,11 +5,11 @@ import {api} from './api'
 import {getLanguage, tr, systemMessage} from './i18n'
 import './plan-overview.css'
 
-type Scope = 'plan'|'released'
+type Scope = 'pending'|'released'
 type Abc = 'material_abc'|'local_abc'
 type Missing = {version_id:string; code:string; name:string; as_of:string}
 type Summary = {
-  rows:number; matched:number; missing_count:number; missing_page_size:number; missing:Missing[]; can_fill:boolean
+  rows:number; matched:number; missing_count:number; missing_page_size:number; missing:Missing[]; can_fill:boolean; invalid_qty_rows:number
   sea_qty:string|null; air_qty:string|null; sea_m3:string|null; air_m3:string|null; total_m3:string|null; partial_volume:boolean
   freight_units?:Record<'sea'|'air',Record<string,string|null>>
   abc:Record<Abc,Record<string,number>>; special:Record<string,number>
@@ -19,6 +19,7 @@ type Summary = {
   total_usd:string|null; sea_usd:string|null; air_usd:string|null; partial_price:boolean
   total_eur:string|null; sea_eur:string|null; air_eur:string|null
 }
+type OverviewResults = {plan:Summary; progress:Record<Scope,Summary>}
 type VersionScope = {version:string; revision:number; state:string}
 type Props = VersionScope & {round:number; onLocate:(row:Missing)=>void}
 
@@ -68,9 +69,9 @@ function AbcBar({counts,total}:{counts:Record<string,number|string|null>;total:n
     <i key={key} data-class={key} style={{width:(total?100*Number(count)/total:0)+'%'}}/>)}</span>
 }
 
-function useOverview({version,revision,state}:VersionScope, scope:Scope, missingPage:number) {
+function useOverview<S extends keyof OverviewResults>({version,revision,state}:VersionScope, scope:S, missingPage:number) {
   const [reload,setReload]=useState(0), [error,setError]=useState('')
-  const [response,setResponse]=useState<{key:string;scopeKey:string;data:Summary}|null>(null)
+  const [response,setResponse]=useState<{key:string;scopeKey:string;data:OverviewResults[S]}|null>(null)
   // Editing quantities changes the draft revision. Review decisions affect released totals only when a round closes.
   const savedVersion=state==='DRAFT'||state==='RETURNED'?revision:state
   const scopeKey=[version,savedVersion,scope].join('/')
@@ -79,7 +80,7 @@ function useOverview({version,revision,state}:VersionScope, scope:Scope, missing
     const controller=new AbortController()
     setError('')
     const query=new URLSearchParams({scope,missing_page:String(missingPage)})
-    api<Summary>('/versions/'+version+'/overview?'+query,undefined,'GET',undefined,controller.signal)
+    api<OverviewResults[S]>('/versions/'+version+'/overview?'+query,undefined,'GET',undefined,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setResponse({key:queryKey,scopeKey,data:value})})
       .catch(err=>{if(!controller.signal.aborted)setError(err.message)})
     return ()=>controller.abort()
@@ -106,11 +107,13 @@ export function PlanOverviewSummary({dirty,...version}:VersionScope & {dirty:boo
 }
 
 export default function PlanOverview({version,round,revision,state,onLocate}:Props) {
-  const [scope,setScope]=useState<Scope>('plan'), [missingPage,setMissingPage]=useState(0)
+  const [selected,setScope]=useState<Scope|null>(null), [missingPage,setMissingPage]=useState(0)
   const [basis,setBasis]=useState<'lines'|'volume'>('lines')
   const [fill,setFill]=useState<Missing|null>(null), [volume,setVolume]=useState('')
   const [saving,setSaving]=useState(false), [saveError,setSaveError]=useState('')
-  const {data,loading,error,retry}=useOverview({version,revision,state},scope,missingPage)
+  const {data:progress,loading,error,retry}=useOverview({version,revision,state},'progress',missingPage)
+  const scope=selected??(progress&&!progress.pending.rows&&progress.released.rows?'released':'pending')
+  const data=progress?.[scope]
   const [missingKind,setMissingKind]=useState<'volume'|'price'>('volume')
   const priceOpen=missingKind==='price'
   const missingCount=data?(priceOpen?data.rows-data.price_matched:data.missing_count):0
@@ -135,7 +138,12 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
     maintenance:tr('保养件','Maintenance'),manual:tr('用品精品','Accessories'),small:tr('小件','Small parts'),
     dangerous:tr('危包','Dangerous goods'),no_stock:tr('不备货','Non-stock'),
   }
-  const volumeTitle=scope==='released'?tr('已放行方量','Released volume'):tr('申报方量','Declared volume')
+  const volumeTitle=scope==='released'?tr('累计已放行方量','Released volume to date'):tr('待放行方量','Volume pending release')
+  const emptyMessage=scope==='released'?tr('截至本版还没有已放行物料。','No lines released through this version.')
+    :state==='APPROVED'?tr('整单已通过，没有待放行物料。','Plan approved. No lines pending release.')
+    :state==='REJECTED'?tr('本版未获批准，已结案。','This version was rejected and is closed.')
+    :state==='VOID'?tr('计划已作废。','This plan was voided.')
+    :tr('当前没有待放行物料。','No lines pending release.')
   const byVolume=basis==='volume'
   const total=data?(byVolume?Number(data.total_m3):data.rows):0
   const share=(v:number|string|null)=>total&&v!==null?format(100*Number(v)/total,1)+'%':'—'
@@ -143,11 +151,20 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
     <div className="overview-details">
       <div className="overview-controls">
         <MotionGroup className="overview-switch" role="group" aria-label={tr('统计范围','Overview scope')}>
-          {(['plan','released'] as const).map(key=><button type="button" key={key} aria-pressed={scope===key} disabled={saving}
-            onClick={()=>chooseScope(key)}>{key==='plan'?tr('本版计划','This version'):tr('累计已放行','Released to date')}</button>)}
+          {(['pending','released'] as const).map(key=>{
+            const info=progress?.[key]
+            return <button type="button" key={key} aria-pressed={scope===key} disabled={saving}
+              title={key==='pending'
+                ?tr('按当前保存的数量统计，逐行批准后仍需正式放行。','Based on saved quantities. Line approval alone does not release a line.')
+                :tr('含历次正式放行的物料，已下单的部分也计入。','Includes all formal releases through this version, including quantities already ordered.')}
+              onClick={()=>chooseScope(key)}>
+              {key==='pending'?tr('待放行','Pending release'):tr('累计已放行','Released to date')}
+              {info&&<b>{format(info.total_m3,3)} m³{info.partial_volume&&info.total_m3!==null&&tr('（部分）',' (partial)')}</b>}
+            </button>
+          })}
         </MotionGroup>
         <div className="overview-measure">
-          <select aria-label={tr('分类占比依据','Classification share basis')} value={basis} onChange={e=>setBasis(e.target.value as 'lines'|'volume')}>
+          <select aria-label={tr('分类占比依据','Classification share basis')} value={basis} disabled={!data?.rows} onChange={e=>setBasis(e.target.value as 'lines'|'volume')}>
             <option value="lines">{tr('按行数占比','Share of lines')}</option><option value="volume">{tr('按已知方量占比','Share of known volume')}</option>
           </select>
           <small>{scope==='released'?tr('截至第 '+round+' 版','Through version '+round):tr('第 '+round+' 版','Version '+round)}{data&&<> · {format(data.rows)} {tr('行','lines')}</>}</small>
@@ -155,7 +172,7 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
       </div>
       {error&&<OverviewError message={error} retry={retry}/>}
       {!data&&!error&&<div className="overview-status" role="status">{tr('正在读取概览…','Loading overview…')}</div>}
-      {data&&(!data.rows?<p className="overview-status">{scope==='released'?tr('截至本版还没有已放行物料。','No lines released through this version.'):tr('这版计划还没有物料。','This version has no lines yet.')}</p>:<>
+      {data&&(!data.rows?<p className="overview-status" role="status">{emptyMessage}</p>:<>
         <div className="overview-grid" key={basis}>
           <div className="overview-freight"><strong>{volumeTitle}{data.partial_volume&&tr('（已核算部分）',' (known portion)')}</strong>
             <div className="overview-number">{format(data.total_m3,3)} <small>m³</small></div>
@@ -182,6 +199,7 @@ export default function PlanOverview({version,round,revision,state,onLocate}:Pro
         <div className="overview-coverage">
           {data.volume_source==='template'&&<small>{tr('计划模板','Plan workbook')}</small>}
           <span>{tr('已匹配包装体积','Packed volume matched')} <b>{data.matched}/{data.rows}</b> {tr('行','lines')}</span>
+          {data.invalid_qty_rows>0&&<span>{tr('数量待核','Check quantities')} <b>{data.invalid_qty_rows}</b> {tr('行','lines')}</span>}
           {data.source_from&&<small>{tr('主数据','Master data')} {data.source_from}{data.source_to!==data.source_from?' – '+data.source_to:''}</small>}
           {data.missing_count>0&&<button type="button" className="text-button" aria-expanded={!priceOpen&&missingPage>0} disabled={saving}
             onClick={()=>toggleMissing('volume')}>{tr('缺包装体积','Missing packed volume')} {data.missing_count}</button>}

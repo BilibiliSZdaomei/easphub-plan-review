@@ -34,7 +34,7 @@ import type { PlanDestination } from './plan/workflow'
 import { clearPlanPosition, pinnedRound, readPlanReload, rememberPlanRoute, type PlanPosition } from './plan/planReload'
 import { easphubPlatformUrl } from './platformLink'
 import { remember } from './preferences'
-import { canPlan, canReview as hasReviewRole } from './roles'
+import { canAdmin, canPlan, canReview as hasReviewRole } from './roles'
 import { SidebarResize, useSidebarSize } from './SidebarResize'
 import './sign-in.css'
 import { Notice } from './ui'
@@ -240,7 +240,7 @@ export default function App() {
       return
     }
     if (!id && url.searchParams.has('work')) {
-      nav(user.roles.includes('ADMIN') ? 'teamUsage' : 'myUsage')
+      nav(canAdmin(user.roles) ? 'teamUsage' : 'myUsage')
       return
     }
     if (!id || !/^[0-9a-f]{32}$/.test(id)) return
@@ -260,7 +260,7 @@ export default function App() {
     rememberPlanRoute(route)
     if (route) return clearPlanPosition
   }, [checking, user?.id, view, batchId, planOrigin])
-  const admin = user?.roles.includes('ADMIN')
+  const admin = canAdmin(user?.roles ?? [])
   const [storageLevel, setStorageLevel] = useState('ok')
   useEffect(() => {
     if (!admin) return

@@ -49,7 +49,7 @@ def still_authorized(person, mail):
     if not person or not person.active or mail.warehouse not in person.warehouses or not has_role(person,'PLANNER'):
         return False
     if mail.kind in ('SUBMITTED','RESUBMITTED','CLAIMED'):
-        return 'REVIEWER' in person.roles
+        return can_receive(person, mail.warehouse, 'review_pool')
     if mail.kind == 'TRANSFERRED':
         return has_role(person,'REVIEWER')
     return True

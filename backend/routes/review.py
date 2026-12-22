@@ -24,7 +24,6 @@ from ..http_compression import PlanReadRoute
 from ..plan_table import requested_table, table_receipt
 from ..plans import access as plan_access
 from ..plans import basis as plan_basis
-from ..plans import calculation as plan_calculation
 from ..plans import drafts as plan_drafts
 from ..plans import outcomes as plan_outcomes
 from ..plans import review as plan_review
@@ -75,13 +74,7 @@ def get_confirmation(
     rows = ver.items
     if stage == "submit":
         rule = db.get(Rule, ver.rule_id)
-        from ..v4_sources import prepare_air
-
-        plan_calculation.check_submission_inputs(rows, rule.package)
-        prepare_air(rule, (row["input"] for row in rows))
-        rows = [
-            {**r, "result": plan_calculation.plan_result(r["input"], rule, ver.snapshot_id)} for r in rows
-        ]
+        rows = plan_submission.prepare_submission(db, batch, ver, rule)
     report = confirmation(rows, stage, ver.revision, all_rows=all)
     report.update(
         warehouse=batch.warehouse,
@@ -99,12 +92,11 @@ def get_confirmation(
             returned_quantities=qr.stage_quantities(db, ver, rejected),
         )
     if stage == "submit":
-        from ..review_recipients import review_pool
         from ..rules import fingerprint
 
-        pool = review_pool(db, batch)
-        report["submission_recipients"] = review_recipients.submission_choices(db, batch, ver)
-        report["pool_names"] = sorted(db.scalars(select(User.name).where(User.id.in_(pool))))
+        pool = review_recipients.pool_members(db, batch)
+        report["submission_recipients"] = review_recipients.submission_choices(db, batch, ver, members=pool)
+        report["pool_names"] = sorted(person.name for person in pool.values())
         report["pool_hash"] = fingerprint(sorted(pool))
     return report
 

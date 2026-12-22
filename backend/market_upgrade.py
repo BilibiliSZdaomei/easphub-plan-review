@@ -4,7 +4,7 @@ from sqlalchemy import delete, select
 
 from .db import Audit, LoginSession, User, Warehouse, begin_report_snapshot
 from .markets import market_key, warehouse_config
-from .roles import account_role
+from .roles import has_role
 
 PREVIOUS_MARKETS = frozenset("NL UK DE IT FR ES PL CH SE UZ".split())
 
@@ -22,7 +22,7 @@ def register_hungary(db):
 
     previous = {w.code for w in catalog if market_key(w.market) in PREVIOUS_MARKETS}
     users = db.scalars(select(User).where(User.active.is_(True)).with_for_update())
-    admins = [u for u in users if account_role(u) == "ADMIN" and previous <= set(u.warehouses)]
+    admins = [u for u in users if has_role(u, "ADMIN") and previous <= set(u.warehouses)]
     if not admins:
         return  # A split administration needs an explicit choice via --extend-markets.
 

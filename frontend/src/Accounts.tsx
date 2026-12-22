@@ -11,7 +11,7 @@ import {api} from './api'
 import {emailAddress} from './accountEmail'
 import {Badge,Busy,Empty,Modal,Notice,useFormExit} from './ui'
 
-import {roleNames as roles} from './roles'
+import {canAdmin, roleNames as roles} from './roles'
 type Person=ProfileUser & {active:boolean}
 
 function WarehouseAccess({codes}:{codes:string[]}){
@@ -94,5 +94,25 @@ function AccountForm({value,warehouses,user,onClose,onDone}:{value:any;warehouse
     }}/>
   {!data.email&&loginEmail&&<small>{tr('留空使用登录邮箱','Leave blank to use the login email')} · {loginEmail}</small>}
  </label>
- <PasswordField label={value.id?systemText("重设密码（留空保留原密码）"):systemText("初始密码")} value={data.password} onChange={password=>setData({...data,password})} required={!value.id} hint={systemText("6–200 位。密码或权限变更后，现有登录立即失效。")}/><label>{systemText("角色")}<select required disabled={value.id===user.id} value={data.roles[0]||''} onChange={e=>setData({...data,roles:[e.target.value]})}><option value="" disabled>{systemText("请选择角色")}</option>{Object.entries(roles).map(([key,name])=><option key={key} value={key}>{systemText(name)}</option>)}</select></label><fieldset><legend>{systemText("授权仓库")}</legend><div className="check-grid">{warehouses.map(w=><label className="check-row" key={w.code}><input type="checkbox" checked={data.warehouses.includes(w.code)} onChange={()=>toggle('warehouses',w.code)}/><WarehouseLabel code={w.code} name={w.name}/></label>)}</div></fieldset>{value.id&&<label className="check-row"><input type="checkbox" disabled={value.id===user.id} checked={data.active} onChange={e=>setData({...data,active:e.target.checked})}/>{systemText("允许此账号登录")}</label>}<div className="modal-actions"><button type="button" className="secondary" onClick={close}>{systemText("取消")}</button><button className="primary" disabled={busy||!dirty||!data.roles.length}>{busy?systemText("正在保存…"):systemText("保存权限")}</button></div></form></Modal>
+ <PasswordField label={value.id?systemText("重设密码（留空保留原密码）"):systemText("初始密码")} value={data.password} onChange={password=>setData({...data,password})} required={!value.id} hint={systemText("6–200 位。密码或权限变更后，现有登录立即失效。")}/>
+  <label>{systemText("角色")}
+    <select required value={data.roles[0]||''} onChange={e=>setData({...data,roles:[e.target.value]})}>
+      <option value="" disabled>{systemText("请选择角色")}</option>
+      {Object.entries(roles).filter(([key])=>value.id!==user.id||canAdmin([key]))
+        .map(([key,name])=><option key={key} value={key}>{systemText(name)}</option>)}
+    </select>
+    {data.roles[0]==='REVIEW_ADMIN'&&<small>{tr(
+      '拥有管理员权限，可单独接收复审通知，也会收到授权仓库的「全部推送」。',
+      'Has administrator access and receives both direct and all-reviewer notifications for assigned warehouses.'
+    )}</small>}
+    {data.roles[0]==='ADMIN'&&<small>{tr(
+      '如需接收复审「全部推送」，请选择复审管理员。',
+      'Choose Review administrator to receive notifications sent to all reviewers.'
+    )}</small>}
+    {data.roles[0]==='REVIEW_ADMIN'&&!data.email.trim()&&!loginEmail&&<small>{tr(
+      '请补充通知邮箱，以便接收复审邮件。',
+      'Add a notification email address to receive review emails.'
+    )}</small>}
+  </label>
+  <fieldset><legend>{systemText("授权仓库")}</legend><div className="check-grid">{warehouses.map(w=><label className="check-row" key={w.code}><input type="checkbox" checked={data.warehouses.includes(w.code)} onChange={()=>toggle('warehouses',w.code)}/><WarehouseLabel code={w.code} name={w.name}/></label>)}</div></fieldset>{value.id&&<label className="check-row"><input type="checkbox" disabled={value.id===user.id} checked={data.active} onChange={e=>setData({...data,active:e.target.checked})}/>{systemText("允许此账号登录")}</label>}<div className="modal-actions"><button type="button" className="secondary" onClick={close}>{systemText("取消")}</button><button className="primary" disabled={busy||!dirty||!data.roles.length}>{busy?systemText("正在保存…"):systemText("保存权限")}</button></div></form></Modal>
 }

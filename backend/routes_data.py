@@ -310,11 +310,14 @@ def import_impact(job_id: str, data: dict, ctx=Depends(context, scope="function"
     from .rules import corrected_v3, sales_input_errors
 
     package = db.get(Rule, ver.rule_id).package
+    from .plans.quantities import declaration_errors
+
     required = []
     for row in rows:
         source = row["input"]
         errors = sales_input_errors(source) if corrected_v3(package) else []
         errors.extend(plan_calculation.stock_basis_errors(source, package))
+        errors.extend(declaration_errors(source))
         if errors:
             required.append({"code": source["material_code"], "messages": [x["message"] for x in errors]})
     return {
@@ -418,10 +421,10 @@ def commit_import(job_id: str, data: dict, request: Request, ctx=Depends(context
                 base is not None and base.warehouse == snapshot_scope.stored(j.warehouse),
                 "请选择同仓基础快照",
             )
-            updates = {i["material_code"]: i for i in items}
+            updates = plan_calculation.material_index(items)
             items = deepcopy(base.items)
-            known = {i["material_code"] for i in items}
-            missing = set(updates) - known
+            known = plan_calculation.material_index(items)
+            missing = {updates[key]["material_code"] for key in updates.keys() - known.keys()}
             demand(not missing, "基础快照未包含物料：" + "、".join(sorted(missing)[:8]))
             keys = {
                 "inventory": ["on_hand_qty"],
@@ -448,7 +451,7 @@ def commit_import(job_id: str, data: dict, request: Request, ctx=Depends(context
                 )
             mode = base.net_mode if kind == "targets" or base.net_mode == "OPEN_PROVIDED" else "COMPONENTS"
             for idx, inp in enumerate(items):
-                change = updates.get(inp["material_code"])
+                change = updates.get(inp["material_code"].strip().casefold())
                 if change:
                     demand(
                         change["uom"] == inp.get("uom", "PCS"),

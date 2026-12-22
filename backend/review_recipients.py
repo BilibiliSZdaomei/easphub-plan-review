@@ -5,14 +5,14 @@ from sqlalchemy.orm import object_session
 
 from .db import Audit, Batch, User, Version
 from .recipient_settings import review_recipient_accounts
-from .roles import has_role
+from .roles import REVIEW_POOL_ROLES, has_role
 
 
 def can_receive(user, warehouse, policy):
     if not user or not user.active or warehouse not in user.warehouses:
         return False
     if policy == 'review_pool':
-        return 'REVIEWER' in user.roles
+        return not REVIEW_POOL_ROLES.isdisjoint(user.roles)
     if policy == 'reviewer':
         return has_role(user, 'REVIEWER')
     return policy == 'submitter' and has_role(user, 'PLANNER')
@@ -49,35 +49,53 @@ def previous_returner(db, batch, version):
     return db.get(User, reviewer_id) if reviewer_id else None
 
 
-def submission_choices(db, batch, version):
+def pool_members(db, batch):
+    users = db.execute(select(User.id, User.name, User.roles, User.active, User.warehouses)
+                       .where(User.active.is_(True), User.id != batch.owner).order_by(User.name, User.id))
+    prior = prior_owners(db, batch)
+    return {u.id: u for u in users if u.id not in prior and can_receive(u, batch.warehouse, 'review_pool')}
+
+
+def review_pool(db, batch):
+    return dict.fromkeys(pool_members(db, batch), 'review_pool')
+
+
+def _submission_options(db, batch, version, members):
+    # Configured recipients and the last returner retain their existing priority.
+    # An unconfigured review administrator can also be chosen individually.
     options = {}
     for account in review_recipient_accounts():
         person = configured_user(db, account)
         if eligible_reviewer(person, batch):
-            options[person.id] = person.name
-    options['all'] = None
+            options[person.id] = (person.name, 'reviewer')
+    default = next(iter(options), 'all')
+    for person in members.values():
+        if has_role(person, 'REVIEW_ADMIN'):
+            options.setdefault(person.id, (person.name, 'review_pool'))
+    options['all'] = (None, None)
     previous = previous_returner(db, batch, version)
-    default = next(iter(options))
     if eligible_reviewer(previous, batch):
-        options[previous.id] = previous.name
+        options[previous.id] = (previous.name, 'reviewer')
         default = previous.id
-    return {'default': default, 'options': [{'value': key, 'name': name} for key, name in options.items()]}
+    return default, options
 
 
-def review_pool(db, batch):
-    users = db.scalars(select(User).where(User.active.is_(True), User.id != batch.owner))
-    prior = prior_owners(db, batch)
-    return {u.id: 'review_pool' for u in users if u.id not in prior and can_receive(u, batch.warehouse, 'review_pool')}
+def submission_choices(db, batch, version, *, members=None):
+    if members is None:
+        members = pool_members(db, batch)
+    default, options = _submission_options(db, batch, version, members)
+    return {'default': default, 'options': [{'value': k, 'name': v[0]} for k, v in options.items()]}
 
 
 def submission_audience(db, batch, version, data):
-    choices = submission_choices(db, batch, version)
-    chosen = data.get('recipient', choices['default'])
-    if not isinstance(chosen, str) or chosen not in {option['value'] for option in choices['options']}:
+    members = pool_members(db, batch)
+    default, options = _submission_options(db, batch, version, members)
+    chosen = data.get('recipient', default)
+    if not isinstance(chosen, str) or chosen not in options:
         raise HTTPException(422, '所选收件人已不可用，请重新选择')
     if chosen == 'all':
-        return chosen, review_pool(db, batch)
-    return chosen, {chosen: 'reviewer'}
+        return chosen, dict.fromkeys(members, 'review_pool')
+    return chosen, {chosen: options[chosen][1]}
 
 
 def submission_record(db, batch, version):

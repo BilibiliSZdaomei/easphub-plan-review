@@ -12,6 +12,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from backend.roles import has_admin_access
 
 FORMAT = b"EASPHUB-PLAN-ACCOUNTS\x00\x01"
 USER_FIELDS = ("id", "username", "name", "password_hash", "email", "roles", "warehouses", "active", "created_at")
@@ -60,7 +61,7 @@ def validate(records):
            not set(u["warehouses"]).issubset(codes) or not isinstance(u["password_hash"], str) or
            not u["password_hash"].startswith("$argon2") for u in users):
         raise TransferError("Invalid account permissions, warehouse reference, or password verifier.")
-    if not any(u["active"] and "ADMIN" in u["roles"] for u in users):
+    if not any(u["active"] and has_admin_access(u["roles"]) for u in users):
         raise TransferError("A usable account bundle needs an active administrator.")
     if not {a["user_id"] for a in records["avatars"]}.issubset({u["id"] for u in users}):
         raise TransferError("Invalid avatar owner.")
@@ -159,7 +160,7 @@ def restore(records):
         db.add_all(UserAvatar(**avatars[row["id"]]) for row in new_users if row["id"] in avatars)
         # The normal fresh bootstrap installs default rules. Keep that behavior when the bundle supplies the first admin.
         if not existing and db.scalar(select(Rule.id).limit(1)) is None:
-            admin = next(row for row in records["users"] if row["active"] and "ADMIN" in row["roles"])
+            admin = next(row for row in records["users"] if row["active"] and has_admin_access(row["roles"]))
             add_default_rules(db, admin["id"], registered)
         if new_users:
             db.add(Audit(user_id="deployment-cli", action="恢复账号配置", detail={"accounts": len(new_users)}))

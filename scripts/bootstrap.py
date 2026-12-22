@@ -5,6 +5,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from backend.db import transaction,User,Rule,uid,now,audit
 from backend.rules import MODEL_V3, default_package
 from backend.auth import hasher, valid_password
+from backend.roles import has_role
 from backend.markets import EUROPE, LEGACY_DEFAULT, applies_to, register_markets, warehouse_config
 from backend.standard_1211 import ensure_current_default as ensure_europe_default
 from argon2.exceptions import VerificationError
@@ -35,7 +36,7 @@ def extend_markets(username, password, warehouses):
     with transaction() as db:
         admin=db.query(User).filter_by(username=username,active=True).with_for_update().first()
         try:
-            if not admin or 'ADMIN' not in admin.roles or not hasher.verify(admin.password_hash,password):
+            if not admin or not has_role(admin, 'ADMIN') or not hasher.verify(admin.password_hash,password):
                 raise ValueError('需要有效的管理账号和密码')
         except VerificationError as exc:
             raise ValueError('需要有效的管理账号和密码') from exc

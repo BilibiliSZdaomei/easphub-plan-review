@@ -6,8 +6,85 @@ from types import SimpleNamespace
 
 from sqlalchemy import select
 
-from . import catalog_transfer, reference_archive, v4_sources as vs
+from . import catalog_transfer, reference_archive, v4, v4_sources as vs
 from .plan_values import export_reference, template_source
+
+
+def _legacy_air(db, batch, rows, rule, additions):
+    """Older imports indexed private prices and volumes only. Read their verified original once."""
+    from .db import DATA
+    from openpyxl import load_workbook
+    from io import BytesIO
+
+    standard = vs.reference(db, rule.package.get("v4_source"))
+    wanted = {vs.sku(item["material_code"]) for item in additions}
+    wanted = {k for k in wanted if len(standard.get(k, ())) < 3 or not standard[k][2]}
+    if not wanted or not v4.has_indicators(rule.package):
+        return {}
+    ref = catalog_reference(db, rows, batch.warehouse, rule.package, batch_id=batch.id)
+    data = uploaded_book(ref, DATA / "files")
+    book = load_workbook(BytesIO(data), read_only=True, data_only=True)
+    try:
+        return vs.workbook_air(book, wanted)
+    finally:
+        book.close()
+
+
+def attach_catalog(db, batch, rows, additions, rule):
+    """Use one plan-local lookup for both manual and quantity-file additions."""
+    from zipfile import BadZipFile
+    from fastapi import HTTPException
+    from .models import Job
+    from .exceptions import demand
+    from .plan_sources import workbook_scope
+
+    if not additions or not v4.is_v4(rule.package):
+        return
+    ref = next((r["input"]["reference_book"] for r in rows if r["input"].get("reference_book")), None)
+    if not ref:
+        return
+    warehouse = workbook_scope(db, batch.warehouse, batch.id, ref["job_id"])
+    saved = db.execute(select(Job.result["catalog_edits"], Job.result["catalog_air_indexed"].as_boolean())
+                       .where(Job.id == ref["job_id"], Job.kind == "import", Job.warehouse == warehouse,
+                              Job.committed_id.is_not(None),
+                              Job.result["file_hash"].as_string() == ref["sha256"])).first()
+    demand(saved is not None, "无法核对原计划工作簿，请重新导入完整工作簿")
+    edits, indexed = saved
+    try:
+        legacy = {} if indexed else _legacy_air(db, batch, rows, rule, additions)
+    except (ValueError, OSError, BadZipFile) as exc:
+        raise HTTPException(422, "无法核对原计划的运输限制，请重新导入完整工作簿") from exc
+    for item in additions:
+        item["reference_book"] = {**ref, "addition_checked": True}
+        key = vs.sku(item["material_code"])
+        entry = (edits or {}).get(key)
+        if entry:
+            pair, fields, euro = entry
+            if euro is not None:
+                item["lookup_eur"] = euro
+            elif 0 in fields:
+                item.pop("lookup_eur", None)
+            item.update(v4_lookup=list(pair), lookup_fields=fields, lookup_state="workbook")
+        if legacy.get(key):
+            item["v4_lookup"] = list(item.get("v4_lookup") or (None, None))[:2] + [legacy[key]]
+
+
+def draft_inputs(db, batch, rows, rule):
+    """Repair pre-upgrade additions on submission only, without mutating a preview or signed rows."""
+    inputs = [row["input"] for row in rows]
+    if not v4.is_v4(rule.package):
+        return inputs
+    additions = []
+    for pos, item in enumerate(inputs):
+        ref = item.get("reference_book")
+        # A full import has a source row of its own. Only appended lines used
+        # to miss the private catalog when added from a quantity-only file.
+        if ref and not ref.get("addition_checked") and not item.get("source"):
+            inputs[pos] = dict(item)
+            additions.append(inputs[pos])
+    if additions:
+        attach_catalog(db, batch, rows, additions, rule)
+    return inputs
 
 
 def catalog_reference(db, rows, warehouse, package, *, batch_id=None):

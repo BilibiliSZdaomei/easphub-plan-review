@@ -2,7 +2,7 @@
 from .roles import ROLE_NAMES
 
 
-ENGLISH_ROLES = {'PLANNER': 'Planner', 'REVIEWER': 'Reviewer', 'ADMIN': 'Administrator'}
+ENGLISH_ROLES = {'PLANNER': 'Planner', 'REVIEWER': 'Reviewer', 'ADMIN': 'Administrator', 'REVIEW_ADMIN': 'Review administrator'}
 PLANNER_ACTIONS = {
     '新建计划', '复制为新计划', '确认计划导入', '修改计划', '添加计划行', '删除计划行',
     '切换计算依据', '提交复审', '作废计划',
@@ -11,7 +11,7 @@ REVIEW_ACTIONS = {'领取复审', '转交复审', '保存行复审', '取消复�
 PLANNER_EDITS = {'修改计划明细', '添加物料', '删除物料', '更换计算依据', '导入计划'}
 GENERIC_NAMES = {
     '计划员', '复审人员', '复审员', '管理员', '系统管理员', '计划员 · 英国', '计划员 · 西班牙',
-    '欧洲计划员', 'planner', 'reviewer', 'administrator', 'admin',
+    '欧洲计划员', '复审管理员', 'planner', 'reviewer', 'administrator', 'review administrator', 'admin',
 }
 
 

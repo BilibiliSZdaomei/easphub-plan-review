@@ -15,7 +15,7 @@ from ..review_recipients import eligible_reviewer, review_pool
 from ..roles import has_role
 from ..rules import fingerprint
 from .access import ACTIVE_REVIEW_STATES, reopen_legacy_rejections
-from .calculation import active_rule, plan_input, plan_result
+from .calculation import active_rule, material_index, plan_input, plan_result
 from .counts import summary, version_counts
 from .notifications import notify
 from .names import can_rename
@@ -109,12 +109,13 @@ def workbook_input(item):
 def draft_rows(rows, rule, original_snapshot, snapshot):
     """Keep declarations and uploaded workbooks. Do not copy another warehouse's stock."""
     replacing = original_snapshot != (snapshot.id if snapshot else None)
-    lookup = {i["material_code"]: i for i in snapshot.items} if replacing and snapshot else None
+    lookup = material_index(snapshot.items) if replacing and snapshot else None
     prepared = []
     for row in rows:
         old = row["input"]
         if replacing and not workbook_input(old):
             item = plan_input(old, lookup, replace_plan=True)
+            item["material_code"] = old["material_code"]
             for key in ("plan_source", "plan_source_formulas", "reference_book"):
                 if key in old:
                     item[key] = deepcopy(old[key])

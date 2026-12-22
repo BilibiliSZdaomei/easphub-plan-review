@@ -334,6 +334,8 @@ def pending_plan_result(item):
     errors, flags = [], []
     for key, label in (('sea_plan_qty', '海运计划'), ('air_plan_qty', '空运计划')):
         try:
+            if any(mark in str(item.get(key)) for mark in ("%", "％")):
+                raise ValueError("请填写数量，不能填写百分比")
             qty = number(item.get(key))
             if qty is None or qty < 0:
                 errors.append({'field': key, 'message': label + '应填写非负数'})
@@ -392,7 +394,9 @@ def calculate(item, package=None, *, lookup=None):
         labels.update(on_hand_qty="在库数量", vehicle_parc="备件保有量")
     for key in numeric_fields:
         try:
-            if november_30 and key == supply_field and "%" in str(item.get(key, "")):
+            if (key in ("sea_plan_qty", "air_plan_qty") or (november_30 and key == supply_field)) and any(
+                mark in str(item.get(key, "")) for mark in ("%", "％")
+            ):
                 raise ValueError("请填写数量，不能填写百分比")
             fields[key] = number(item.get(key, 1 if key == "quantity_step" else None))
             if fields[key] is not None and key != supply_field and fields[key] < 0:
