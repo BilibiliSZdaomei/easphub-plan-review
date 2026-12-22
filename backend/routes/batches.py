@@ -307,18 +307,26 @@ def batch_workflow(batch_id: str, ctx=Depends(context, scope="function")):
 @plan_reads.get("/versions/{version_id}/overview")
 def version_overview(
     version_id: str,
-    scope: Literal["plan", "released"] = "plan",
+    scope: Literal["plan", "pending", "released", "progress"] = "plan",
     missing_page: int = Query(0, ge=0, le=1000000),
     ctx=Depends(context, scope="function"),
 ):
     db, user = ctx
     begin_report_snapshot(db)
     batch, version = plan_access.version_access(db, user, version_id, lock=False, reuse_rows=True)
-    result = plan_overview.overview(db, batch, version, scope, missing_page)
-    result["can_fill"] = bool(
+    can_fill = bool(
         not plan_values.template_volumes() and missing_page and has_role(user, "REVIEWER") and snapshot_scope.shared_access(db, user)[1]
     )
-    return result
+
+    def summary(name):
+        result = plan_overview.overview(db, batch, version, name, missing_page)
+        result["can_fill"] = can_fill
+        return result
+
+    if scope == "progress":
+        # Both figures must describe the same snapshot, even during final approval.
+        return {name: summary(name) for name in ("pending", "released")}
+    return summary(scope)
 
 
 class MissingVolume(BaseModel):

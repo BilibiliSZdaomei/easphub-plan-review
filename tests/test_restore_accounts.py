@@ -19,14 +19,15 @@ def database(path):
     return engine
 
 
-def test_encrypted_accounts_roundtrip_conflict_and_integrity(tmp_path, monkeypatch):
+@pytest.mark.parametrize("admin_role", ["ADMIN", "REVIEW_ADMIN"])
+def test_encrypted_accounts_roundtrip_conflict_and_integrity(tmp_path, monkeypatch, admin_role):
     source = tmp_path / "source.sqlite3"
     seed = database(source)
     password = secrets.token_urlsafe(24)
     with Session(seed) as db, db.begin():
         db.add(model.Warehouse(code="UK_TEST", name="Test warehouse", market="UK"))
         db.add(model.User(id="sample-a", username="sample-admin", name="Test admin", password_hash=hasher.hash(password),
-                          roles=["ADMIN"], warehouses=["UK_TEST"], email="admin@example.test", active=True))
+                          roles=[admin_role], warehouses=["UK_TEST"], email="admin@example.test", active=True))
         db.add(model.User(id="sample-b", username="sample-planner", name="Test planner", password_hash=hasher.hash(password),
                           roles=["PLANNER"], warehouses=[], active=False))
         db.flush()
@@ -44,7 +45,8 @@ def test_encrypted_accounts_roundtrip_conflict_and_integrity(tmp_path, monkeypat
     assert transfer.restore(payload) == {"imported_accounts": 2, "unchanged_accounts": 0, "other_existing_accounts": 0}
     assert transfer.restore(payload)["unchanged_accounts"] == 2
     with Session(target) as db, db.begin():
-        assert login(db, "sample-admin", password)[0].email == "admin@example.test"
+        restored = login(db, "sample-admin", password)[0]
+        assert restored.email == "admin@example.test" and restored.roles == [admin_role]
         assert db.scalar(select(func.count()).select_from(model.Rule)) == 1
         assert db.get(model.UserAvatar, "sample-a").preset == "blank"
         assert db.get(model.User, "sample-b").active is False

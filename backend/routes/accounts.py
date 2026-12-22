@@ -7,7 +7,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
 from ..account_email import normalize_email
-from ..account_import import ROLE_NAMES, inspect_accounts
+from ..account_import import inspect_accounts
+from ..roles import ROLE_NAMES, ROLE_PROMPT, has_admin_access
 from ..api_common import context, once
 from ..auth import hasher, password_change, public_user, role, valid_password
 from ..db import (
@@ -115,7 +116,7 @@ def validate_user(data, user):
     roles = data.get("roles")
     demand(
         isinstance(roles, list) and len(roles) == 1 and isinstance(roles[0], str) and roles[0] in ROLE_NAMES,
-        "请选择一个角色：计划员、复审员或管理员",
+        ROLE_PROMPT,
     )
     demand(
         isinstance(data.get("warehouses"), list) and set(data["warehouses"]) <= set(user.warehouses),
@@ -137,7 +138,7 @@ def edit_user(user_id: str, data: dict, ctx=Depends(context, scope="function")):
         validate_user({"roles": roles, "warehouses": warehouses}, user)
     active = bool(data.get("active", target.active))
     if target.id == user.id:
-        demand(active and "ADMIN" in roles, "不能停用自己的管理权限")
+        demand(active and has_admin_access(roles), "不能停用自己的管理权限")
     if "email" in data:
         email = account_email(data["email"])
         if email != target.email:

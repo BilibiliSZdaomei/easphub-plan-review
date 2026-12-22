@@ -47,11 +47,24 @@ def release_rows(db, batch, version_id=None, *, through_seq=None):
                 yield version, row
 
 
+def unique_materials(codes):
+    """Match the import, release and order ledgers without changing displayed material codes."""
+    keys = set()
+    for code in codes:
+        key = str(code or "").strip().casefold()
+        if not key:
+            raise HTTPException(422, "请填写物料号")
+        if key in keys:
+            raise HTTPException(422, f"物料号重复：{code}，请合并同一物料后再操作")
+        keys.add(key)
+    return keys
+
+
 def ensure_new_materials(db, batch, codes):
-    supplied = {str(code).strip().casefold() for code in codes}
+    supplied = unique_materials(codes)
     for version, row in release_rows(db, batch):
         code = row['input']['material_code']
-        if code.casefold() in supplied:
+        if code.strip().casefold() in supplied:
             raise HTTPException(409, f'{code} 已在第 {version.seq} 版放行，请从本次修改中移除')
 
 

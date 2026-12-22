@@ -75,7 +75,7 @@ export default function BulkAccounts({warehouses,roles,onClose,onDone}:Props){
    <button type="button" className="text-button" onClick={downloadTemplate}><Download size={15}/>{systemText("下载模板")}</button>
   </div>
   <details className="rule-details"><summary>{systemText("角色与仓库填法")}</summary>
-   <p>{tr(`角色可填${Object.values(roles).join('、')}，每人选一个。多个仓库用「、」分隔。初始密码 6–200 位。`, 'Use PLANNER, REVIEWER or ADMIN. Enter one role per person. Separate warehouse codes with a semicolon. Initial passwords must be 6–200 characters.')}</p>
+   <p>{tr(`角色可填${Object.values(roles).join('、')}，每人选一个。多个仓库用「、」分隔。初始密码 6–200 位。`, 'Use PLANNER, REVIEWER, ADMIN or REVIEW_ADMIN. Enter one role per person. Separate warehouse codes with a semicolon. Initial passwords must be 6–200 characters.')}</p>
    <p>{tr('仓库可留空，之后在人员与权限中分配。可选仓库：','Leave blank to assign warehouse access later. Available warehouses: ')}{warehouses.map(w=>tr(w.name+'（'+w.code+'）',warehouseName(w.name)+' ('+w.code+')')).join(tr('、',', '))}</p>
    <p>{tr('通知邮箱选填。账号本身是邮箱时，留空即可使用登录邮箱收件。','Notification email is optional. Leave it blank to receive mail at an email-based username.')}</p>
   </details>

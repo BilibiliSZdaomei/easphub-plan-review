@@ -18,9 +18,33 @@ def pair(item):
     return [item.get(field) for field in FIELDS]
 
 
+def declaration_errors(item, *, allow_negative=False):
+    """Match blocking import errors, leaving other source warnings reviewable."""
+    errors = []
+    for key, label in zip(FIELDS, ("海运", "空运")):
+        raw = item.get(key)
+        if any(mark in str(raw) for mark in ("%", "％")):
+            errors.append({"field": key, "message": f"{label}计划量不能使用百分比"})
+            continue
+        try:
+            qty = number(raw)
+        except ValueError:
+            continue
+        if not allow_negative and qty is not None and qty < 0:
+            errors.append({"field": key, "message": f"{label}计划量不能为负数"})
+    return errors
+
+
+def check_declaration(item, *, allow_negative=False):
+    for error in declaration_errors(item, allow_negative=allow_negative):
+        demand(False, f"{item.get('material_code', '')} {error['message']}")
+
+
 def same(a, b):
     if a == b:
         return True
+    if any(mark in str(value) for value in (a, b) for mark in ("%", "％")):
+        return False
     try:
         return number(a) == number(b)
     except ValueError:
@@ -119,22 +143,23 @@ def edited_values(row, values):
             demand(qty is not None and qty >= 0 and "%" not in str(raw),
                    "调整后数量请填非负数，取消请填 0，恢复原计划请使用恢复按钮")
             changed[field] = serial(qty)
+    # First-round drafts can save a negative value for correction. Submission cannot.
+    check_declaration({**changed, "material_code": row["input"]["material_code"]}, allow_negative=True)
     return changed
 
 
-def apply_reimport(inp, old, plan, positions):
+def apply_reimport(inp, previous, revision, plan, positions):
     """A blank preserves the last saved mode. A supplied revision always wins.
 
     Legacy files without a revision column can still send a changed quantity.
     Replaying the original amount must not roll back a later correction.
     """
-    revision = old["quantity_revision"]
     for idx, (field, mode) in enumerate(zip(FIELDS, MODES)):
         key = f"trial_{mode}_qty"
         supplied = plan["source_values"].get(key)
         declared = plan["source_values"].get(field)
         original = revision["original"][idx]
-        current = old["input"].get(field)
+        current = previous.get(field) if previous is not None else revision["history"][-1][idx + 1]
         if supplied not in (None, ""):
             current = supplied
         elif declared not in (None, "") and not same(declared, original) and not same(declared, current):

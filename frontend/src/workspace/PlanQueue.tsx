@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { date, planStateLabel } from '../api'
+import { canAdmin } from '../roles'
 import type { Notify } from '../ActionFeedback'
 import { usePlannerApproval } from '../plan/usePlannerApproval'
 import { systemText, tr, useLanguage } from '../i18n'
@@ -85,7 +86,7 @@ export default function PlanQueue({
     void load(true)
   })
   const toolbar = useRef<HTMLDivElement>(null)
-  const admin = user.roles.includes('ADMIN')
+  const admin = canAdmin(user.roles)
   const { category, scopeOwner, scopeWarehouse, scopePeriod, fromDay, toDay, search, state } = filters
   const language = useLanguage()
   const {
@@ -431,7 +432,7 @@ export default function PlanQueue({
                           <tr className="batch-overview-row">
                             <td colSpan={5} id={'overview-' + b.id}>
                               <PlanOverview
-                                key={b.current_id}
+                                key={b.current_id + ':' + b.state}
                                 version={b.current_id}
                                 round={b.version}
                                 revision={b.revision}

@@ -16,6 +16,19 @@ from ..review_recipients import (
 )
 from .access import review_access
 from .notifications import workflow_notice
+from .quantities import declaration_errors
+
+
+def check_release(db, batch, rows):
+    """Old submissions may predate draft validation. Only check amounts entering orders."""
+    releases.ensure_new_materials(db, batch, (r["input"]["material_code"] for r in rows))
+    for row in rows:
+        if releases.status(row) in releases.REJECTED:
+            continue
+        item = row["input"]
+        errors = declaration_errors(item)
+        if errors:
+            raise HTTPException(422, f"{item['material_code']} {errors[0]['message']}，请将该行退回修改")
 
 
 def finalize(db, user, version_id, data):
@@ -29,6 +42,7 @@ def finalize(db, user, version_id, data):
         demand(report["approval_blocked"], "当前没有不批准的物料，不能整单不批准")
     else:
         demand(not report["approval_blocked"], "存在不批准的物料，请退回计划，或选择整单不批准")
+        check_release(db, batch, ver.items)
     at = now()
     record = warning_record(data, report, user, at)
     completed_ids = []
@@ -119,7 +133,7 @@ def return_batch(db, user, version_id, data):
         demand(complete, "请先审完本版所有行，再放行并退回")
         demand(approved and rejected, "放行并退回需要同时存在已批准和不批准的行")
         demand(not requested, "系统按逐行决定分配放行和退回物料")
-        releases.ensure_new_materials(db, batch, (r["input"]["material_code"] for r in old.items))
+        check_release(db, batch, old.items)
         old.state = releases.SPLIT
         old.finalized_at = now()
         orders.start_round(db, old)
@@ -136,6 +150,7 @@ def return_batch(db, user, version_id, data):
         next_round(row, old.seq)
         previous = row.get("decision")
         row.pop("updated_return_trial", None)
+        row.pop("return_response", None)
         row["return_feedback"] = next_feedback(row, old.seq)
         # Only an actual rejection may survive a round without line decisions.
         # An explicit legacy request must never reuse a stale quantity suggestion.

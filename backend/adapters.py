@@ -435,9 +435,9 @@ def parse_file(data, filename, kind="standard", mapping=None, net_mode="NET_PROV
         raise ValueError("仅支持.xlsx和UTF-8 .csv")
     if not items:
         raise ValueError("文件中没有可读取的数据行")
-    codes = Counter(i["material_code"] for i in items)
+    codes = Counter(i["material_code"].casefold() for i in items)
     for item in items:
-        if not item["material_code"] or codes[item["material_code"]] > 1:
+        if not item["material_code"] or codes[item["material_code"].casefold()] > 1:
             issues.append({"row": item["source"]["row"], "material_code": item["material_code"], "field": "material_code",
                            "message": "物料号为空或重复，请先按物料汇总", "repair_hint": "检查物料号，并按声明的物料汇总粒度整理后重新上传"})
     by_row={i['source']['row']:i for i in items}

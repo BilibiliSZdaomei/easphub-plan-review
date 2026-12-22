@@ -246,32 +246,15 @@ def read_plan_references(book, items, standard=None, *, full_catalog=False):
             item["lookup_checks"] = sorted(diagnostics.get(key, ()))
     if not full_catalog or (standard and not standard.keys() <= local.keys()):
         return {}
-    # Only a complete workbook may replace the source sheets. Save differences
-    # for parts added by hand after upload without duplicating the full index.
+    # Retain workbook-only restrictions even if neither price nor volume changed.
     edits = {}
     for key, fields in provided.items():
         default = (standard or {}).get(key, [None, None])
-        if key in euros or any(local[key][i] != default[i] for i in fields):
-            edits[key] = [local[key][:2], sorted(fields), euros.get(key)]
-    return {"full_catalog": True, "catalog_edits": edits}
-
-
-def attach_catalog(db, rows, additions):
-    """Apply the plan's offline changes to newly added materials as well."""
-    from sqlalchemy import select
-    from .models import Job
-    ref = next((r["input"]["reference_book"] for r in rows if r["input"].get("reference_book")), None)
-    if not ref:
-        return
-    edits = db.scalar(select(Job.result["catalog_edits"]).where(Job.id == ref["job_id"])) or {}
-    for item in additions:
-        item["reference_book"] = ref
-        entry = edits.get(sku(item["material_code"]))
-        if entry:
-            pair, fields, euro = entry
-            if euro is not None:
-                item["lookup_eur"] = euro
-            item.update(v4_lookup=list(pair), lookup_fields=fields, lookup_state="workbook")
+        raw = local[key]
+        local_air = len(raw) > 2 and raw[2] and not (len(default) > 2 and default[2])
+        if local_air or key in euros or any(raw[i] != default[i] for i in fields):
+            edits[key] = [raw[:3] if local_air else raw[:2], sorted(fields), euros.get(key)]
+    return {"full_catalog": True, "catalog_edits": edits, "catalog_air_indexed": True}
 
 
 def carry_plan_references(item, previous):

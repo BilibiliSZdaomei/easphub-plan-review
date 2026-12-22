@@ -11,7 +11,7 @@ from ..db import (
 )
 from ..exceptions import demand
 from .access import editable, version_access
-from .calculation import active_rule, plan_result
+from .calculation import active_rule, material_index, plan_result
 from .counts import summary
 
 
@@ -42,13 +42,15 @@ def basis_candidate(db, user, version_id, data, lock=False):
             row.pop("submission_override", None)
         return batch, ver, rule, snapshot, rows
     demand(snapshot_scope.applicable(db, snapshot, batch.warehouse), "请选择本仓快照")
-    sources = {i["material_code"]: i for i in snapshot.items}
-    v4_sources.prepare_air(rule, (sources.get(row["input"]["material_code"], {}) for row in ver.items))
+    sources = material_index(snapshot.items)
+    v4_sources.prepare_air(rule, (sources.get(v4_sources.sku(row["input"]["material_code"]), {}) for row in ver.items))
     rows = deepcopy(ver.items)
     for row in rows:
         old = row["input"]
-        demand(old["material_code"] in sources, "新快照缺少物料：" + old["material_code"])
-        inp = deepcopy(sources[old["material_code"]])
+        key = v4_sources.sku(old["material_code"])
+        demand(key in sources, "新快照缺少物料：" + old["material_code"])
+        inp = deepcopy(sources[key])
+        inp["material_code"] = old["material_code"]
         inp.update(
             {k: old.get(k) for k in ("sea_plan_qty", "air_plan_qty", "reason", "reason_code", "air_reason")}
         )

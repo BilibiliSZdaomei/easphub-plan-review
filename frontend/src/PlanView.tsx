@@ -58,7 +58,7 @@ import ReviewPendingLabel from './ReviewPendingLabel'
 import { HandoffProgress, ReviewStatus, ReviewTabs } from './ReviewProgress'
 import ReviewTable, { ColumnPicker, EMPTY_TABLE, TableState, TableViewControls } from './ReviewTable'
 import ReviewTransfer from './ReviewTransfer'
-import { canPlan, canReview } from './roles'
+import { canAdmin, canPlan, canReview } from './roles'
 import SearchField from './SearchField'
 import { usesOpenOrders } from './stockBasis'
 import { signalWorkflowCompletion } from './touchFeedback'
@@ -934,7 +934,7 @@ export default function PlanView({
       !tableState.sortKey ||
       !ver.items.some((item: any) => item.id === recent.id && item.decision))
   const counts = ver.summary
-  const renameButton = batch.can_rename && (editable || user.roles.includes('ADMIN')) && (
+  const renameButton = batch.can_rename && (editable || canAdmin(user.roles)) && (
     <RenameButton plan={batch} disabled={busy || staleRows} open={() => setDialog('rename')} />
   )
   const countryButton = batch.can_change_country && ver.id === batch.current_id && (

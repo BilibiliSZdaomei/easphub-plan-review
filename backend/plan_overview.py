@@ -1,4 +1,4 @@
-"""Whole-version planning and packing totals, independent of table paging."""
+"""Version, pending and released totals, independent of table paging."""
 from collections import Counter
 from .transport import transport_quantities, valuation_date
 from decimal import Decimal
@@ -20,8 +20,17 @@ def overview(db, batch, version, scope, missing_page=0):
     if scope == 'released':
         groups = ((rd, [row for _, row in entries]) for rd, entries in
                   groupby(release_rows(db, batch, through_seq=version.seq), key=lambda pair: pair[0]))
-    else:
+    elif scope == 'pending':
+        # A line decision is not a release. A split creates a new draft containing
+        # only the returned lines, whose saved quantities can change independently.
+        active = (batch.current_id == version.id
+                  and batch.state in ('DRAFT', 'RETURNED', 'SUBMITTED', 'IN_REVIEW')
+                  and version.state in ('DRAFT', 'SUBMITTED', 'IN_REVIEW'))
+        groups = [(version, version.items)] if active else []
+    elif scope == 'plan':
         groups = [(version, version.items)]
+    else:
+        raise ValueError('Unknown overview scope')
 
     line_count = missing_count = invalid_count = 0
     missing, missing_prices = [], []
@@ -115,8 +124,10 @@ def overview(db, batch, version, scope, missing_page=0):
     def cubic_metres(amount, incomplete):
         return None if not amount and incomplete else serial(amount / 1_000_000)
 
-    def quantity_text(amount, incomplete):
-        return None if not amount and incomplete else serial(amount)
+    def single_quantity(index):
+        # The legacy scalar has no unit. Only sum quantities with compatible units.
+        amounts = [v for v in quantities[index].values() if v]
+        return None if unknown_units[index] or len(amounts) > 1 else serial(sum(amounts))
 
     def amounts_by_currency(currency, totals):
         return {
@@ -131,10 +142,10 @@ def overview(db, batch, version, scope, missing_page=0):
         **amounts_by_currency('usd', values), **amounts_by_currency('eur', eur_values),
         'rows': line_count, 'matched': line_count - missing_count, 'missing_count': missing_count,
         'missing': missing, 'missing_page_size': MISSING_PAGE_SIZE, 'invalid_qty_rows': invalid_count,
-        'sea_qty': quantity_text(sum(quantities[0].values()), unknown_units[0]),
-        'air_qty': quantity_text(sum(quantities[1].values()), unknown_units[1]),
+        'sea_qty': single_quantity(0),
+        'air_qty': single_quantity(1),
         'freight_units': {
-            mode: {unit: quantity_text(totals[unit], unit in unknown) for unit in sorted(totals.keys() | unknown)}
+            mode: {unit: None if unit in unknown else serial(totals[unit]) for unit in sorted(totals.keys() | unknown)}
             for mode, totals, unknown in zip(('sea', 'air'), quantities, unknown_units)
         },
         'sea_m3': cubic_metres(volumes[0], unmeasured[0]), 'air_m3': cubic_metres(volumes[1], unmeasured[1]),

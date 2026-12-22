@@ -6,15 +6,17 @@ from fastapi import HTTPException
 
 from .. import releases, v4, v4_sources
 from ..adapters import PLAN_QUANTITIES
+from ..comparison import IMPORT_METADATA, changed_fields
 from ..db import (
     Rule,
     uid,
 )
 from ..exceptions import demand
+from ..plan_reference_excel import attach_catalog
 from ..import_adjustments import available_adjustments, selected_adjustments
 from ..plans import calculation as plan_calculation
 from ..rules import is_v3_1130
-from .quantities import apply_reimport, restore_baselines
+from .quantities import apply_reimport, historical_baselines
 
 
 def prepare_plan_import(db, batch, ver, j, result, data):
@@ -63,6 +65,7 @@ def prepare_plan_import(db, batch, ver, j, result, data):
         adopted = set(by_mode["sea"]) | set(by_mode["air"])
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+    releases.unique_materials(row["input"]["material_code"] for row in ver.items)
     previous = {row["input"]["material_code"]: row for row in ver.items}
     by_code = {k.casefold(): r for k, r in previous.items()}
     codes = {plan["material_code"].casefold() for plan in pending_input}
@@ -70,10 +73,22 @@ def prepare_plan_import(db, batch, ver, j, result, data):
     reference_book = next((r["input"]["reference_book"] for r in ver.items if r["input"].get("reference_book")), None)
     if result.get("full_catalog"):
         reference_book = {"job_id": j.id, "sha256": result["file_hash"]}
+    # Re-adding a removed SKU must apply blank revision cells against its last
+    # submission before calculating stock. Never revive deleted approvals or notes.
+    missing = codes - by_code.keys()
+    history = historical_baselines(db, batch.id, ver.seq, missing)
+    # Resolve each new SKU against the same private workbook as a manual addition.
+    # Do this once per file and keep parsed job data untouched for previews and retries.
+    additions = {}
+    if not full and reference_book and v4.is_v4(rule.package):
+        additions = {code: {"material_code": code} for code in missing}
+        attach_catalog(db, batch, ver.items, list(additions.values()), rule)
     v4_sources.prepare_air(rule, pending_input)
     for plan in pending_input:
-        old = by_code.get(plan["material_code"].casefold(), {})
-        if not old.get("quantity_revision"):
+        key_code = plan["material_code"].casefold()
+        old = by_code.get(key_code, {})
+        baseline = old.get("quantity_revision") or history.get(key_code)
+        if not baseline:
             demand(any(plan["source_values"].get(k) not in (None, "") for k in PLAN_QUANTITIES),
                    f"{plan['material_code']} 首次申报须填写海运计划或空运计划")
         imported_formulas = dict(plan.get("source_formulas") or {})
@@ -130,10 +145,13 @@ def prepare_plan_import(db, batch, ver, j, result, data):
             inp["material_code"] = prior["material_code"]
             if v4.is_v4(rule.package):
                 v4_sources.carry_plan_references(inp, prior)
+        elif additions:
+            v4_sources.carry_plan_references(inp, additions[key_code])
         if reference_book and v4.is_v4(rule.package):
-            inp["reference_book"] = reference_book
-        if old.get("quantity_revision"):
-            apply_reimport(inp, old, plan, result.get("field_positions", {}))
+            previous_ref = (old.get("input") or additions.get(key_code, {})).get("reference_book")
+            inp["reference_book"] = reference_book if full else previous_ref or reference_book
+        if baseline:
+            apply_reimport(inp, old.get("input"), baseline, plan, result.get("field_positions", {}))
         row = {
             "id": old.get("id") or uid(),
             "input": inp,
@@ -141,30 +159,19 @@ def prepare_plan_import(db, batch, ver, j, result, data):
             "decision": None,
         }
         if old.get("decision"):
-            from ..comparison import changed_fields
-
-            if not changed_fields(
-                old["input"],
-                inp,
-                (
-                    "source",
-                    "source_values",
-                    "source_formulas",
-                    "plan_source",
-                    "plan_source_formulas",
-                    "reference_origin",
-                ),
-            ) and not changed_fields(old["result"], row["result"], ("input_hash",)):
+            if not changed_fields(old["input"], inp, IMPORT_METADATA) and not changed_fields(
+                old["result"], row["result"], ("input_hash", "precision_version")
+            ):
                 row["decision"] = deepcopy(old["decision"])
-        for key in ("quantity_revision", "return_requested", "return_reason", "previous_decision"):
+        if baseline:
+            row["quantity_revision"] = baseline
+        for key in ("return_requested", "return_reason", "previous_decision"):
             if old.get(key):
                 row[key] = old[key]
         # Only trust the existing server-side row, never worksheet feedback cells.
         if "return_feedback" in old or (not old and ver.seq > 1):
             row["return_feedback"] = old.get("return_feedback")
         rows.append(row)
-    if returned:
-        restore_baselines(ver, rows)
     if update:
         imported = {row["input"]["material_code"]: row for row in rows}
         rows = [imported.pop(code, old) for code, old in previous.items()] + list(imported.values())

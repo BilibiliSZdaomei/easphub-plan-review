@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import defer, load_only
 
-from .. import snapshot_scope, v4, v4_sources
+from .. import releases, snapshot_scope, v4, v4_sources
 from ..adapters import boolean, canonical, v2_sales
 from ..db import Rule, Snapshot, Warehouse
 from ..exceptions import demand
@@ -56,6 +56,10 @@ def stock_basis_errors(item, package):
 
 
 def check_submission_inputs(rows, package):
+    from .quantities import check_declaration
+
+    for row in rows:
+        check_declaration(row["input"])
     if package.get("model") not in (MODEL_V3, v4.MODEL):
         return
     demand(
@@ -179,10 +183,16 @@ def reference_changes(item, edits, components=False, package=None):
     return changes
 
 
+def material_index(items):
+    # Old snapshots can predate case-insensitive duplicate checks. Never pick an arbitrary match.
+    releases.unique_materials(item["material_code"] for item in items)
+    return {v4_sources.sku(item["material_code"]): item for item in items}
+
+
 def plan_sources(db, version):
     if version.snapshot_id is None:
         return None
-    return {i["material_code"]: i for i in db.get(Snapshot, version.snapshot_id).items}
+    return material_index(db.get(Snapshot, version.snapshot_id).items)
 
 
 def plan_input(plan, sources, *, replace_plan=False, previous=None):
@@ -201,8 +211,9 @@ def plan_input(plan, sources, *, replace_plan=False, previous=None):
             "air_plan_qty": "0",
         }
     else:
-        demand(code in sources, "未在选定快照找到物料：" + code)
-        inp = deepcopy(sources[code])
+        key = v4_sources.sku(code)
+        demand(key in sources, "未在选定快照找到物料：" + code)
+        inp = deepcopy(sources[key])
     inp.update({key: plan.get(key) for key in PLAN_FIELDS if replace_plan or key in plan})
     if "reason_code" in inp:
         inp["reason_code"] = canonical_reason(inp["reason_code"])
